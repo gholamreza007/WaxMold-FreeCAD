@@ -223,7 +223,12 @@ def _feature_inventory(source_obj):
                 radial = radial - axis * radial.dot(axis)
                 if radial.Length > 1e-8:
                     radial.normalize()
-                    if normal.dot(radial) < 0:
+                    u0, u1, v0, v1 = face.ParameterRange
+                    angular_span = abs(float(u1) - float(u0))
+                    if angular_span > 2.0 * math.pi + 1e-6:
+                        angular_span = angular_span % (2.0 * math.pi)
+                    is_full_cylinder = angular_span >= 2.0 * math.pi - math.radians(5.0)
+                    if normal.dot(radial) < 0 and is_full_cylinder:
                         axial_values = [
                             (vertex.Point - surface.Center).dot(surface.Axis)
                             for vertex in face.Vertexes]
@@ -237,9 +242,10 @@ def _feature_inventory(source_obj):
                                 "axial_min": min(axial_values),
                                 "axial_max": max(axial_values),
                             })
-                    elif abs(float(surface.Radius)) > 1e-8:
+                    elif normal.dot(radial) < 0 and not is_full_cylinder:
                         radii.append({"face_index": index,
-                                      "radius": float(surface.Radius)})
+                                      "radius": float(surface.Radius),
+                                      "angular_span_degrees": math.degrees(angular_span)})
             except Exception:
                 pass
     return planar, curved, cylindrical, radii
