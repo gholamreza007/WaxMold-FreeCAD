@@ -12,6 +12,7 @@ if module_dir not in sys.path:
     sys.path.insert(0, module_dir)
 
 from WaxMold.analysis import analyze_shape
+from WaxMold.machining_suite import (fibonacci_sphere_directions, analyze_comprehensive_machining)
 from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
@@ -1119,6 +1120,27 @@ try:
     check(abs(snapshot_part_a.Shape.Volume - original_a_volume) < 1e-8 and
           (snapshot_part_a.Shape.BoundBox.Center - original_a_center).Length < 1e-8,
           "STEP component collection must not modify source geometry")
+
+    # Integrated full-sphere machining assessment: direction field and all
+    # geometric feature screens are orchestrated in one linked report.
+    sphere_axes = fibonacci_sphere_directions(24)
+    check(len(sphere_axes) == 24 and
+          all(abs(axis.Length - 1.0) < 1e-8 for axis in sphere_axes) and
+          min(axis.z for axis in sphere_axes) < 0 and
+          max(axis.z for axis in sphere_axes) > 0,
+          "Fibonacci direction field should return unit vectors over both hemispheres")
+    suite_source = doc.addObject("Part::Feature", "TestComprehensiveMachiningSource")
+    suite_source.Shape = Part.makeBox(10.0, 10.0, 10.0, App.Vector(0, 0, 0))
+    suite_result = analyze_comprehensive_machining(
+        doc, suite_source, 1.0, 8.0, 6, [], 5.0, 0.1, "flat", 0.0)
+    check(suite_result.DirectionSampleCount == 6 and
+          suite_result.SuccessfulDirectionCount > 0 and
+          suite_result.DirectionReport is not None and
+          suite_result.CylindricalReport is not None and
+          suite_result.NarrowGapReport is not None and
+          suite_result.InternalRadiusReport is not None and
+          suite_result.BestSampledDirection.Length > 0.99,
+          "Comprehensive machining suite should link all analysis reports and rank sampled directions")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
