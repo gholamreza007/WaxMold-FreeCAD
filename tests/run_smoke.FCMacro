@@ -40,6 +40,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_core_removal_serviceability,
                                    analyze_planar_machining_access,
                                    analyze_cylindrical_machining_features,
+                                   analyze_narrow_machining_gaps,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -494,6 +495,16 @@ try:
         doc, blind_source, 1.0, 5.0)
     check(blind_report.ProbableBlindHoleCount >= 1,
           "Cylindrical feature analysis should classify a simple blind bore")
+
+    # Narrow-gap smoke: a side-open slot with opposing planar walls.
+    slot_source = doc.addObject("Part::Feature", "NarrowSlotFeatureSource")
+    slot_block = Part.makeBox(20.0, 20.0, 10.0, App.Vector(0, 0, 0))
+    slot_tool = Part.makeBox(20.0, 3.0, 5.0, App.Vector(0, 8.5, 2.5))
+    slot_source.Shape = slot_block.cut(slot_tool)
+    narrow_gap_report = analyze_narrow_machining_gaps(
+        doc, slot_source, 6.0, 0.0)
+    check(narrow_gap_report.CandidatePairCount >= 1,
+          "Narrow machining gap analysis should identify opposing walls of a narrow slot")
 
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
