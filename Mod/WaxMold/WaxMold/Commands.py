@@ -4,7 +4,7 @@ import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
 from .validation import validate_shape
 from .draft_analysis import analyze_draft
-from .parting import create_parting_plane
+from .parting import create_parting_plane, create_silhouette_candidates
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts
 from .core_geometry import create_planar_face_core
@@ -43,9 +43,7 @@ def _ask_pull_direction():
 
 class AnalyzePatternCommand:
     def GetResources(self):
-        return {"MenuText": "Analyze Pattern",
-                "ToolTip": "Analyze the selected pattern geometry",
-                "Pixmap": ""}
+        return {"MenuText": "Analyze Pattern", "ToolTip": "Analyze the selected pattern geometry", "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -59,9 +57,7 @@ class AnalyzePatternCommand:
 
 class ValidateShapeCommand:
     def GetResources(self):
-        return {"MenuText": "Validate Shape",
-                "ToolTip": "Run basic B-rep and solid checks",
-                "Pixmap": ""}
+        return {"MenuText": "Validate Shape", "ToolTip": "Run basic B-rep and solid checks", "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -78,9 +74,7 @@ class ValidateShapeCommand:
 
 class AnalyzeDraftCommand:
     def GetResources(self):
-        return {"MenuText": "Analyze Draft",
-                "ToolTip": "Screen face orientation and low-draft candidates",
-                "Pixmap": ""}
+        return {"MenuText": "Analyze Draft", "ToolTip": "Screen face orientation and low-draft candidates", "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -89,21 +83,15 @@ class AnalyzeDraftCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            minimum, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Minimum draft angle (degrees):", 1.0, 0.0, 89.9, 1)
+            minimum, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Minimum draft angle (degrees):", 1.0, 0.0, 89.9, 1)
             if not ok:
                 return
             result = analyze_draft(obj.Shape, direction, minimum)
-            lines = [
-                "WaxMold — Draft screening",
-                "Object: {}".format(obj.Label),
-                "Faces checked: {}".format(result["face_count"]),
-                "Normal samples: {}".format(result.get("sample_count", "n/a")),
-                "Low-draft face indices: {}".format(
-                    ", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
-                "",
-                result["note"],
-            ]
+            lines = ["WaxMold — Draft screening", "Object: {}".format(obj.Label),
+                     "Faces checked: {}".format(result["face_count"]),
+                     "Normal samples: {}".format(result.get("sample_count", "n/a")),
+                     "Low-draft face indices: {}".format(", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
+                     "", result["note"]]
             QtGui.QMessageBox.information(None, "WaxMold — Draft", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
@@ -111,9 +99,7 @@ class AnalyzeDraftCommand:
 
 class CreatePartingPlaneCommand:
     def GetResources(self):
-        return {"MenuText": "Create Parting Plane Proposal",
-                "ToolTip": "Create a reviewable bounding-box mid-projection plane",
-                "Pixmap": ""}
+        return {"MenuText": "Create Parting Plane Proposal", "ToolTip": "Create a reviewable bounding-box mid-projection plane", "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -122,22 +108,17 @@ class CreatePartingPlaneCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            plane, proposal = create_parting_plane(
-                App.ActiveDocument, obj.Shape, direction)
+            create_parting_plane(App.ActiveDocument, obj.Shape, direction)
             Gui.activeDocument().activeView().fitAll()
-            QtGui.QMessageBox.information(
-                None, "WaxMold",
-                "A preliminary plane proposal was created.\n"
-                "It is only the midpoint of the projected bounding box, not an "
-                "automatically detected optimal parting surface. Review it manually.")
+            QtGui.QMessageBox.information(None, "WaxMold", "A preliminary plane proposal was created. It is the midpoint of the projected bounding box, not an optimized parting surface.")
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
 
-class CreateMoldBlankCommand:
+class CreateSilhouetteCandidatesCommand:
     def GetResources(self):
-        return {"MenuText": "Create Experimental Mold Blank",
-                "ToolTip": "Create a two-plate prototype normal to a chosen pull direction",
+        return {"MenuText": "Find Silhouette Edge Candidates",
+                "ToolTip": "Highlight B-rep edges classified from adjacent face normals",
                 "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -147,34 +128,46 @@ class CreateMoldBlankCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            margin, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Local X/Y clearance / margin (mm):", 20.0, 0.1, 5000.0, 1)
+            result, details = create_silhouette_candidates(App.ActiveDocument, obj, direction)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Silhouette",
+                "Candidate edges: {}\n\nThese are B-rep edge candidates based on adjacent-face normals. Curved-face silhouette curves and an optimal parting line are not solved; inspect the highlighted edges.".format(len(details)))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Silhouette", str(exc))
+
+
+class CreateMoldBlankCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Experimental Mold Blank", "ToolTip": "Create a two-plate prototype normal to a chosen pull direction", "Pixmap": ""}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        try:
+            obj = _selected_part()
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            margin, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Local X/Y clearance / margin (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            thickness, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
+            thickness, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            split_fraction, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Split position fraction (0.01–0.99):", 0.5, 0.01, 0.99, 2)
+            split_fraction, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Split position fraction (0.01–0.99):", 0.5, 0.01, 0.99, 2)
             if not ok:
                 return
             create_two_plate_blank(App.ActiveDocument, obj, direction, margin, thickness, split_fraction)
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
-            QtGui.QMessageBox.information(
-                None, "WaxMold",
-                "Two mold halves created with separate pattern-half cuts. Split position is a fraction of the projected pattern depth, not an optimized parting surface.\n"
-                "Review cavity continuity, clearances, Boolean faces and mold opening before use.")
+            QtGui.QMessageBox.information(None, "WaxMold", "Two mold halves created with separate pattern-half cuts. Split position is a fraction of projected pattern depth, not an optimized parting surface. Review cavity continuity, clearances and mold opening.")
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
 
 
 class AnalyzeUndercutsCommand:
     def GetResources(self):
-        return {"MenuText": "Screen Potential Undercuts",
-                "ToolTip": "Run directional ray-occlusion screening on the selected pattern",
-                "Pixmap": ""}
+        return {"MenuText": "Screen Potential Undercuts", "ToolTip": "Run directional ray-occlusion screening on the selected pattern", "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -183,21 +176,15 @@ class AnalyzeUndercutsCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            divisions, ok = QtGui.QInputDialog.getInt(
-                None, "WaxMold", "Samples per face axis:", 5, 2, 12, 1)
+            divisions, ok = QtGui.QInputDialog.getInt(None, "WaxMold", "Samples per face axis:", 5, 2, 12, 1)
             if not ok:
                 return
             result = analyze_undercuts(obj.Shape, direction, divisions)
             faces = ", ".join(str(i) for i in result["potential_side_action_faces"]) or "None"
-            report = [
-                "WaxMold — Directional undercut screening",
-                "Object: {}".format(obj.Label),
-                "Faces checked: {}".format(result["face_count"]),
-                "Ray samples: {}".format(result["sample_count"]),
-                "Potential side-action faces: {}".format(faces),
-                "",
-                result["note"],
-            ]
+            report = ["WaxMold — Directional undercut screening", "Object: {}".format(obj.Label),
+                      "Faces checked: {}".format(result["face_count"]),
+                      "Ray samples: {}".format(result["sample_count"]),
+                      "Potential side-action faces: {}".format(faces), "", result["note"]]
             QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
@@ -205,9 +192,7 @@ class AnalyzeUndercutsCommand:
 
 class CreatePlanarCoreCommand:
     def GetResources(self):
-        return {"MenuText": "Create Core from Selected Face",
-                "ToolTip": "Extrude a planar selected face into a core insert and travel envelope",
-                "Pixmap": ""}
+        return {"MenuText": "Create Core from Selected Face", "ToolTip": "Extrude a planar selected face into a core insert and travel envelope", "Pixmap": ""}
     def IsActive(self):
         if App.ActiveDocument is None:
             return False
@@ -225,29 +210,23 @@ class CreatePlanarCoreCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            depth, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Core insert depth (mm):", 20.0, 0.1, 5000.0, 2)
+            depth, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Core insert depth (mm):", 20.0, 0.1, 5000.0, 2)
             if not ok:
                 return
-            travel, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Core retraction travel (mm):", 15.0, 0.1, 5000.0, 2)
+            travel, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Core retraction travel (mm):", 15.0, 0.1, 5000.0, 2)
             if not ok:
                 return
-            clearance, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "Initial face clearance (mm):", 0.2, 0.0, 100.0, 3)
+            clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Initial face clearance (mm):", 0.2, 0.0, 100.0, 3)
             if not ok:
                 return
-            core, envelope = create_planar_face_core(
-                App.ActiveDocument, source, face, direction, depth, travel, clearance, source.Label)
+            core, envelope = create_planar_face_core(App.ActiveDocument, source, face, direction, depth, travel, clearance, source.Label)
             Gui.Selection.clearSelection()
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
-            QtGui.QMessageBox.information(
-                None, "WaxMold",
-                "Core insert and swept travel envelope created.\n"
-                "This is a planar-prism proposal. Travel check: {}. Add shutoffs, guides and retainers before manufacture.".format(core.TravelCheck))
+            QtGui.QMessageBox.information(None, "WaxMold", "Core insert and swept travel envelope created. This is a planar-prism proposal. Travel check: {}. Add shutoffs, guides and retainers before manufacture.".format(core.TravelCheck))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core", str(exc))
+
 
 Gui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
 Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
@@ -255,4 +234,5 @@ Gui.addCommand("WaxMold_AnalyzePattern", AnalyzePatternCommand())
 Gui.addCommand("WaxMold_ValidateShape", ValidateShapeCommand())
 Gui.addCommand("WaxMold_AnalyzeDraft", AnalyzeDraftCommand())
 Gui.addCommand("WaxMold_CreatePartingPlane", CreatePartingPlaneCommand())
+Gui.addCommand("WaxMold_CreateSilhouetteCandidates", CreateSilhouetteCandidatesCommand())
 Gui.addCommand("WaxMold_CreateMoldBlank", CreateMoldBlankCommand())
