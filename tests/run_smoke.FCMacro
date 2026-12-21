@@ -32,6 +32,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_core_mount_flange,
                                    create_core_mount_fasteners,
                                    analyze_slider_assembly_motion,
+                                   analyze_slider_hardware_interference,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -56,6 +57,42 @@ try:
     pattern = doc.addObject("Part::Feature", "TestPattern")
     pattern.Shape = Part.makeBox(20, 12, 8, App.Vector(-10, -6, 0))
     doc.recompute()
+
+    # Pairwise hardware checker: overlapping components must be reported,
+    # and a required clearance larger than the measured gap must be flagged.
+    hardware_group_a = doc.addObject(
+        "App::DocumentObjectGroup", "TestHardwareGroupA")
+    hardware_group_b = doc.addObject(
+        "App::DocumentObjectGroup", "TestHardwareGroupB")
+    hardware_box_a = doc.addObject("Part::Feature", "TestHardwareBoxA")
+    hardware_box_a.Shape = Part.makeBox(2, 2, 2, App.Vector(0, 0, 0))
+    hardware_box_b = doc.addObject("Part::Feature", "TestHardwareBoxB")
+    hardware_box_b.Shape = Part.makeBox(2, 2, 2, App.Vector(1, 0, 0))
+    hardware_group_a.addObject(hardware_box_a)
+    hardware_group_b.addObject(hardware_box_b)
+    hardware_overlap = analyze_slider_hardware_interference(
+        doc, [hardware_group_a, hardware_group_b], 0.0)
+    check(hardware_overlap.AnalysisStatus == "collision" and
+          hardware_overlap.ComponentCount == 2 and
+          hardware_overlap.PairCount == 1 and
+          hardware_overlap.CollisionPairCount == 1,
+          "Slider hardware checker should detect a known solid overlap")
+    check(any("collision" in line for line in hardware_overlap.Report),
+          "Hardware interference report should identify the colliding pair")
+
+    hardware_clear_group = doc.addObject(
+        "App::DocumentObjectGroup", "TestHardwareClearGroup")
+    hardware_clear_box = doc.addObject(
+        "Part::Feature", "TestHardwareClearBox")
+    hardware_clear_box.Shape = Part.makeBox(
+        2, 2, 2, App.Vector(2.1, 0, 0))
+    hardware_clear_group.addObject(hardware_clear_box)
+    hardware_gap = analyze_slider_hardware_interference(
+        doc, [hardware_group_a, hardware_clear_group], 0.2)
+    check(hardware_gap.AnalysisStatus == "clearance-violation" and
+          hardware_gap.ClearanceViolationPairCount == 1 and
+          abs(hardware_gap.MinimumPairSeparation.Value - 0.1) < 1e-6,
+          "Hardware checker should report a measured gap below required clearance")
 
     report = analyze_shape(pattern.Shape)
     check(report["is_valid"], "Box shape should be valid")
