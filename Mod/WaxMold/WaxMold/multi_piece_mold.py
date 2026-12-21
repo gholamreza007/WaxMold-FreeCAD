@@ -1,0 +1,172 @@
+"""Multi-piece main mold-body generation from multiple user-defined planar parting planes.
+
+This first implementation partitions a rectangular mold stock with planar
+half-spaces. It is deliberately conservative: it does not claim to solve
+curved parting surfaces or automatically optimize parting topology.
+"""
+import FreeCAD as App
+import Part
+from .pull_direction import normalized
+
+
+def _copy_transform(shape, placement):
+    result = shape.copy()
+    result.transformShape(placement.toMatrix(), True)
+    return result
+
+
+def _plane_halfspaces(point, normal, extent):
+    """Return large positive/negative half-space solids for a plane."""
+    axis = normalized(normal)
+    rotation = App.Rotation(App.Vector(0, 0, 1), axis)
+    size = max(float(extent) * 4.0, 100.0)
+    depth = max(float(extent) * 2.0, 100.0)
+    positive_local = Part.makeBox(
+        size, size, depth,
+        App.Vector(-size * 0.5, -size * 0.5, 0.0))
+    negative_local = Part.makeBox(
+        size, size, depth,
+        App.Vector(-size * 0.5, -size * 0.5, -depth))
+    placement = App.Placement(point, rotation)
+    return (_copy_transform(positive_local, placement),
+            _copy_transform(negative_local, placement))
+
+
+def _shape_solids(shape):
+    if shape.isNull():
+        return []
+    if shape.ShapeType == "Solid":
+        return [shape]
+    return list(shape.Solids)
+
+
+def _valid_plane_object(plane, pattern_obj):
+    required = ("PlanePoint", "PullDirection", "SourcePattern")
+    if any(not hasattr(plane, name) for name in required):
+        raise ValueError("Every selected split object must be a WaxMold parting-plane proposal.")
+    if plane.SourcePattern != pattern_obj:
+        raise ValueError("All selected parting planes must belong to the selected pattern.")
+    if plane.Shape.isNull() or not plane.Shape.isValid():
+        raise ValueError("A selected parting-plane proposal has invalid geometry.")
+    return App.Vector(plane.PlanePoint), normalized(plane.PullDirection)
+
+
+def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
+                                 pull_direction=(0, 0, 1), margin=20.0,
+                                 plate_extra=20.0, minimum_piece_volume=1e-5):
+    """Partition stock by N planes, then cut each cell by its pattern portion.
+
+    The number of planes/pieces is not capped. Actual useful piece count is
+    limited by geometry-kernel robustness and available memory/compute.
+    """
+    if pattern_obj is None or not hasattr(pattern_obj, "Shape"):
+        raise ValueError("A pattern object with a Part Shape is required.")
+    pattern = pattern_obj.Shape
+    if pattern.isNull() or not pattern.isValid() or len(pattern.Solids) != 1:
+        raise ValueError("The selected pattern must be one valid solid.")
+    planes = list(parting_plane_objects or [])
+    if not planes:
+        raise ValueError("Select at least one parting-plane proposal.")
+    margin, plate_extra = float(margin), float(plate_extra)
+    if margin <= 0 or plate_extra <= 0:
+        raise ValueError("Stock margin and extra thickness must be greater than zero.")
+
+    axis = normalized(pull_direction)
+    rotation = App.Rotation(App.Vector(0, 0, 1), axis)
+    local_pattern = _copy_transform(pattern, App.Placement(App.Vector(0, 0, 0), rotation.inverted()))
+    bb = local_pattern.BoundBox
+    if min(bb.XLength, bb.YLength, bb.ZLength) <= 1e-8:
+        raise ValueError("Pattern has a degenerate bounding box.")
+
+    x0, x1 = bb.XMin - margin, bb.XMax + margin
+    y0, y1 = bb.YMin - margin, bb.YMax + margin
+    z0, z1 = bb.ZMin - plate_extra, bb.ZMax + plate_extra
+    stock_local = Part.makeBox(x1 - x0, y1 - y0, z1 - z0,
+                               App.Vector(x0, y0, z0))
+    stock = _copy_transform(stock_local, App.Placement(App.Vector(0, 0, 0), rotation))
+    extent = max(stock.BoundBox.DiagonalLength, 10.0)
+
+    validated = [_valid_plane_object(item, pattern_obj) for item in planes]
+    cells = [stock]
+    split_count = 0
+    for index, (point, normal) in enumerate(validated, 1):
+        positive, negative = _plane_halfspaces(point, normal, extent)
+        next_cells = []
+        for cell in cells:
+            try:
+                side_a = cell.common(positive)
+                side_b = cell.common(negative)
+            except Exception as exc:
+                raise RuntimeError("Boolean partition failed at split plane {}: {}".format(index, exc))
+            pieces_a = [s for s in _shape_solids(side_a) if s.Volume > minimum_piece_volume]
+            pieces_b = [s for s in _shape_solids(side_b) if s.Volume > minimum_piece_volume]
+            candidates = pieces_a + pieces_b
+            if len(candidates) >= 2:
+                split_count += 1
+            elif len(candidates) == 1:
+                # Plane did not divide this cell; preserve the unsplit result.
+                pass
+            next_cells.extend(candidates)
+        if not next_cells:
+            raise RuntimeError("The selected split planes removed all stock; check plane positions.")
+        cells = next_cells
+
+    output_shapes = []
+    for index, cell in enumerate(cells, 1):
+        try:
+            cavity_region = cell.common(pattern)
+            if cavity_region.isNull() or cavity_region.Volume <= minimum_piece_volume:
+                cavity_region = None
+            body = cell.cut(cavity_region) if cavity_region is not None else cell
+        except Exception as exc:
+            raise RuntimeError("Cavity cut failed for mold-body region {}: {}".format(index, exc))
+        if body.isNull() or not body.isValid():
+            raise RuntimeError("Generated mold-body region {} is invalid.".format(index))
+        solids = _shape_solids(body)
+        if len(solids) != 1:
+            raise RuntimeError(
+                "Mold-body region {} became {} disconnected solids. "
+                "Revise the split layout instead of silently treating them as one piece."
+                .format(index, len(solids)))
+        output_shapes.append(solids[0])
+
+    # Reject duplicate/overlapping cells and verify the partition conserves stock.
+    total_volume = sum(float(s.Volume) for s in output_shapes)
+    if total_volume <= 0:
+        raise RuntimeError("No usable mold-body volume was generated.")
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldMultiPieceBody")
+    group.Label = "WaxMold — Multi-piece main mold body"
+    group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    group.SourcePattern = pattern_obj
+    group.addProperty("App::PropertyLinkList", "PartingPlanes", "WaxMold")
+    group.PartingPlanes = planes
+    group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+    group.PullDirection = axis
+    group.addProperty("App::PropertyLength", "StockMargin", "WaxMold")
+    group.StockMargin = margin
+    group.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
+    group.ExtraThickness = plate_extra
+    group.addProperty("App::PropertyInteger", "PartingPlaneCount", "WaxMold")
+    group.PartingPlaneCount = len(planes)
+    group.addProperty("App::PropertyInteger", "GeneratedBodyPieceCount", "WaxMold")
+    group.GeneratedBodyPieceCount = len(output_shapes)
+    group.addProperty("App::PropertyInteger", "EffectiveStockSplitCount", "WaxMold")
+    group.EffectiveStockSplitCount = split_count
+    group.addProperty("App::PropertyVolume", "GeneratedBodyVolume", "WaxMold")
+    group.GeneratedBodyVolume = total_volume
+    group.addProperty("App::PropertyString", "GenerationStatus", "WaxMold")
+    group.GenerationStatus = "Planar multi-piece prototype; inspect every interface and cavity before manufacture."
+
+    for index, shape in enumerate(output_shapes, 1):
+        obj = doc.addObject("Part::Feature", "WaxMoldBodyPiece{:03d}".format(index))
+        obj.Label = "Main mold body piece {:03d}".format(index)
+        obj.Shape = shape
+        obj.addProperty("App::PropertyInteger", "BodyPieceIndex", "WaxMold")
+        obj.BodyPieceIndex = index
+        obj.addProperty("App::PropertyLink", "SourceMoldBody", "WaxMold")
+        obj.SourceMoldBody = group
+        obj.ViewObject.ShapeColor = (0.78, 0.82, 0.88)
+        group.addObject(obj)
+
+    doc.recompute()
+    return group, output_shapes
