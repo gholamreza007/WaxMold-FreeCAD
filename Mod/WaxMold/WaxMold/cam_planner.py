@@ -631,6 +631,7 @@ def create_swept_cutter_volume(doc, path_group, tool, maximum_segment_length=Non
     _add_property(result, "App::PropertyLink", "ToolpathGroup", path_group)
     _add_property(result, "App::PropertyLink", "ToolDefinition", tool)
     _add_property(result, "App::PropertyInteger", "SegmentCount", segment_count)
+    _add_property(result, "App::PropertyInteger", "SegmentLimit", segment_limit)
     _add_property(result, "App::PropertyString", "EnvelopeMeaning",
                   "Nominal user-defined cutter B-rep swept by linear translation along each path segment. Flute helix, rake/relief and changing-axis interpolation are simplified.")
     doc.recompute()
@@ -712,7 +713,8 @@ def _interpolate_axis(axis_a, axis_b, fraction):
 
 
 def create_swept_tool_assembly_volume(doc, path_group, tool,
-                                      maximum_axis_step_degrees=2.0):
+                                      maximum_axis_step_degrees=2.0,
+                                      maximum_sweep_segments=10000):
     """Build cutter, shank and holder swept envelopes with bounded axis sampling.
 
     Axis changes are subdivided and their maximum angular deviation is reported
@@ -720,8 +722,9 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
     """
     validate_tool_definition(tool)
     maximum_step = float(maximum_axis_step_degrees)
-    if maximum_step <= 0 or maximum_step > 15:
-        raise ValueError("Maximum tool-axis step must be in (0, 15] degrees.")
+    segment_limit = int(maximum_sweep_segments)
+    if maximum_step <= 0 or maximum_step > 15 or segment_limit < 100:
+        raise ValueError("Axis step must be in (0, 15] degrees and sweep segment limit at least 100.")
     cutter_radius = (0.5 * float(tool.HeadDiameter.Value)
                      if str(tool.ToolKind) in ("lollipop", "t-slot", "dovetail")
                      else 0.5 * float(tool.Diameter.Value))
@@ -762,6 +765,10 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
             max_angle = max(max_angle, angle)
             steps = max(1, int(math.ceil(angle / maximum_step)))
             for step in range(steps):
+                if segment_count >= segment_limit:
+                    raise RuntimeError(
+                        "Tool assembly sweep exceeded {} segments; reduce path density or increase the step angle.".format(
+                            segment_limit))
                 t0 = float(step) / steps
                 t1 = float(step + 1) / steps
                 start = p0 + (p1 - p0) * t0
