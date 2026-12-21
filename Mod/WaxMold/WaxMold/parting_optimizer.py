@@ -38,7 +38,6 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
     x0, x1 = bb.XMin - margin, bb.XMax + margin
     y0, y1 = bb.YMin - margin, bb.YMax + margin
     z0, z1 = bb.ZMin - margin, bb.ZMax + margin
-    full_box = Part.makeBox(x1-x0, y1-y0, z1-z0, App.Vector(x0, y0, z0))
     pattern_volume = float(local_shape.Volume)
     diagonal = max(bb.DiagonalLength, 1.0)
     results = []
