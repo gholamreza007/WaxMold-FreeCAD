@@ -35,6 +35,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots)
+from WaxMold.step_export import collect_step_components
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -470,6 +471,16 @@ try:
           (snapshot_part_b.Shape.BoundBox.Center - original_b_center).Length < 1e-8 and
           abs(snapshot_part_a.Shape.Volume - original_a_volume) < 1e-8,
           "Assembly snapshots must not modify source geometry or placement")
+
+    step_components = collect_step_components(
+        [assembled_snapshot_test, snapshot_part_a, exploded_snapshot_test])
+    check(len(step_components) == 2 and
+          set(item.Name for item in step_components) ==
+          set((snapshot_part_a.Name, snapshot_part_b.Name)),
+          "STEP component collector should expand groups and remove duplicate source objects")
+    check(abs(snapshot_part_a.Shape.Volume - original_a_volume) < 1e-8 and
+          (snapshot_part_a.Shape.BoundBox.Center - original_a_center).Length < 1e-8,
+          "STEP component collection must not modify source geometry")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
