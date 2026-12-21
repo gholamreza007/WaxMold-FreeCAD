@@ -164,3 +164,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Conservative cutter collision envelope**: create an envelope from a machining-access report and verify valid single-solid geometry, source-report link, full nominal radius plus radial clearance, and retained tool reach. The test does not assess holder/spindle interference or a swept toolpath.
+
+
+- **Conservative tool assembly envelope**: create a machining-access report with cutter, optional shank transition, shank, neck and holder dimensions, then run **Create Conservative Tool Assembly Envelope**. The smoke macro checks the five-component compound and stored dimensions. The envelope fills flute valleys and neck relief/taper reductions intentionally. It is a final-position axial compound only; it does not represent a swept toolpath, spindle or machine head. The macro must run in FreeCAD 1.0.x to validate the Part B-rep operations.
