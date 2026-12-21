@@ -401,3 +401,98 @@ def create_slider_carriage_plate(doc, guide_group, plate_thickness=12.0,
         setattr(obj, prop, value)
     doc.recompute()
     return obj
+
+
+def create_slider_guide_bushings(doc, carriage_obj, inner_radial_clearance=0.05,
+                                 outer_radial_clearance=0.05, axial_extension=0.0):
+    """Create two conceptual plain bushings fitted into the carriage guide bores.
+
+    Clearances are radial. The bushing outer diameter is smaller than the
+    carriage bore by twice outer_radial_clearance; the inner diameter is
+    larger than the guide rod by twice inner_radial_clearance.
+    """
+    if carriage_obj is None or not hasattr(carriage_obj, "GuideLayout"):
+        raise ValueError("Select a WaxMold slider carriage plate.")
+    layout = carriage_obj.GuideLayout
+    core_obj = getattr(layout, "CoreInsert", None)
+    if layout is None or core_obj is None:
+        raise ValueError("Carriage plate has no valid guide layout/core links.")
+    inner_clearance = float(inner_radial_clearance)
+    outer_clearance = float(outer_radial_clearance)
+    extension = float(axial_extension)
+    if inner_clearance < 0 or outer_clearance < 0 or extension < 0:
+        raise ValueError("Radial clearances and axial extension cannot be negative.")
+    if not carriage_obj.Shape.isValid() or not carriage_obj.Shape.Solids:
+        raise ValueError("Carriage plate must be a valid solid.")
+    rod_radius = 0.5 * float(layout.GuideDiameter.Value)
+    bore_radius = 0.5 * float(carriage_obj.BoreDiameter.Value)
+    inner_radius = rod_radius + inner_clearance
+    outer_radius = bore_radius - outer_clearance
+    if outer_radius <= inner_radius:
+        raise ValueError("Bushing wall thickness is zero or negative; revise bore and clearance values.")
+
+    axis = normalized(layout.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    points = [vertex.Point for vertex in core_obj.Shape.Vertexes]
+    if not points:
+        raise ValueError("Linked core has no vertices.")
+    u_values = [point.dot(u_axis) for point in points]
+    v_values = [point.dot(v_axis) for point in points]
+    a_values = [point.dot(axis) for point in points]
+    u_min, u_max = min(u_values), max(u_values)
+    v_mid = 0.5 * (min(v_values) + max(v_values))
+    rod_offset = rod_radius + float(layout.LateralMargin.Value)
+    centres = (u_min - rod_offset, u_max + rod_offset)
+    axial_start = max(a_values) + float(carriage_obj.AxialOffset.Value) - extension
+    length = float(carriage_obj.PlateThickness.Value) + 2.0 * extension
+
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderBushingSet")
+    group.Label = "Slider guide bushings — {}".format(core_obj.Label)
+    for prop, typ, value in (
+        ("CarriagePlate", "App::PropertyLink", carriage_obj),
+        ("GuideLayout", "App::PropertyLink", layout),
+        ("InnerRadialClearance", "App::PropertyLength", inner_clearance),
+        ("OuterRadialClearance", "App::PropertyLength", outer_clearance),
+        ("BushingInnerDiameter", "App::PropertyLength", 2.0 * inner_radius),
+        ("BushingOuterDiameter", "App::PropertyLength", 2.0 * outer_radius),
+        ("BushingLength", "App::PropertyLength", length),
+        ("AxialExtension", "App::PropertyLength", extension),
+        ("DesignStatus", "App::PropertyString",
+         "Conceptual plain bushings only; material, lubrication, retention, wear and fit standards are not specified."),
+    ):
+        group.addProperty(typ, prop, "WaxMold")
+        setattr(group, prop, value)
+
+    bushings = []
+    for index, centre in enumerate(centres, 1):
+        base = u_axis * centre + v_axis * v_mid + axis * axial_start
+        outer = Part.makeCylinder(outer_radius, length, base, axis)
+        inner = Part.makeCylinder(inner_radius, length + 2e-3,
+                                  base - axis * 1e-3, axis)
+        ring = outer.cut(inner).removeSplitter()
+        if ring.isNull() or not ring.isValid() or len(ring.Solids) != 1:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Could not create valid guide bushing {}.".format(index))
+        obj = doc.addObject("Part::Feature", "WaxMoldSliderGuideBushing")
+        obj.Label = "Slider guide bushing {}".format(index)
+        obj.Shape = ring
+        obj.ViewObject.ShapeColor = (0.78, 0.62, 0.32)
+        obj.addProperty("App::PropertyLink", "CarriagePlate", "WaxMold")
+        obj.CarriagePlate = carriage_obj
+        obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
+        obj.GuideLayout = layout
+        obj.addProperty("App::PropertyLength", "InnerDiameter", "WaxMold")
+        obj.InnerDiameter = 2.0 * inner_radius
+        obj.addProperty("App::PropertyLength", "OuterDiameter", "WaxMold")
+        obj.OuterDiameter = 2.0 * outer_radius
+        obj.addProperty("App::PropertyLength", "Length", "WaxMold")
+        obj.Length = length
+        group.addObject(obj)
+        bushings.append(obj)
+    doc.recompute()
+    return group, bushings
