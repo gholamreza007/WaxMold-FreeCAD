@@ -516,6 +516,191 @@ def analyze_remaining_stock(doc, stock_obj, part_obj, swept_cutter_obj,
     return result
 
 
+def create_swept_tool_assembly_volume(doc, path_group, tool,
+                                      maximum_axis_step_degrees=2.0):
+    """Build cutter, shank and holder swept envelopes with bounded axis sampling.
+
+    Axis changes are subdivided and their maximum angular deviation is reported
+    as a conservative clearance margin; this is not exact continuous rotation.
+    """
+    validate_tool_definition(tool)
+    maximum_step = float(maximum_axis_step_degrees)
+    if maximum_step <= 0 or maximum_step > 15:
+        raise ValueError("Maximum tool-axis step must be in (0, 15] degrees.")
+    cutter_radius = 0.5 * float(tool.Diameter.Value)
+    cutter_length = float(tool.CuttingLength.Value)
+    reach = float(tool.OverallReach.Value)
+    shank_radius = 0.5 * float(tool.ShankDiameter.Value)
+    shank_length = max(0.0, reach - cutter_length)
+    holder_radius = 0.5 * float(tool.HolderDiameter.Value)
+    holder_length = float(tool.HolderLength.Value)
+    collected = {"cutter": [], "shank": [], "holder": []}
+    max_angle = 0.0
+    segment_count = 0
+
+    def add_swept(component, base, axis, delta):
+        length = delta.Length
+        if length <= 1e-8:
+            return
+        swept = _make_translation_swept_envelope(
+            component, delta / length, 0.0, length)
+        collected[component_kind].extend(swept.Solids)
+
+    path_objects = []
+    def walk(obj):
+        for child in getattr(obj, "Group", []):
+            if hasattr(child, "ToolAxisSequence") and hasattr(child, "ContactPointSequence"):
+                path_objects.append(child)
+            else:
+                walk(child)
+    walk(path_group)
+    if not path_objects:
+        raise ValueError("No generated toolpath objects were found.")
+    for path in path_objects:
+        points = list(path.ContactPointSequence)
+        axes = list(path.ToolAxisSequence)
+        if len(points) < 2 or len(points) != len(axes):
+            continue
+        for index, (p0, p1) in enumerate(zip(points, points[1:])):
+            a0, a1 = App.Vector(axes[index]), App.Vector(axes[index + 1])
+            if a0.Length <= 1e-10 or a1.Length <= 1e-10:
+                raise ValueError("Toolpath contains a zero tool axis.")
+            a0.normalize()
+            a1.normalize()
+            dot = max(-1.0, min(1.0, a0.dot(a1)))
+            angle = math.degrees(math.acos(dot))
+            max_angle = max(max_angle, angle)
+            steps = max(1, int(math.ceil(angle / maximum_step)))
+            for step in range(steps):
+                t0 = float(step) / steps
+                t1 = float(step + 1) / steps
+                start = p0 + (p1 - p0) * t0
+                end = p0 + (p1 - p0) * t1
+                axis = a0 * (1.0 - t0) + a1 * t0
+                if axis.Length <= 1e-10:
+                    axis = a0
+                axis.normalize()
+                delta = end - start
+                components = []
+                component_kinds = []
+                components.append(Part.makeCylinder(cutter_radius, cutter_length, start, axis))
+                component_kinds.append("cutter")
+                if shank_length > 1e-7:
+                    components.append(Part.makeCylinder(
+                        shank_radius, shank_length,
+                        start + axis * cutter_length, axis))
+                    component_kinds.append("shank")
+                if holder_radius > 1e-7 and holder_length > 1e-7:
+                    components.append(Part.makeCylinder(
+                        holder_radius, holder_length,
+                        start + axis * reach, axis))
+                    component_kinds.append("holder")
+                for component, kind in zip(components, component_kinds):
+                    swept = _make_translation_swept_envelope(
+                        component, delta / delta.Length if delta.Length > 1e-10 else axis,
+                        0.0, delta.Length)
+                    collected[kind].extend(swept.Solids)
+                segment_count += 1
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldSweptToolAssembly")
+    result.Label = "Swept cutter / shank / holder — {}".format(tool.Label)
+    for kind, shapes in collected.items():
+        if not shapes:
+            continue
+        component_obj = doc.addObject("Part::Feature", "WaxMoldSweptToolComponent")
+        component_obj.Label = "Swept {} — {}".format(kind, tool.Label)
+        component_obj.Shape = Part.makeCompound(shapes)
+        _add_property(component_obj, "App::PropertyString", "ComponentType", kind)
+        _add_property(component_obj, "App::PropertyLink", "ToolDefinition", tool)
+        result.addObject(component_obj)
+    angular_margin = reach * math.sin(math.radians(min(max_angle, maximum_step)) )
+    if holder_radius > 0:
+        angular_margin = max(angular_margin,
+                             (reach + holder_length) *
+                             math.sin(math.radians(min(max_angle, maximum_step))))
+    _add_property(result, "App::PropertyLink", "PathGroup", path_group)
+    _add_property(result, "App::PropertyLink", "ToolDefinition", tool)
+    _add_property(result, "App::PropertyInteger", "SegmentCount", segment_count)
+    _add_property(result, "App::PropertyAngle", "MaximumObservedAxisChange", max_angle)
+    _add_property(result, "App::PropertyAngle", "MaximumAxisStep", maximum_step)
+    _add_property(result, "App::PropertyLength", "AngularApproximationMargin", angular_margin)
+    _add_property(result, "App::PropertyString", "Limitation",
+                  "Each translation segment is swept at sampled fixed orientations. The angular deviation is converted to a conservative clearance margin; this is not an exact continuous simultaneous rotary sweep.")
+    doc.recompute()
+    return result
+
+
+def analyze_swept_tool_assembly_collisions(doc, swept_assemblies,
+                                           source_obj, obstacles=None,
+                                           required_clearance=0.0,
+                                           volume_tolerance=1e-7):
+    """Check swept shank/holder against the part and all tool components against obstacles."""
+    clearance, tolerance = float(required_clearance), float(volume_tolerance)
+    if clearance < 0 or tolerance < 0:
+        raise ValueError("Clearance and volume tolerance cannot be negative.")
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldToolAssemblyCollisionReport")
+    result.Label = "Swept tool assembly collision report"
+    lines, collision_count, clearance_count, unavailable = [], 0, 0, 0
+    minimum = None
+    targets = []
+    if source_obj is not None:
+        targets.append(("Target part", source_obj, True))
+    for obstacle in obstacles or []:
+        if obstacle is None or obstacle == source_obj or not hasattr(obstacle, "Shape"):
+            continue
+        if obstacle.Shape.isNull() or not obstacle.Shape.isValid() or not obstacle.Shape.Solids:
+            raise ValueError("Obstacle {} must contain valid solids.".format(obstacle.Label))
+        targets.append((obstacle.Label, obstacle, False))
+    for assembly in swept_assemblies:
+        margin = float(assembly.AngularApproximationMargin.Value)
+        for component in getattr(assembly, "Group", []):
+            kind = str(component.ComponentType)
+            for label, target, is_part in targets:
+                if is_part and kind == "cutter":
+                    continue
+                try:
+                    common = component.Shape.common(target.Shape)
+                    overlap = float(common.Volume) if not common.isNull() else 0.0
+                    distance = float(component.Shape.distToShape(target.Shape)[0])
+                except Exception as exc:
+                    unavailable += 1
+                    lines.append("{} / {}: check unavailable ({})".format(
+                        kind, label, exc))
+                    continue
+                minimum = distance if minimum is None else min(minimum, distance)
+                threshold = clearance + margin
+                if overlap > tolerance:
+                    collision_count += 1
+                    status = "COLLISION"
+                elif distance + 1e-7 < threshold:
+                    clearance_count += 1
+                    status = "POTENTIAL COLLISION / CLEARANCE VIOLATION"
+                else:
+                    status = "clear"
+                lines.append("{} / {}: {}; distance {:.5f} mm; angular margin {:.5f} mm".format(
+                    kind, label, status, distance, margin))
+    for name, kind, value in (
+        ("SweptAssemblyCount", "App::PropertyInteger", len(swept_assemblies)),
+        ("TargetObject", "App::PropertyLink", source_obj),
+        ("RequiredClearance", "App::PropertyLength", clearance),
+        ("CollisionCount", "App::PropertyInteger", collision_count),
+        ("ClearanceViolationCount", "App::PropertyInteger", clearance_count),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable),
+        ("MinimumClearance", "App::PropertyLength", minimum if minimum is not None else -1.0),
+        ("AnalysisStatus", "App::PropertyString",
+         "collision" if collision_count else
+         "potential-collision" if clearance_count else
+         "incomplete" if unavailable else "clear-for-sampled-tool-assembly-sweeps"),
+        ("Report", "App::PropertyStringList", lines),
+        ("Limitation", "App::PropertyString",
+         "Cutter-to-part engagement is excluded. Shank and holder are checked against the target part. All swept components are checked against selected obstacles. Axis variation is sampled and guarded by an angular clearance margin, not an exact continuous 5-axis proof."),
+    ):
+        _add_property(result, kind, name, value)
+    for assembly in swept_assemblies:
+        result.addObject(assembly)
+    doc.recompute()
+    return result
+
+
 def generate_raster_stock_roughing_paths(doc, stock_obj, part_obj, tool,
                                          fixed_axis=None, maximum_samples=50000):
     """Generate coarse 2.5D raster roughing candidates from stock-minus-part.
