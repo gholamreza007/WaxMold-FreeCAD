@@ -2613,6 +2613,12 @@ class BuildIntegratedCAMPlanCommand:
                     result.AnalysisStatus, result.AxisMode,
                     result.SelectedToolCount, result.GeneratedPathCount,
                     result.GeneratedPointCount, result.CutterSweepSegmentCount) +
+                "Tool assembly checks: {}\\n".format(result.ToolAssemblyCollisionReport.AnalysisStatus) +
+                "Inaccessible planar faces: {}\\n".format(result.InaccessibleFaceCount) +
+                "Unclassified faces: {}\\n".format(result.UnclassifiedFaceCount) +
+                "Remaining stock volume: {}\\n".format(
+                    result.RemainingStockReport.RemainingVolume.Value
+                    if result.RemainingStockReport else "not calculated — no stock selected") +
                 "\\n".join(result.OperationRecommendations) +
                 "\\n\\nLimitations:\\n" + "\\n".join(result.ScopeLimitations))
         except Exception as exc:
