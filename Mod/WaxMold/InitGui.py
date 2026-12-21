@@ -14,7 +14,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_ValidateShape",
             "WaxMold_AnalyzeDraft",
             "WaxMold_AnalyzeUndercuts",
-            "WaxMold_AnalyzeMoldTranslationMotion",
+            "WaxMold_AnalyzeMoldTranslationMotion",\n            "WaxMold_AnalyzeMoldPolylineMotion",
             "WaxMold_AnalyzeSliderAssemblyMotion",
             "WaxMold_ValidateSliderHardwareInterference",
             "WaxMold_AnalyzeSliderGuideAlignment",
