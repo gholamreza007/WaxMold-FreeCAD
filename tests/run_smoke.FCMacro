@@ -31,7 +31,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_core_mount_carriage,
                                    create_core_mount_flange,
                                    create_core_mount_fasteners,
-                                   analyze_slider_assembly_motion,\n                                   create_slider_motion_setup)
+                                   analyze_slider_assembly_motion,
+                                   create_slider_motion_setup)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
