@@ -68,3 +68,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - `analyze_slider_hardware_interference`: expands selected nested component groups, deduplicates leaf solids and checks every unique pair for volumetric overlap and minimum separation. It creates a report group and red collision markers for positive-volume intersections. The check is geometric screening only; it does not classify intended contact fits or validate tolerance stacks, preload, material strength, deflection, wear or operating loads.
+
+
+- The slider hardware interference checker recognizes linked guide-rod/bushing, bushing/carriage and rod/carriage interfaces. It uses each generated component's stored **radial** clearance as the required surface-to-surface gap for that interface; unrelated pairs use the user-entered global fallback. Pair reports identify which rule was applied. This remains a geometric fit-screening aid: it does not evaluate ISO fit classes, tolerance stacks, thermal expansion, lubrication, wear, loads or structural behavior.
