@@ -243,8 +243,8 @@ def create_undercut_region_objects(doc, source_obj, result):
         obj.CandidateFaceIndices = ", ".join(str(i) for i in indices)
         obj.addProperty("App::PropertyInteger", "FaceCount", "WaxMold")
         obj.FaceCount = region["face_count"]
-        obj.addProperty("App::PropertyLength", "Area", "WaxMold")
-        obj.Area = region["area"]
+        obj.addProperty("App::PropertyFloat", "AreaMm2", "WaxMold")
+        obj.AreaMm2 = region["area"]
         obj.addProperty("App::PropertyFloat", "MeanOccludedFromPullFraction", "WaxMold")
         obj.MeanOccludedFromPullFraction = region["mean_occluded_from_pull_fraction"]
         obj.addProperty("App::PropertyFloat", "MeanOccludedFromOppositeFraction", "WaxMold")
