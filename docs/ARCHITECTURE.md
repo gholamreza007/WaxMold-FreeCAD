@@ -45,3 +45,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `create_slider_stop_collars`: lays out two annular stop-collar solids on the guide rods, positioned from the core's full-stroke endpoint plus a user offset. They are not clamped and do not include set screws, split clamps or impact-load validation.
 
 - `create_split_slider_stop_collars`: creates two split annular stop collars with paired clamp ears, radial slit, bolt clearance holes and schematic shank/head/nut solids. The fastener is a visual concept only; threads, preload, clamp force, material strength and impact capacity are not evaluated.
+
+- `create_core_mount_carriage`: creates a derivative carriage plate with four through-holes located outside the core's projected bounding rectangle. Hole diameter, radial clearance, pattern offset and minimum edge distance are explicit. It checks plate-edge and guide-bore spacing, but does not create the mating core flange or validate fasteners, preload, strength or fatigue.
