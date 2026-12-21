@@ -15,22 +15,25 @@ from WaxMold.analysis import analyze_shape
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
 from WaxMold.undercut_analysis import analyze_undercuts
-from WaxMold.parting import create_parting_plane
+from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
-from WaxMold.shrinkage import linear_scale_factor
+from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.core_geometry import create_planar_face_core
 from WaxMold.feed_system import make_cylindrical_feed
+
 
 def face_normal_z(face):
     normal = face.normalAt(*face.Surface.parameter(face.CenterOfMass))
     normal.normalize()
     return normal.z
 
+
 def check(condition, message):
     if not condition:
         raise AssertionError(message)
+
 
 doc = App.newDocument("WaxMold_SmokeTest")
 try:
@@ -61,10 +64,20 @@ try:
     check(any(face["occluded_from_pull_fraction"] < 0.5 for face in undercut["faces"]),
           "Box top should remain accessible from the positive Z pull side")
 
-    plane, proposal = create_parting_plane(
-        doc, pattern.Shape, App.Vector(0, 0, 1))
+    plane, proposal = create_parting_plane(doc, pattern.Shape, App.Vector(0, 0, 1))
     check(not plane.Shape.isNull() and plane.Shape.isValid(),
           "Parting preview should be a valid face")
+
+    silhouette, silhouette_details = find_silhouette_edge_candidates(
+        pattern.Shape, App.Vector(0, 0, 1))
+    check(not silhouette.isNull() and silhouette.isValid(),
+          "Silhouette candidate compound should be valid")
+    check(len(silhouette_details) > 0,
+          "Box should produce edge-based silhouette candidates")
+    silhouette_obj, silhouette_obj_details = create_silhouette_candidates(
+        doc, pattern, App.Vector(0, 0, 1))
+    check(silhouette_obj.CandidateEdgeCount == len(silhouette_obj_details),
+          "Silhouette candidate count should persist on the document object")
 
     group, lower, upper = create_two_plate_blank(doc, pattern, App.Vector(0, 0, 1), 5.0, 5.0)
     check(lower.Shape.isValid() and upper.Shape.isValid(),
@@ -76,7 +89,6 @@ try:
     check(group.PatternSplitVolumeError.Value <= 1e-5,
           "Pattern volume should be conserved across the split")
 
-    # A non-world-axis pull vector must also generate valid plate geometry.
     rotated_group, rotated_lower, rotated_upper = create_two_plate_blank(
         doc, pattern, App.Vector(1, 0, 0), 5.0, 5.0)
     check(rotated_lower.Shape.isValid() and rotated_upper.Shape.isValid(),
@@ -86,6 +98,16 @@ try:
 
     check(abs(linear_scale_factor(1.0) - (1.0 / 0.99)) < 1e-9,
           "Shrinkage scale factor calculation is incorrect")
+    scaled = apply_linear_shrinkage(pattern.Shape, 1.0)
+    check(scaled.isValid() and len(scaled.Solids) == 1,
+          "Shrinkage compensation should preserve a valid single solid")
+    check(abs(scaled.BoundBox.XLength - pattern.Shape.BoundBox.XLength / 0.99) < 1e-6,
+          "Shrinkage compensation should scale X dimension by the calculated factor")
+    check(abs(scaled.BoundBox.Center.x - pattern.Shape.BoundBox.Center.x) < 1e-6 and
+          abs(scaled.BoundBox.Center.y - pattern.Shape.BoundBox.Center.y) < 1e-6 and
+          abs(scaled.BoundBox.Center.z - pattern.Shape.BoundBox.Center.z) < 1e-6,
+          "Shrinkage compensation should preserve the selected scaling centre")
+
     factors = compensation_factors(1.0, 2.0)
     expected = 100.0 / (0.99 * 0.98)
     check(abs(required_tool_dimension(100.0, 1.0, 2.0) - expected) < 1e-8,
@@ -97,8 +119,7 @@ try:
     spec = validate_core_spec("Test side core", 15.0, App.Vector(1, 0, 0), 0.2)
     core = add_core_plan_object(doc, spec, "SideCore")
     check(core.Travel.Value > 0, "Core plan travel should be stored")
-    core_face = next(face for face in pattern.Shape.Faces
-                     if face_normal_z(face) > 0.99)
+    core_face = next(face for face in pattern.Shape.Faces if face_normal_z(face) > 0.99)
     generated_core, travel_envelope = create_planar_face_core(
         doc, pattern, core_face, App.Vector(0, 0, 1), 5.0, 10.0, 0.2, "Smoke test")
     check(generated_core.Shape.isValid() and generated_core.Shape.Solids,
@@ -116,8 +137,7 @@ try:
     doc.recompute()
     Gui.activeDocument().activeView().viewAxonometric()
     Gui.activeDocument().activeView().fitAll()
-    App.Console.PrintMessage(
-        "WaxMold smoke test: PASS — initial geometry and planning modules.\n")
+    App.Console.PrintMessage("WaxMold smoke test: PASS — initial geometry and planning modules.\n")
 except Exception as exc:
     App.Console.PrintError("WaxMold smoke test: FAIL — {}\n".format(exc))
     raise
