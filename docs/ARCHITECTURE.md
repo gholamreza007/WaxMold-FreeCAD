@@ -12,7 +12,7 @@
 - `validation.py`: basic solid and B-rep checks.
 - `pull_direction.py`: vector normalization, face-normal sampling and projection helpers.
 - `draft_analysis.py`: trimmed-face UV-grid draft screening with minimum/maximum sampled angles per face.
-- `undercut_analysis.py`: directional ray-occlusion screening that flags potential side-action faces; candidate detection only, not proof of release or a complete mold-side solver.
+- `undercut_analysis.py`: directional ray-occlusion screening that flags potential side-action faces and can create a source-linked compound of the flagged original faces for visual review. This is a marker only, not proof of release or generated side-action geometry.
 - `parting.py`: user-positioned plane proposal along the pull axis plus B-rep edge-based silhouette/parting-boundary candidates classified from adjacent face normals. Tangent-only edges are filtered unless they adjoin a face with a meaningful pull-facing component. Curved-face silhouette curves are not reconstructed and the candidates are not an optimized parting line.
 - `shrinkage.py`: explicit uniform linear scaling helper; no process defaults. The scaling transform is covered by a FreeCAD smoke assertion for dimensions and centre preservation, but requires runtime execution in FreeCAD 1.0.x.
 - `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
