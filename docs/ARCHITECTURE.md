@@ -136,3 +136,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Tapered neck transition
 - Optional `NeckTransitionLength` reserves part of the overall neck length for a conical transition from the neck's effective radius to the shank's effective radius. The remaining cylindrical neck length is `NeckLength - NeckTransitionLength`; the full neck envelope is checked against the source part and external obstacles. The taper is a simple frustum and does not represent a manufacturer's relief groove, flute runout, blend radius, or grinding details.
+
+
+## Reduced-diameter neck relief section
+- Optional `NeckReliefDiameter` and `NeckReliefLength` describe a short reduced-diameter axial section at the cutting-side end of the cylindrical neck, immediately before the neck-to-shank transition. The section uses the neck radial clearance and is included in the compound neck envelope, so collision checks cover the reduced segment and adjacent neck portions. The relief diameter must be positive and smaller than the nominal neck diameter; its length must fit within the cylindrical neck portion. This is a simplified stepped relief section, not a fully modeled annular groove with radiused roots, manufacturing runout, or toolmaker-specific profile.
