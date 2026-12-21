@@ -16,7 +16,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_core_mount_flange,
                             create_core_mount_fasteners,
                             analyze_slider_assembly_motion,
-                            create_slider_motion_setup)
+                            create_slider_motion_setup,\n                            create_slider_assembly_snapshot)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -886,3 +886,47 @@ class CreateSliderMotionSetupCommand:
 
 Gui.addCommand("WaxMold_CreateSliderMotionSetup",
                CreateSliderMotionSetupCommand())
+
+
+class CreateSliderAssemblySnapshotCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Slider Assembly / Exploded Snapshot",
+                "ToolTip": "Create safe visual copies of selected slider components in assembled or exploded layout",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2 and all(
+            hasattr(obj, "Shape") for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape")]
+            if len(selected) < 2:
+                raise ValueError("Select at least two slider components with Shape geometry.")
+            mode, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Slider snapshot", "Snapshot layout:",
+                ["assembled", "exploded"], 0, False)
+            if not ok:
+                return
+            distance = 20.0
+            if mode == "exploded":
+                distance, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Exploded snapshot",
+                    "Explode distance (mm):", 20.0, 0.1, 10000.0, 2)
+                if not ok:
+                    return
+            group = create_slider_assembly_snapshot(
+                App.ActiveDocument, selected, mode, distance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider snapshot",
+                "Created {} snapshot with {} component copies.\\nSource components were not moved.".format(
+                    mode, group.ComponentCount))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Slider snapshot", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderAssemblySnapshot",
+               CreateSliderAssemblySnapshotCommand())
