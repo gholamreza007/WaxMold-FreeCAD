@@ -68,6 +68,7 @@ from WaxMold.feed_system import make_cylindrical_feed
 from WaxMold.slider_bolt_group import (
     extract_bolt_hole_pattern, group_bolt_hole_radius_bands)
 from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
+from WaxMold.slider_joint_contact import analyze_preloaded_bolt_joint
 
 
 def face_normal_z(face):
@@ -1309,6 +1310,27 @@ try:
           "Bolt spring restoring reactions should oppose positive plate deflection")
     check(coupled_result["generalized_equilibrium_residual_max"] < 1e-6,
           "Woodbury-reduced plate/bolt system should satisfy modal equilibrium")
+
+    # Preloaded-joint load sharing: symmetric loading should preserve clamp,
+    # while the analytically predicted threshold is reached at load factor 5.
+    joint_positions = [(-50.0, -40.0), (50.0, -40.0),
+                       (-50.0, 40.0), (50.0, 40.0)]
+    joint_safe = analyze_preloaded_bolt_joint(
+        joint_positions, 10000.0, 1000.0, 4000.0, 10000.0)
+    check(joint_safe["status"] == "preloaded_contact_retained_at_applied_load" and
+          all(abs(item["remaining_clamp_n"] - 8000.0) < 1e-7
+              for item in joint_safe["bolt_results"]) and
+          all(abs(item["total_bolt_tension_n"] - 10500.0) < 1e-7
+              for item in joint_safe["bolt_results"]),
+          "Preloaded joint should distribute symmetric separating load by bolt/member stiffness")
+    check(abs(joint_safe["first_separation_load_factor"] - 5.0) < 1e-8 and
+          max(abs(value) for value in joint_safe["equilibrium_residual"]) < 1e-7,
+          "Preloaded joint should report the correct first-separation factor and equilibrium")
+    joint_at_separation = analyze_preloaded_bolt_joint(
+        joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
+    check(joint_at_separation["status"] == "separation_predicted_at_applied_load" and
+          len(joint_at_separation["separated_bolt_indices"]) == 4,
+          "Preloaded joint should flag all symmetric bolt locations at the separation threshold")
 
     doc.recompute()
     Gui.activeDocument().activeView().viewAxonometric()
