@@ -2675,7 +2675,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             ((holder_dia == 0) != (holder_len == 0)) or
             (profile == "ball" and reach < 0.5 * diameter) or
             (profile == "bullnose" and not (0 < corner < 0.5 * diameter)) or
-            (profile != "bullnose" and corner != 0))):
+            (profile != "bullnose" and corner != 0)):
         raise ValueError("Tool diameter/reach must be positive; holder diameter and length must both be zero or both positive; clearances cannot be negative.")
     obstacles_list, seen = [], set()
     def collect(obj):
