@@ -544,6 +544,8 @@ try:
           neck_transition_test.NeckReliefDiameter.Value == 2.0 and
           neck_transition_test.NeckReliefLength.Value == 1.0 and
           neck_transition_test.NeckReliefBlendRadius.Value == 0.2 and
+          neck_transition_test.NeckReliefBlendAppliedSampleCount > 0 and
+          neck_transition_test.NeckReliefBlendFailedSampleCount == 0 and
           neck_transition_test.AnalysisStatus == "machining-access-blocked",
           "Tapered neck transition must be modeled and screened against pocket walls")
 
@@ -593,6 +595,8 @@ try:
           abs(machining_directions_with_neck.NeckReliefDiameter.Value - 2.0) < 1e-9 and
           abs(machining_directions_with_neck.NeckReliefLength.Value - 0.5) < 1e-9 and
           abs(machining_directions_with_neck.NeckReliefBlendRadius.Value - 0.2) < 1e-9 and
+          machining_directions_with_neck.NeckReliefBlendAppliedSampleCountTotal > 0 and
+          machining_directions_with_neck.NeckReliefBlendFailedSampleCountTotal == 0 and
           machining_directions_with_neck.NeckBlockedFaceCountTotal >= 1 and
           any(report.NeckBlockedFaceCount >= 1
               for report in machining_directions_with_neck.DirectionReports),
