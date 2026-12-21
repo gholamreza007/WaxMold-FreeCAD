@@ -830,10 +830,17 @@ class AnalyzeSliderAssemblyMotionCommand:
                 "Required minimum clearance (mm):", 0.0, 0.0, 100.0, 3)
             if not ok:
                 return
+            fixed_check, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Slider motion",
+                "Stationary frame self-interference check:",
+                ["Skip fixed/fixed pairs", "Also check fixed/fixed pairs"], 0, False)
+            if not ok:
+                return
             setup = setups[0] if setups else None
             result = analyze_slider_assembly_motion(
                 App.ActiveDocument, moving, fixed, samples, clearance,
-                motion_setup=setup)
+                motion_setup=setup,
+                check_fixed_fixed=(fixed_check == "Also check fixed/fixed pairs"))
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider motion",
