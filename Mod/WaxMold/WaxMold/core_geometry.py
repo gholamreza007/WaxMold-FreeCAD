@@ -1145,7 +1145,11 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     if set(obj.Name for obj in moving).intersection(obj.Name for obj in fixed):
         raise ValueError("An object cannot belong to both moving and fixed groups.")
 
-    minimum_distance = None
+    minimum_distances = {
+        "moving-fixed": None,
+        "moving-moving": None,
+        "fixed-fixed": None,
+    }
     counts = {
         "moving-fixed": {"collision": 0, "clearance": 0, "unavailable": 0},
         "moving-moving": {"collision": 0, "clearance": 0, "unavailable": 0},
@@ -1174,8 +1178,10 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
             distance = float(shape_a.distToShape(shape_b)[0])
         except Exception:
             distance = None
-        if distance is not None and (minimum_distance is None or distance < minimum_distance):
-            minimum_distance = distance
+        if distance is not None:
+            current_minimum = minimum_distances[category]
+            if current_minimum is None or distance < current_minimum:
+                minimum_distances[category] = distance
         if overlap > tolerance:
             counts[category]["collision"] += 1
             if first_issue_position is None:
@@ -1257,9 +1263,17 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         counts["fixed-fixed"]["unavailable"]))
     report_lines.insert(6, "Total checks: {}; collisions: {}; clearance violations: {}; unavailable: {}".format(
         tested_pairs, collision_count, clearance_count, unavailable_count))
-    report_lines.insert(7, "Minimum measured separation: {}".format(
-        "unavailable" if minimum_distance is None else "{:.6f} mm".format(minimum_distance)))
-    report_lines.insert(8, "First issue: {}".format(
+    report_lines.insert(7, "Minimum moving/fixed sampled separation: {}".format(
+        "unavailable" if minimum_distances["moving-fixed"] is None else
+        "{:.6f} mm".format(minimum_distances["moving-fixed"])))
+    report_lines.insert(8, "Minimum moving/moving separation: {}".format(
+        "unavailable" if minimum_distances["moving-moving"] is None else
+        "{:.6f} mm".format(minimum_distances["moving-moving"])))
+    report_lines.insert(9, "Minimum fixed/fixed separation: {}".format(
+        "not checked" if not check_fixed_fixed else
+        ("unavailable" if minimum_distances["fixed-fixed"] is None else
+         "{:.6f} mm".format(minimum_distances["fixed-fixed"]))))
+    report_lines.insert(10, "First issue: {}".format(
         "none" if first_issue_position is None else
         "{:.4f} mm - {}".format(first_issue_position, worst_pair)))
     for position, collisions, clearances in step_records:
@@ -1293,7 +1307,14 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         ("ClearanceViolationCount", "App::PropertyInteger", clearance_count),
         ("DistanceUnavailableCount", "App::PropertyInteger", unavailable_count),
         ("MinimumSampledClearance", "App::PropertyLength",
-         -1.0 if minimum_distance is None else minimum_distance),
+         -1.0 if minimum_distances["moving-fixed"] is None else minimum_distances["moving-fixed"]),
+        ("MinimumMovingMovingSeparation", "App::PropertyLength",
+         -1.0 if minimum_distances["moving-moving"] is None else minimum_distances["moving-moving"]),
+        ("MinimumFixedFixedSeparation", "App::PropertyLength",
+         -1.0 if minimum_distances["fixed-fixed"] is None else minimum_distances["fixed-fixed"]),
+        ("MinimumOverallSeparation", "App::PropertyLength",
+         -1.0 if all(value is None for value in minimum_distances.values()) else
+         min(value for value in minimum_distances.values() if value is not None)),
         ("FirstIssuePosition", "App::PropertyLength",
          -1.0 if first_issue_position is None else first_issue_position),
         ("WorstPair", "App::PropertyString", worst_pair),
