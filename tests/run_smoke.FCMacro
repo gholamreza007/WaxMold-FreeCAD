@@ -373,9 +373,7 @@ try:
     doc.recompute()
     Gui.activeDocument().activeView().viewAxonometric()
     Gui.activeDocument().activeView().fitAll()
-    App.Console.PrintMessage("WaxMold smoke test: PASS — initial geometry and planning modules.
-")
+    App.Console.PrintMessage("WaxMold smoke test: PASS — initial geometry and planning modules.\\n")
 except Exception as exc:
-    App.Console.PrintError("WaxMold smoke test: FAIL — {}
-".format(exc))
+    App.Console.PrintError("WaxMold smoke test: FAIL — {}\\n".format(exc))
     raise
