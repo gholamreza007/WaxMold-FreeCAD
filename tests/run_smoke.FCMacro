@@ -43,6 +43,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_helical_fluted_cutter,
                                    create_conservative_tool_collision_envelope,
                                    create_conservative_tool_assembly_envelope,
+                                   analyze_tool_assembly_approach_sweep,
                                    analyze_helical_fluted_cutter,
                                    analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
@@ -511,6 +512,20 @@ try:
           abs(assembly_envelope.HolderLength.Value - 12.0) < 1e-9 and
           "neck relief/tapers are filled" in assembly_envelope.GeometryMeaning,
           "Conservative tool assembly envelope should include cutter, transition, shank, neck and holder")
+    approach_obstacle = doc.addObject("Part::Feature", "ToolApproachObstacle")
+    approach_obstacle.Shape = Part.makeBox(
+        3.0, 3.0, 1.5, App.Vector(-1.5, -1.5, 10.0))
+    approach_sweep = analyze_tool_assembly_approach_sweep(
+        doc, assembly_envelope, [approach_obstacle], 5.0, 0.0)
+    check(approach_sweep.AnalysisStatus == "collision" and
+          approach_sweep.CollisionCount >= 1 and
+          approach_sweep.UnavailableCheckCount == 0 and
+          approach_sweep.ComponentCount == 5 and
+          approach_sweep.ObstacleCount == 2 and
+          any("cutter / ToolApproachObstacle: COLLISION" in line
+              for line in approach_sweep.Report) and
+          approach_sweep.ToolAssemblyEnvelope == assembly_envelope,
+          "Tool approach sweep should detect a known cutter collision along the retract-to-contact path")
     cutter_integrity = analyze_helical_fluted_cutter(doc, helical_cutter)
     check(cutter_integrity.AnalysisStatus == "geometric-integrity-passed" and
           cutter_integrity.BRepValid and cutter_integrity.SolidCount == 1 and
