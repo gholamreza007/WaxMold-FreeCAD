@@ -28,7 +28,9 @@ from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object)
 from .slider_plate_bending import (analyze_simply_supported_plate,
-                                   create_plate_bending_assessment_object)
+                                   create_plate_bending_assessment_object,
+                                   analyze_plate_with_bolt_springs,
+                                   create_coupled_plate_bolt_assessment_object)
 from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
 from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
@@ -4282,3 +4284,149 @@ class AssessSliderPlateBendingCommand:
 
 Gui.addCommand("WaxMold_AssessSliderPlateBending",
                AssessSliderPlateBendingCommand())
+
+
+class AnalyzeCoupledSliderPlateBoltCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Coupled Flexible Plate + Bolt Springs",
+            "ToolTip": "Coupled Navier plate bending and discrete axial bolt spring reactions",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") for obj in selected) and
+                any(obj is not None and hasattr(obj, "Shape") and
+                    not obj.Shape.isNull() for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected if hasattr(obj, "GuideAxis")), None)
+            plate = next((obj for obj in selected
+                          if obj is not guide and hasattr(obj, "Shape") and
+                          not obj.Shape.isNull()), None)
+            if guide is None or plate is None:
+                raise ValueError("Select a slider guide layout and its support/carriage plate.")
+            normal = App.Vector(guide.GuideAxis.x, guide.GuideAxis.y, guide.GuideAxis.z)
+            if normal.Length <= 1e-12:
+                raise ValueError("The guide axis cannot define the plate normal.")
+            normal.normalize()
+            trial = App.Vector(1, 0, 0) if abs(normal.x) < 0.8 else App.Vector(0, 1, 0)
+            axis_u = trial - normal * trial.dot(normal)
+            axis_u.normalize()
+            axis_v = normal.cross(axis_u)
+            center = plate.Shape.BoundBox.Center
+            vertices = list(plate.Shape.Vertexes)
+            if not vertices:
+                raise ValueError("The selected plate has no accessible vertices.")
+            us = [(vertex.Point - center).dot(axis_u) for vertex in vertices]
+            vs = [(vertex.Point - center).dot(axis_v) for vertex in vertices]
+            ns = [(vertex.Point - center).dot(normal) for vertex in vertices]
+            default_x = max(us) - min(us)
+            default_y = max(vs) - min(vs)
+            default_t = max(ns) - min(ns)
+            specs = [
+                ("Effective plate X span (mm):", default_x, 0.001, 1e9, 3),
+                ("Effective plate Y span (mm):", default_y, 0.001, 1e9, 3),
+                ("Plate thickness (mm):", default_t, 0.001, 1e6, 3),
+                ("Elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+                ("Poisson ratio:", 0.30, 0.001, 0.499, 4),
+                ("Total transverse load (N; signed):", 500.0, -1e12, 1e12, 3),
+                ("Load patch X width (mm):", max(0.1, default_x * 0.2), 0.001, 1e9, 3),
+                ("Load patch Y width (mm):", max(0.1, default_y * 0.2), 0.001, 1e9, 3),
+                ("Load patch center X from plate edge (mm):", default_x * 0.5, 0.0, 1e9, 3),
+                ("Load patch center Y from plate edge (mm):", default_y * 0.5, 0.0, 1e9, 3),
+                ("Bolt pattern width X (mm):", default_x * 0.7, 0.001, 1e9, 3),
+                ("Bolt pattern height Y (mm):", default_y * 0.7, 0.001, 1e9, 3),
+                ("Bolt axial stiffness each (N/mm):", 50000.0, 0.001, 1e12, 3),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Coupled plate/bolt", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            columns, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Coupled plate/bolt",
+                "Bolt columns:", 2, 1, 1000, 1)
+            if not ok:
+                return
+            rows, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Coupled plate/bolt",
+                "Bolt rows:", 2, 1, 1000, 1)
+            if not ok:
+                return
+            terms_x, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Coupled plate/bolt",
+                "Navier modes along X:", 12, 1, 1000, 1)
+            if not ok:
+                return
+            terms_y, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Coupled plate/bolt",
+                "Navier modes along Y:", 12, 1, 1000, 1)
+            if not ok:
+                return
+            grid, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Coupled plate/bolt",
+                "Evaluation grid points per axis:", 31, 3, 10001, 1)
+            if not ok:
+                return
+            if columns < 1 or rows < 1:
+                raise ValueError("At least one bolt row and column are required.")
+            if values[10] >= values[0] or values[11] >= values[1]:
+                raise ValueError("Bolt pattern dimensions must be smaller than plate dimensions.")
+            bolt_positions = [
+                (values[0] * 0.5 + (column / float(max(columns - 1, 1)) - 0.5) * values[10],
+                 values[1] * 0.5 + (row / float(max(rows - 1, 1)) - 0.5) * values[11])
+                for row in range(rows) for column in range(columns)]
+            result = analyze_plate_with_bolt_springs(
+                values[0], values[1], values[2], values[3], values[4],
+                values[5], values[6], values[7], bolt_positions, values[12],
+                values[8], values[9], terms_x, terms_y, grid)
+            obj = create_coupled_plate_bolt_assessment_object(
+                App.ActiveDocument, guide, plate, result)
+            report = [
+                "COUPLED FLEXIBLE PLATE + DISCRETE BOLT SPRINGS",
+                "Plate: {}".format(plate.Label),
+                "Effective X/Y/thickness: {:.3f} / {:.3f} / {:.3f} mm".format(
+                    values[0], values[1], values[2]),
+                "Material E / nu: {:.3f} GPa / {:.4f}".format(values[3], values[4]),
+                "Applied patch load: {:.3f} N".format(values[5]),
+                "Bolt count: {} ({} columns × {} rows)".format(
+                    len(bolt_positions), columns, rows),
+                "Axial stiffness each: {:.3f} N/mm".format(values[12]),
+                "Navier modes: {} × {}; grid: {} × {}".format(
+                    terms_x, terms_y, grid, grid),
+                "",
+                "Maximum plate deflection: {:.6f} mm".format(
+                    result["maximum_absolute_deflection_mm"]),
+                "Maximum surface von Mises stress: {:.3f} MPa".format(
+                    result["maximum_surface_von_mises_stress_mpa"]),
+                "Total bolt spring reaction: {:.3f} N".format(
+                    result["total_bolt_reaction_n"]),
+                "Generalized equilibrium residual: {:.6e}".format(
+                    result["generalized_equilibrium_residual_max"]),
+                "",
+                "Assessment object: {}".format(obj.Name),
+                result["limitations"],
+            ]
+            for bolt in result["bolt_springs"]:
+                report.append(
+                    "Bolt {} at ({:.2f}, {:.2f}) mm: deflection {:.6f} mm; reaction {:.2f} N".format(
+                        bolt["index"] + 1, bolt["position_mm"][0],
+                        bolt["position_mm"][1], bolt["plate_deflection_mm"],
+                        bolt["reaction_n"]))
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Coupled plate/bolt", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Coupled plate/bolt", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeCoupledSliderPlateBolt",
+               AnalyzeCoupledSliderPlateBoltCommand())
