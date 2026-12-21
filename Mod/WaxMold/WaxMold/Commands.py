@@ -2086,6 +2086,67 @@ Gui.addCommand("WaxMold_AnalyzeToolAssemblyPolylineFeed",
                AnalyzeToolAssemblyPolylineFeedCommand())
 
 
+
+class AnalyzeToolAssemblyPoseSequenceCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Tool Assembly Pose Sequence",
+                "ToolTip": "Check discrete tool positions and orientations against the source part and selected obstacles",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            envelope = next((item for item in selected
+                             if hasattr(item, "MachiningReport") and
+                             hasattr(item, "ComponentEnvelopeTypes")), None)
+            if envelope is None:
+                raise ValueError("Select a conservative tool assembly envelope and optional solid obstacles.")
+            obstacles = [item for item in selected if item != envelope]
+            text, ok = QtGui.QInputDialog.getMultiLineText(
+                None, "WaxMold — Tool pose sequence",
+                "One pose per line: dx,dy,dz,axisX,axisY,axisZ,angleDegrees\n"
+                "Offsets are relative to the machining preview tip. Example:\n"
+                "0,0,0,0,0,1,0\n"
+                "0,0,5,0,1,0,15")
+            if not ok:
+                return
+            poses = []
+            for line_number, line in enumerate(str(text).splitlines(), 1):
+                line = line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                values = [float(value.strip()) for value in line.split(",")]
+                if len(values) != 7:
+                    raise ValueError("Line {} must contain exactly seven comma-separated numbers.".format(line_number))
+                poses.append((App.Vector(*values[:3]), App.Vector(*values[3:6]), values[6]))
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool pose sequence",
+                "Required clearance (mm):", 0.0, 0.0, 1000.0, 3)
+            if not ok:
+                return
+            result = analyze_tool_assembly_pose_sequence(
+                App.ActiveDocument, envelope, poses, obstacles, clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Tool pose sequence",
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Poses: {}\n".format(result.PoseCount) +
+                "Collisions: {}\n".format(result.CollisionCount) +
+                "Clearance violations: {}\n".format(result.ClearanceViolationCount) +
+                "Unavailable checks: {}\n\n".format(result.UnavailableCheckCount) +
+                "\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Tool pose sequence", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeToolAssemblyPoseSequence",
+               AnalyzeToolAssemblyPoseSequenceCommand())
+
+
+
 class AnalyzeCoreRemovalServiceabilityCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core Removal / Serviceability",
