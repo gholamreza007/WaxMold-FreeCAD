@@ -918,10 +918,25 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         raise ValueError("Semi-finishing allowance cannot be negative.")
     planar, curved, bores, radii = _feature_inventory(source_obj)
     cyl_report = analyze_cylindrical_machining_features(doc, source_obj)
-    min_diameter = min(float(item.Diameter.Value) for item in tool_list)
-    gap_report = analyze_narrow_machining_gaps(doc, source_obj, min_diameter, 0.0)
+    endmill_tools = [item for item in tool_list if str(item.ToolKind) in (
+        "flat-endmill", "ball-endmill", "bullnose-endmill", "lollipop")]
+    gap_tools = [item for item in tool_list if str(item.ToolKind) == "flat-endmill"]
+    min_diameter = min(
+        float(item.Diameter.Value) for item in (gap_tools or endmill_tools or tool_list))
+    gap_report = analyze_narrow_machining_gaps(
+        doc, source_obj, min_diameter, 0.0)
+    radius_tools = [item for item in tool_list if str(item.ToolKind) in (
+        "ball-endmill", "bullnose-endmill")]
+    radius_tool = min(radius_tools,
+                      key=lambda item: float(item.Diameter.Value)) if radius_tools else None
+    radius_profile = ("ball" if radius_tool and str(radius_tool.ToolKind) == "ball-endmill"
+                      else "bullnose" if radius_tool else "flat")
     radius_report = analyze_internal_radius_candidates(
-        doc, source_obj, min_diameter, tool_profile="ball")
+        doc, source_obj,
+        float(radius_tool.Diameter.Value) if radius_tool else min_diameter,
+        tool_profile=radius_profile,
+        corner_radius=float(radius_tool.CornerRadius.Value)
+        if radius_tool and radius_profile == "bullnose" else 0.0)
 
     access_tool = next((item for item in tool_list
                         if str(item.ToolKind) in (
@@ -980,7 +995,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             "candidate {}".format(tool.Label) if tool else "no compatible corner tool"))
 
     path_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldCAMToolpathSet")
-    path_group.Label = "Generated CAM surface-finish paths"
+    path_group.Label = "Generated CAM roughing / drilling / semi-finish / finish paths"
     sweep_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldCAMCutterSweeps")
     sweep_group.Label = "Generated cutter swept volumes"
     unique_tools = []
