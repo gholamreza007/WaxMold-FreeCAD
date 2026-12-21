@@ -40,6 +40,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_core_removal_serviceability,
                                    analyze_planar_machining_access,
                                    create_helical_flute_centerline_preview,
+                                   create_helical_fluted_cutter,
                                    analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
                                    analyze_narrow_machining_gaps,
@@ -469,6 +470,25 @@ try:
           abs(machining_access.EffectiveCuttingLength.Value - 10.0) < 1e-9 and
           "not a measured cavity depth" in machining_access.ToolReachMeaning,
           "Planar machining access should expose cutting length metadata without claiming cavity-depth measurement")
+    helical_cutter = create_helical_fluted_cutter(
+        doc, machining_access, 2, 12.0, 0.3, 0.35)
+    check(helical_cutter.Shape.isValid() and
+          len(helical_cutter.Shape.Solids) == 1 and
+          helical_cutter.Shape.Volume > 0 and
+          helical_cutter.FluteCount == 2 and
+          helical_cutter.GrooveDepth.Value > 0 and
+          "not a production tool model" in helical_cutter.GeometryMeaning,
+          "Helical groove cutter should be a valid approximate single-solid B-rep")
+    unsupported_profile_rejected = False
+    try:
+        ball_report = analyze_planar_machining_access(
+            doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
+            [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.5, "ball")
+        create_helical_fluted_cutter(doc, ball_report, 2, 12.0, 0.3, 0.35)
+    except ValueError:
+        unsupported_profile_rejected = True
+    check(unsupported_profile_rejected,
+          "Helical groove B-rep builder must reject unsupported ball-end profiles")
 
     helical_preview = create_helical_flute_centerline_preview(
         doc, machining_access, 3, 12.0, 0.6)
