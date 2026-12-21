@@ -68,7 +68,7 @@ from WaxMold.feed_system import make_cylindrical_feed
 from WaxMold.slider_bolt_group import (
     extract_bolt_hole_pattern, group_bolt_hole_radius_bands)
 from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
-from WaxMold.slider_joint_contact import analyze_preloaded_bolt_joint
+from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,\n                                             analyze_nonlinear_preloaded_bolt_joint)
 
 
 def face_normal_z(face):
@@ -1326,6 +1326,20 @@ try:
     check(abs(joint_safe["first_separation_load_factor"] - 5.0) < 1e-8 and
           max(abs(value) for value in joint_safe["equilibrium_residual"]) < 1e-7,
           "Preloaded joint should report the correct first-separation factor and equilibrium")
+    check(abs(joint_safe["generalized_displacement"]["normal_translation_mm"] - 0.5) < 1e-8,
+          "Correct parallel bolt/member stiffness should produce the expected joint opening")
+    joint_nonlinear = analyze_nonlinear_preloaded_bolt_joint(
+        joint_positions, 10000.0, 1000.0, 4000.0, 60000.0)
+    check(joint_nonlinear["status"] == "post_separation_equilibrium" and
+          len(joint_nonlinear["separated_bolt_indices"]) == 4 and
+          all(item["member_clamp_n"] <= 1e-7 and
+              abs(item["bolt_tension_n"] - 15000.0) < 1e-6
+              for item in joint_nonlinear["bolt_results"]),
+          "Nonlinear contact solver should redistribute load after all four member contacts separate")
+    check(abs(joint_nonlinear["generalized_displacement"]["normal_translation_mm"] - 5.0) < 1e-7 and
+          joint_nonlinear["equilibrium_residual_max"] < 1e-6 and
+          abs(joint_nonlinear["first_separation_load_factor"] - (5.0 / 6.0)) < 1e-6,
+          "Nonlinear post-separation equilibrium and proportional first-separation threshold should close")
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
     check(joint_at_separation["status"] == "separation_predicted_at_applied_load" and
