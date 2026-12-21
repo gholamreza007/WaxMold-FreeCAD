@@ -2950,7 +2950,12 @@ def analyze_narrow_machining_gaps(doc, source_obj, cutter_diameter,
     planar = []
     for index, face in enumerate(shape.Faces, 1):
         surface = face.Surface
-        if not hasattr(surface, "Axis"):
+        try:
+            surface_type = type(surface).__name__.lower()
+            is_plane = isinstance(surface, Part.Plane) or surface_type == "plane"
+        except Exception:
+            is_plane = type(surface).__name__.lower() == "plane"
+        if is_plane:
             try:
                 u0, u1, v0, v1 = face.ParameterRange
                 normal = face.normalAt(0.5 * (u0 + u1), 0.5 * (v0 + v1))
