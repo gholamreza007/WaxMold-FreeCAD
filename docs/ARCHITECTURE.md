@@ -213,3 +213,12 @@ The linked source part is checked automatically; other selected solid objects ar
 - **Analyze Tool Assembly Rotary Sweep** revolves every conservative assembly component about one specified world-space pivot and fixed axis using the B-rep rotational sweep operation. It checks the resulting swept solids against the linked source part and selected obstacle solids.
 - Cutter-to-source intersection is excluded as intentional cutting engagement; transition, shank, neck and holder remain checked against the source. All components are checked against external obstacles.
 - This is continuous angular coverage for a **single fixed-axis rotary move**. It does not combine translation with rotation, change the rotary axis during the move, model machine head/spindle, enforce rotary limits, or provide full machine kinematics. FreeCAD/OpenCascade runtime validation is still required.
+
+
+## Integrated machining assessment
+
+- `machining_suite.py` provides **Run Comprehensive Machining Assessment** as a single entry point. It generates a deterministic Fibonacci-sphere field of 6–512 candidate tool axes, runs the existing planar-access analyzer for each direction, and ranks successful directions using accessible/partial face counts, sampled access ratio and reported interference counts.
+- The same run links cylindrical-feature/bore screening, narrow opposing-planar-gap screening and internal-radius candidate screening into one document report. It records the best *sampled* direction and the ranked candidates; the score is explicitly heuristic and is not a cycle-time or process optimizer.
+- The direction field covers the full sphere, including both hemispheres. It is finite sampling, not exhaustive continuous orientation optimization. The planar analyzer retains its UV sampling, face-normal and simplified cutter/holder/neck envelope limitations.
+- The integrated command does not require a machine model. User-selected obstacle solids are optional and are only used as geometric obstructions.
+- Existing linear approach, polyline feed, discrete pose and fixed-axis rotary sweep tools remain available as separate path checks. This release does **not** claim a complete simultaneous five-axis swept-volume solver, automatic collision-free CAM path generation, NC/G-code output, feeds/speeds optimization, machine postprocessing, cutting-force/chatter/deflection analysis or manufacturing sign-off. These require capabilities and machine/process data beyond a generic FreeCAD geometry workbench.
