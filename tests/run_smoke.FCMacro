@@ -39,6 +39,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_assembly_service_sequence,
                                    analyze_core_removal_serviceability,
                                    analyze_planar_machining_access,
+                                   create_helical_flute_centerline_preview,
                                    analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
                                    analyze_narrow_machining_gaps,
@@ -468,6 +469,23 @@ try:
           abs(machining_access.EffectiveCuttingLength.Value - 10.0) < 1e-9 and
           "not a measured cavity depth" in machining_access.ToolReachMeaning,
           "Planar machining access should expose cutting length metadata without claiming cavity-depth measurement")
+
+    helical_preview = create_helical_flute_centerline_preview(
+        doc, machining_access, 3, 12.0, 0.6)
+    check(helical_preview.FluteCount == 3 and
+          abs(helical_preview.HelixPitch.Value - 12.0) < 1e-9 and
+          len(helical_preview.Shape.Wires) == 3 and
+          len(helical_preview.Shape.Solids) == 0 and
+          "centerlines only" in helical_preview.GeometryMeaning.lower(),
+          "Helical flute preview should create separate wire centerlines, not cutting solids")
+    invalid_helix_count_rejected = False
+    try:
+        create_helical_flute_centerline_preview(
+            doc, machining_access, 0, 12.0, 0.6)
+    except ValueError:
+        invalid_helix_count_rejected = True
+    check(invalid_helix_count_rejected,
+          "Helical flute preview must reject zero flute count")
     machining_obstacle = doc.addObject("Part::Feature", "MachiningObstacle")
     machining_obstacle.Shape = Part.makeBox(4.0, 4.0, 5.0, App.Vector(3, 3, 3))
     machining_blocked = analyze_planar_machining_access(
