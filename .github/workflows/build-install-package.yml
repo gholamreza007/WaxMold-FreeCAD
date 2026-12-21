@@ -1,0 +1,51 @@
+name: Build FreeCAD install package
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Assemble installable Mod folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/WaxMold
+          cp -a Mod/WaxMold/. dist/WaxMold/
+          find dist/WaxMold -type d -name __pycache__ -prune -exec rm -rf {} +
+          find dist/WaxMold -type f -name '*.pyc' -delete
+          cat > dist/INSTALL.txt <<'EOF'
+          WaxMold for FreeCAD 1.0.x
+
+          Installation:
+          1. Close FreeCAD.
+          2. Extract the folder named WaxMold into your FreeCAD user Mod directory.
+          3. Start FreeCAD and select the WaxMold workbench from the Workbench selector.
+
+          Typical user Mod directories:
+          Windows: %APPDATA%/FreeCAD/Mod/
+          Linux: ~/.local/share/FreeCAD/Mod/ or ~/.FreeCAD/Mod/
+          macOS: ~/Library/Preferences/FreeCAD/Mod/
+
+          The archive contains the installable workbench folder, not the repository source tree.
+          This package has not yet been runtime-tested inside FreeCAD on the target machine.
+          EOF
+          cd dist
+          zip -qr WaxMold-FreeCAD-1.0.x.zip WaxMold INSTALL.txt
+
+      - name: Upload install package
+        uses: actions/upload-artifact@v4
+        with:
+          name: WaxMold-FreeCAD-1.0.x
+          path: dist/WaxMold-FreeCAD-1.0.x.zip
+          if-no-files-found: error
+          retention-days: 90
