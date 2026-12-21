@@ -550,6 +550,28 @@ try:
           neck_transition_test.AnalysisStatus == "machining-access-blocked",
           "Tapered neck transition must be modeled and screened against pocket walls")
 
+    invalid_relief_offset_rejected = False
+    try:
+        analyze_planar_machining_access(
+            doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
+            [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
+            6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0, 2.0, 1.0, 0.2, -0.1)
+    except ValueError:
+        invalid_relief_offset_rejected = True
+    check(invalid_relief_offset_rejected,
+          "Negative neck-relief offset must be rejected")
+
+    orphan_relief_blend_rejected = False
+    try:
+        analyze_planar_machining_access(
+            doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
+            [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
+            6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.2, 0.0)
+    except ValueError:
+        orphan_relief_blend_rejected = True
+    check(orphan_relief_blend_rejected,
+          "Relief fillet radius without a relief section must be rejected")
+
     # Non-flat cutter profiles: ball-nose and bullnose envelopes must
     # construct valid B-reps and retain the same accessible top-face result.
     machining_ball = analyze_planar_machining_access(
