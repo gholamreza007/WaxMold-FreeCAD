@@ -93,6 +93,13 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
             offset=item["offset"], source_pattern=source_obj)[0]
         proposal.addProperty("App::PropertyInteger", "CandidateRank", "WaxMold")
         proposal.CandidateRank = rank
+        proposal.addProperty("App::PropertyBool", "IsRecommended", "WaxMold")
+        proposal.IsRecommended = (rank == 1)
+        if rank == 1:
+            proposal.Label = "RECOMMENDED — " + proposal.Label
+            proposal.ViewObject.ShapeColor = (0.15, 0.85, 0.25)
+            proposal.ViewObject.LineColor = (0.05, 0.35, 0.08)
+            proposal.ViewObject.Transparency = 35
         proposal.addProperty("App::PropertyFloat", "CandidateScore", "WaxMold")
         proposal.CandidateScore = item["score"]
         proposal.addProperty("App::PropertyFloat", "VolumeBalanceRatio", "WaxMold")
