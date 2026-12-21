@@ -33,7 +33,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_core_mount_fasteners,
                                    analyze_slider_assembly_motion,
                                    create_slider_motion_setup,
-                                   create_slider_assembly_snapshot)
+                                   create_slider_assembly_snapshot,
+                                   create_slider_motion_state_snapshots)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -412,6 +413,28 @@ try:
           abs(slider_motion_configured.EndPosition.Value - 9.0) < 1e-8 and
           slider_motion_configured.MotionSetup == motion_setup_test,
           "Motion analysis should use configured home and working positions")
+
+    source_core_center = synthetic_core.Shape.BoundBox.Center
+    source_fixed_center = fixed_obstacle.Shape.BoundBox.Center
+    motion_states_test = create_slider_motion_state_snapshots(
+        doc, moving_group, fixed_group, synthetic_core, motion_setup_test)
+    home_state = motion_states_test.HomeState
+    working_state = motion_states_test.WorkingState
+    home_moving = next(obj for obj in home_state.Group if obj.MovesWithSlider)
+    home_fixed = next(obj for obj in home_state.Group if not obj.MovesWithSlider)
+    working_moving = next(obj for obj in working_state.Group if obj.MovesWithSlider)
+    working_fixed = next(obj for obj in working_state.Group if not obj.MovesWithSlider)
+    check(len(home_state.Group) == 2 and len(working_state.Group) == 2 and
+          abs(home_moving.Shape.BoundBox.Center.x -
+              (source_core_center.x + 1.0)) < 1e-8 and
+          abs(working_moving.Shape.BoundBox.Center.x -
+              (source_core_center.x + 9.0)) < 1e-8 and
+          abs(home_fixed.Shape.BoundBox.Center.x - source_fixed_center.x) < 1e-8 and
+          abs(working_fixed.Shape.BoundBox.Center.x - source_fixed_center.x) < 1e-8,
+          "Closed/open snapshots should move all slider parts and preserve fixed-frame coordinates")
+    check(abs(synthetic_core.Shape.BoundBox.Center.x - source_core_center.x) < 1e-8 and
+          abs(fixed_obstacle.Shape.BoundBox.Center.x - source_fixed_center.x) < 1e-8,
+          "Motion-state snapshots must not modify source assembly geometry")
     clear_group = doc.addObject("App::DocumentObjectGroup", "TestClearSliderFrame")
     clear_fixed = doc.addObject("Part::Feature", "TestClearSliderObstacle")
     clear_fixed.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
