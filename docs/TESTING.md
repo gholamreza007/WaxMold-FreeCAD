@@ -141,3 +141,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Relief parameter validation and multi-direction propagation**: the macro checks a relief section in the multi-direction report and its parent metadata. Relief diameter and length must both be zero (disabled) or both positive; the relief must fit inside the cylindrical neck portion remaining after the taper.
+
+
+- **Rounded relief shoulders**: the neck smoke cases request a positive B-rep fillet radius and verify the radius metadata. Actual OpenCascade fillet success is only verified when the macro is run in FreeCAD; Python syntax CI does not exercise this geometry operation.
