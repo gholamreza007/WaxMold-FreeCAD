@@ -295,7 +295,45 @@ def plan_mold_opening_sequence(components, motion_paths, required_clearance=0.0,
                 incoming[dependent_id] -= 1
                 if incoming[dependent_id] == 0:
                     ready.append(dependent_id)
-    cyclic_ids = [node_id for node_id in incoming if incoming[node_id] > 0]
+    # Tarjan strongly-connected components: report only nodes actually
+    # participating in a directed cycle, not downstream nodes blocked by one.
+    index_counter = [0]
+    indices = {}
+    lowlinks = {}
+    stack = []
+    on_stack = set()
+    cyclic_ids = set()
+
+    def visit(node_id):
+        indices[node_id] = index_counter[0]
+        lowlinks[node_id] = index_counter[0]
+        index_counter[0] += 1
+        stack.append(node_id)
+        on_stack.add(node_id)
+        for dependent_id in outgoing[node_id]:
+            if dependent_id not in indices:
+                visit(dependent_id)
+                lowlinks[node_id] = min(
+                    lowlinks[node_id], lowlinks[dependent_id])
+            elif dependent_id in on_stack:
+                lowlinks[node_id] = min(
+                    lowlinks[node_id], indices[dependent_id])
+        if lowlinks[node_id] == indices[node_id]:
+            component = []
+            while stack:
+                member = stack.pop()
+                on_stack.remove(member)
+                component.append(member)
+                if member == node_id:
+                    break
+            if len(component) > 1:
+                cyclic_ids.update(component)
+            elif component and component[0] in outgoing[component[0]]:
+                cyclic_ids.add(component[0])
+
+    for item in unique:
+        if item["id"] not in indices:
+            visit(item["id"])
     cyclic_components = [
         {"component_id": item["id"], "component_label": item["label"]}
         for item in unique if item["id"] in cyclic_ids
