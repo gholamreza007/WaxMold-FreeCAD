@@ -787,14 +787,14 @@ class AnalyzeSliderAssemblyMotionCommand:
     def IsActive(self):
         selected = Gui.Selection.getSelection()
         return (App.ActiveDocument is not None and len(selected) in (3, 4) and
-                sum(1 for obj in selected if hasattr(obj, "Group")) == 2 and
+                sum(1 for obj in selected if hasattr(obj, "Group") and not hasattr(obj, "HomePosition")) == 2 and
                 sum(1 for obj in selected if hasattr(obj, "TravelDirection") and
                     hasattr(obj, "Travel")) == 1)
 
     def Activated(self):
         try:
             selected = Gui.Selection.getSelection()
-            groups = [obj for obj in selected if hasattr(obj, "Group")]
+            groups = [obj for obj in selected if hasattr(obj, "Group") and not hasattr(obj, "HomePosition")]
             cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
                      hasattr(obj, "Travel")]
             setups = [obj for obj in selected if hasattr(obj, "HomePosition") and
