@@ -2706,6 +2706,95 @@ def create_helical_flute_centerline_preview(
     return preview
 
 
+def create_helical_fluted_cutter(
+        doc, machining_report, flute_count=2, helix_pitch=20.0,
+        groove_radius=0.35, groove_depth=0.45):
+    """Create an approximate cylindrical cutter with swept helical grooves.
+
+    The resulting B-rep is a geometric concept, not a manufacturer-accurate
+    end mill: it has no rake/relief faces, cutting-edge honing or flute runout.
+    The conservative collision envelope remains separate and unchanged.
+    """
+    if (machining_report is None or
+            not hasattr(machining_report, "PreviewTipPoint") or
+            not hasattr(machining_report, "PreviewSampleAvailable") or
+            not machining_report.PreviewSampleAvailable):
+        raise ValueError("Select a machining-access report with a valid preview sample.")
+    count = int(flute_count)
+    pitch, groove_r, depth = map(float, (helix_pitch, groove_radius, groove_depth))
+    length = float(machining_report.FluteLength.Value)
+    diameter = float(machining_report.ToolDiameter.Value)
+    cutter_radius = 0.5 * diameter
+    axis = normalized(machining_report.PreviewDirection)
+    if (count < 1 or count > 8 or pitch <= 0 or length <= 0 or
+            groove_r <= 0 or depth <= 0 or depth >= diameter or
+            groove_r >= cutter_radius or pitch <= 2.0 * groove_r):
+        raise ValueError(
+            "Invalid flute setup: count 1..8; positive pitch/length/radius/depth; "
+            "groove radius below cutter radius; depth below diameter; pitch > 2x groove radius.")
+    path_radius = cutter_radius - depth + groove_r
+    if path_radius <= 0:
+        raise ValueError("Groove path radius must be positive.")
+    local_axis = App.Vector(0, 0, 1)
+    world_rotation = App.Rotation(local_axis, axis)
+    start = machining_report.PreviewTipPoint - axis * length
+    blank = Part.makeCylinder(cutter_radius, length, App.Vector(0, 0, 0), local_axis)
+    groove_solids = []
+    for index in range(count):
+        helix = Part.makeHelix(pitch, length, path_radius)
+        if helix.isNull() or not helix.isValid() or not helix.Edges:
+            raise ValueError("FreeCAD could not create a valid helical spine.")
+        edge = helix.Edges[0]
+        first_parameter = edge.FirstParameter
+        tangent = edge.tangentAt(first_parameter)
+        tangent.normalize()
+        start_point = edge.valueAt(first_parameter)
+        profile_edge = Part.makeCircle(groove_r, start_point, tangent)
+        profile = Part.Wire([profile_edge])
+        spine = Part.Wire(helix.Edges)
+        swept = spine.makePipeShell([profile], True, True)
+        if swept.isNull() or not swept.isValid() or not swept.Solids:
+            raise ValueError(
+                "Helical groove sweep failed; no approximate cutter was created.")
+        if index:
+            swept.rotate(App.Vector(0, 0, 0), local_axis,
+                         360.0 * float(index) / count)
+        swept.rotate(App.Vector(0, 0, 0), world_rotation.Axis,
+                     math.degrees(world_rotation.Angle))
+        swept.translate(start)
+        groove_solids.append(swept)
+    cutter = Part.makeCylinder(cutter_radius, length, start, axis)
+    for groove in groove_solids:
+        cutter = cutter.cut(groove)
+        if cutter.isNull() or not cutter.isValid() or not cutter.Solids:
+            raise ValueError("Helical groove subtraction produced an invalid cutter B-rep.")
+    if len(cutter.Solids) != 1:
+        raise ValueError("Helical flute result is not a single connected cutter solid.")
+    result = doc.addObject("Part::Feature", "WaxMoldHelicalFlutedCutter")
+    result.Label = "Approximate helical-fluted cutter"
+    result.Shape = cutter
+    properties = (
+        ("MachiningReport", "App::PropertyLink", machining_report),
+        ("FluteCount", "App::PropertyInteger", count),
+        ("HelixPitch", "App::PropertyLength", pitch),
+        ("GrooveRadius", "App::PropertyLength", groove_r),
+        ("GrooveDepth", "App::PropertyLength", depth),
+        ("CutterDiameter", "App::PropertyLength", diameter),
+        ("FluteLength", "App::PropertyLength", length),
+        ("ToolAxis", "App::PropertyVector", axis),
+        ("GeometryMeaning", "App::PropertyString",
+         "Approximate cylindrical body with swept circular helical grooves. "
+         "Not a production end-mill model: rake/relief faces, edge honing, "
+         "runout, material, cutting loads and toolmaker geometry are absent."),
+    )
+    for name, kind, value in properties:
+        result.addProperty(kind, name, "WaxMold")
+        setattr(result, name, value)
+    result.ViewObject.ShapeColor = (0.72, 0.74, 0.78)
+    doc.recompute()
+    return result
+
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
