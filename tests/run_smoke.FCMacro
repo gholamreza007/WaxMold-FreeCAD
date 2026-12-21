@@ -26,7 +26,7 @@ from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,
                                    create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
-                                   create_slider_guide_bushings, create_slider_stop_collars)
+                                   create_slider_guide_bushings, create_slider_stop_collars,\n                                   create_split_slider_stop_collars)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -272,6 +272,19 @@ try:
           abs(stop_group.OuterDiameter.Value - 8.10) < 1e-8 and
           abs(stop_group.CollarWidth.Value - 5.0) < 1e-8,
           "Stop-collar diameters and axial width should match input clearances")
+    split_group, split_collars, clamp_bolts = create_split_slider_stop_collars(
+        doc, guide_group, 6.0, 3.0, 0.05, 1.0, 1.0, 6.0, 8.0, 4.0, 0.2)
+    check(len(split_collars) == 2 and len(clamp_bolts) == 2,
+          "Split-clamp stop layout should create two collars and two fasteners")
+    check(all(item.Shape.isValid() and len(item.Shape.Solids) == 1
+              for item in split_collars + clamp_bolts),
+          "Split collars and schematic clamp fasteners should be valid single solids")
+    check(all(item.StopCollarSet == split_group for item in split_collars) and
+          all(item.StopCollar in split_collars for item in clamp_bolts),
+          "Split collar and clamp fastener links should be preserved")
+    check(abs(split_group.ClampBoltDiameter.Value - 4.0) < 1e-8 and
+          abs(split_group.SlitWidth.Value - 1.0) < 1e-8,
+          "Split clamp dimensions should be stored on the group")
 
 
 
