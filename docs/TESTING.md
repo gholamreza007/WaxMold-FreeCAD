@@ -197,3 +197,5 @@ The macro must be executed inside FreeCAD 1.0.x. GitHub Actions only compiles Py
 - Integrated CAM smoke coverage includes an allowance-based semi-finishing pass before final finishing, with the allowance stored on the plan.
 
 - Verify that the optimizer records path counts and nonnegative inter-path transfer reduction, and that path endpoint reversal preserves vector-list and wire geometry consistency.
+
+- Specialty tool profile smoke checks: drill and spot-drill cones, chamfer cone, lollipop spherical head/neck, dovetail frustum/neck, T-slot head/neck and tap cylinder must all produce valid nominal B-rep solids.
