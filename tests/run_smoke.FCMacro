@@ -47,9 +47,15 @@ try:
     check(not plane.Shape.isNull() and plane.Shape.isValid(),
           "Parting preview should be a valid face")
 
-    group, lower, upper = create_two_plate_blank(doc, pattern, 5.0, 5.0)
+    group, lower, upper = create_two_plate_blank(doc, pattern, App.Vector(0, 0, 1), 5.0, 5.0)
     check(lower.Shape.isValid() and upper.Shape.isValid(),
           "Both prototype mold plates should be valid")
+
+    # A non-world-axis pull vector must also generate valid plate geometry.
+    rotated_group, rotated_lower, rotated_upper = create_two_plate_blank(
+        doc, pattern, App.Vector(1, 0, 0), 5.0, 5.0)
+    check(rotated_lower.Shape.isValid() and rotated_upper.Shape.isValid(),
+          "X-axis pull direction should produce valid oriented plates")
 
     check(abs(linear_scale_factor(1.0) - (1.0 / 0.99)) < 1e-9,
           "Shrinkage scale factor calculation is incorrect")
