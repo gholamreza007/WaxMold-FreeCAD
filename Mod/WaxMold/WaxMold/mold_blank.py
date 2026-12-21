@@ -57,6 +57,13 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
         if half.isNull() or not half.isValid() or not half.Solids:
             raise RuntimeError("{} pattern/blank intersection failed.".format(label))
 
+    pattern_volume = float(local_pattern.Volume)
+    cavity_volume_sum = float(lower_pattern.Volume + upper_pattern.Volume)
+    volume_error = abs(cavity_volume_sum - pattern_volume)
+    volume_tolerance = max(1e-5, pattern_volume * 1e-7)
+    if volume_error > volume_tolerance:
+        raise RuntimeError("Pattern split volume is not conserved; inspect the split plane and Boolean intersections.")
+
     lower_cut = lower_box.cut(lower_pattern)
     upper_cut = upper_box.cut(upper_pattern)
     for label, result in (("lower", lower_cut), ("upper", upper_cut)):
@@ -76,10 +83,10 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldBlank")
     group.Label = "WaxMold — Two-half mold blank proposal"
     lower = doc.addObject("Part::Feature", "WaxMoldLowerPlate")
-    lower.Label = "Core-side mold half"
+    lower.Label = "Negative-pull-side mold half"
     lower.Shape = lower_world
     upper = doc.addObject("Part::Feature", "WaxMoldUpperPlate")
-    upper.Label = "Cavity-side mold half"
+    upper.Label = "Positive-pull-side mold half"
     upper.Shape = upper_world
 
     for obj in (lower, upper):
@@ -110,6 +117,8 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     group.LowerPatternCutVolume = float(lower_pattern.Volume)
     group.addProperty("App::PropertyVolume", "UpperPatternCutVolume", "WaxMold")
     group.UpperPatternCutVolume = float(upper_pattern.Volume)
+    group.addProperty("App::PropertyVolume", "PatternSplitVolumeError", "WaxMold")
+    group.PatternSplitVolumeError = volume_error
 
     doc.recompute()
     return group, lower, upper
