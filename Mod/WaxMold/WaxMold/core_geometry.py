@@ -496,3 +496,83 @@ def create_slider_guide_bushings(doc, carriage_obj, inner_radial_clearance=0.05,
         bushings.append(obj)
     doc.recompute()
     return group, bushings
+
+
+def create_slider_stop_collars(doc, guide_group, collar_width=8.0,
+                               radial_wall=3.0, rod_clearance=0.05,
+                               axial_position=0.0):
+    """Create a pair of adjustable annular stop-collar layout solids on guide rods.
+
+    axial_position is measured from the maximum core projection plus the
+    configured core travel, along the guide axis. Collars are not clamped:
+    set-screw geometry, split-clamp design and load capacity are not included.
+    """
+    if guide_group is None or not hasattr(guide_group, "GuideAxis"):
+        raise ValueError("Select a WaxMold slider guide-rod layout group.")
+    core_obj = getattr(guide_group, "CoreInsert", None)
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("Guide layout has no linked core insert.")
+    width, wall, clearance, offset = map(
+        float, (collar_width, radial_wall, rod_clearance, axial_position))
+    if width <= 0 or wall <= 0 or clearance < 0 or offset < 0:
+        raise ValueError("Collar width and wall must be positive; clearance and position cannot be negative.")
+    if not core_obj.Shape.isValid() or not core_obj.Shape.Solids or not core_obj.Shape.Vertexes:
+        raise ValueError("Linked core must be a valid solid.")
+    rod_radius = 0.5 * float(guide_group.GuideDiameter.Value)
+    inner_radius = rod_radius + clearance
+    outer_radius = inner_radius + wall
+    axis = normalized(guide_group.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    points = [vertex.Point for vertex in core_obj.Shape.Vertexes]
+    u_values = [point.dot(u_axis) for point in points]
+    v_values = [point.dot(v_axis) for point in points]
+    a_values = [point.dot(axis) for point in points]
+    centres = (min(u_values) - rod_radius - float(guide_group.LateralMargin.Value),
+               max(u_values) + rod_radius + float(guide_group.LateralMargin.Value))
+    base_axis = max(a_values) + float(core_obj.Travel.Value) + offset
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderStopCollars")
+    group.Label = "Slider adjustable stop collars — {}".format(core_obj.Label)
+    for prop, typ, value in (
+        ("GuideLayout", "App::PropertyLink", guide_group),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("CollarWidth", "App::PropertyLength", width),
+        ("RadialWall", "App::PropertyLength", wall),
+        ("RodClearance", "App::PropertyLength", clearance),
+        ("InnerDiameter", "App::PropertyLength", 2.0 * inner_radius),
+        ("OuterDiameter", "App::PropertyLength", 2.0 * outer_radius),
+        ("AxialPositionAfterStroke", "App::PropertyLength", offset),
+        ("DesignStatus", "App::PropertyString",
+         "Adjustable stop-collar layout only; no clamp/set-screw, retention or impact-load validation."),
+    ):
+        group.addProperty(typ, prop, "WaxMold")
+        setattr(group, prop, value)
+    collars = []
+    for index, u_centre in enumerate(centres, 1):
+        base = u_axis*u_centre + v_axis*(0.5*(min(v_values)+max(v_values))) + axis*base_axis
+        outer = Part.makeCylinder(outer_radius, width, base, axis)
+        inner = Part.makeCylinder(inner_radius, width + 2e-3, base-axis*1e-3, axis)
+        ring = outer.cut(inner).removeSplitter()
+        if ring.isNull() or not ring.isValid() or len(ring.Solids) != 1:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Could not create valid stop collar {}.".format(index))
+        obj = doc.addObject("Part::Feature", "WaxMoldSliderStopCollar")
+        obj.Label = "Slider stop collar {}".format(index)
+        obj.Shape = ring
+        obj.ViewObject.ShapeColor = (0.78, 0.42, 0.28)
+        obj.addProperty("App::PropertyLink", "StopCollarSet", "WaxMold")
+        obj.StopCollarSet = group
+        obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
+        obj.GuideLayout = guide_group
+        obj.addProperty("App::PropertyLength", "CollarWidth", "WaxMold")
+        obj.CollarWidth = width
+        obj.addProperty("App::PropertyLength", "InnerDiameter", "WaxMold")
+        obj.InnerDiameter = 2.0*inner_radius
+        group.addObject(obj)
+        collars.append(obj)
+    doc.recompute()
+    return group, collars
