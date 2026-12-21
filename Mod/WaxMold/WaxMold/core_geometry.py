@@ -3320,7 +3320,7 @@ def analyze_planar_machining_directions(
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", summary),
         ("AnalysisLimitation", "App::PropertyString",
-         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation. Neck is a simplified compound envelope with optional reduced-diameter relief and conical transition; it is not a manufacturer-ground tool profile."),
+         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation. Neck is a simplified compound envelope with optional reduced-diameter relief, native B-rep shoulder fillets and conical transition; it is not a manufacturer-ground tool profile."),
     )
     for name, typ, value in values:
         parent.addProperty(typ, name, "WaxMold")
