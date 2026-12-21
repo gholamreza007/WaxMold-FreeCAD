@@ -13,8 +13,8 @@
 - `pull_direction.py`: vector normalization, face-normal sampling and projection helpers.
 - `draft_analysis.py`: trimmed-face UV-grid draft screening with minimum/maximum sampled angles per face.
 - `undercut_analysis.py`: directional ray-occlusion screening that flags potential side-action faces; candidate detection only, not proof of release or a complete mold-side solver.
-- `parting.py`: bounding-box mid-projection plane proposal.
-- `shrinkage.py`: explicit uniform linear scaling helper; no process defaults.
+- `parting.py`: bounding-box mid-projection plane proposal plus B-rep edge-based silhouette/parting-boundary candidates classified from adjacent face normals. Curved-face silhouette curves are not reconstructed and the candidates are not an optimized parting line.
+- `shrinkage.py`: explicit uniform linear scaling helper; no process defaults. The scaling transform is covered by a FreeCAD smoke assertion for dimensions and centre preservation, but requires runtime execution in FreeCAD 1.0.x.
 - `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
 - `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
 - `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a swept prism travel envelope. It records the source pattern and Boolean common-volume interference check; curved faces, shutoffs, retention, guides and full kinematic validation remain future work.
@@ -24,8 +24,8 @@
 
 ## Planned subsystem boundaries
 1. Pattern import, topology diagnostics and healing suggestions.
-2. Full visibility-aware pull-direction, draft and undercut analysis with robust silhouette and topology handling.
-3. Parting-line / parting-surface proposals with user-editable boundaries.
+2. Full visibility-aware pull-direction, draft and undercut analysis with robust curved-surface silhouette and topology handling.
+3. Parting-line / parting-surface proposals with user-editable boundaries and topology-aware splitting.
 4. Core, side-core, slider and lifter geometry with travel envelopes.
 5. Wax feed system: sprue, runner, gate and vent sizing/layout.
 6. Ejection and cooling layout.
@@ -34,4 +34,4 @@
 9. Drawings, BOM and STEP export.
 
 ## Dimensional compensation
-The initial model assumes sequential contractions from tool cavity to wax pattern and then from wax pattern to final casting. It computes each stage independently and multiplies the two scale factors. Real production may need anisotropic or empirical compensation, and the workflow must prevent applying the same factor twice.
+The initial model assumes sequential contractions from tool cavity to wax pattern and then from wax pattern to final casting. It computes each stage independently and multiplies the two scale factors. Real production may need anisotropic or empirical compensation, and the workflow must prevent applying the same factor twice. No shrinkage percentages are supplied as production defaults; values must come from measured process data.
