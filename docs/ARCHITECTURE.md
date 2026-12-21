@@ -143,3 +143,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - Relief diameter and relief length are an all-or-nothing pair. The multi-direction parent report carries the relief dimensions and radial clearance; child direction reports retain the same values. The relief is part of the neck's overall compound envelope, so it does not receive an independent collision count.
+
+
+## Rounded relief shoulders
+- Optional `NeckReliefBlendRadius` applies a native OpenCascade/FreeCAD B-rep fillet to the smaller-radius circular shoulder edges where the reduced-diameter relief meets the main neck and, when present, the neck-to-shank taper. The coaxial segments are fused before edge selection. If the requested circular edges cannot be identified or the kernel cannot create a valid fillet, that sample is marked as neck-envelope unavailable/blocked rather than being reported clear. This is a geometric edge fillet, not a manufacturer-specific grinding profile; its maximum usable radius is constrained by the radial step and adjacent axial lengths.
