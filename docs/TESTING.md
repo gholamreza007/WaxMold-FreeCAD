@@ -25,7 +25,7 @@ The macro checks:
 4. Run **Analyze Pattern** and **Validate Shape**.
 5. Run **Analyze Draft**, enter a pull vector and minimum draft angle.
 6. Run **Screen Potential Undercuts** and review the flagged faces as heuristic candidates.
-7. Run **Create Parting Plane Proposal** and inspect its position and normal.
+7. Run **Create Parting Plane Proposal**, enter a distance from the pull-side minimum, and inspect its position and normal.
 8. Run **Find Silhouette Edge Candidates** and inspect the highlighted B-rep edges.
 9. Run **Create Experimental Mold Blank** with conservative dimensions.
 10. Confirm generated objects appear and the source pattern was not changed.
@@ -36,7 +36,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 ## Known prototype limitations
 - Draft screening uses finite UV sampling and is not a complete release solver.
 - Undercut screening uses heuristic ray occlusion; it does not prove mold release or fully classify side actions.
-- Parting-plane proposal is based on a bounding-box projection midpoint.
+- Parting-plane proposal is a user-positioned plane perpendicular to the selected pull direction; its coordinate is based on the pattern's bounding-box projection.
 - Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
 - Mold blank supports a user-selected pull direction and either a split fraction or an explicit distance from the minimum projected coordinate. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
 - Mold blank requires exactly one valid solid.
