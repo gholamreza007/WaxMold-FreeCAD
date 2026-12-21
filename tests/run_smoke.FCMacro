@@ -18,7 +18,7 @@ from WaxMold.cam_planner import (
     generate_raster_stock_roughing_paths, create_swept_cutter_volume,
     create_swept_tool_assembly_volume,
     analyze_swept_tool_assembly_collisions, analyze_remaining_stock,
-    build_integrated_cam_plan,
+    build_integrated_cam_plan, _tool_cutting_components,
 )
 from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
@@ -1159,6 +1159,31 @@ try:
     check(str(cam_tool.ToolKind) == "flat-endmill" and
           abs(cam_tool.Diameter.Value - 1.0) < 1e-8,
           "User-defined CAM tool definition should preserve its typed geometry")
+    specialty_tools = [
+        create_tool_definition(doc, "Smoke drill", "drill", 3.0, 10.0, 15.0, 3.0,
+                               point_angle=118.0),
+        create_tool_definition(doc, "Smoke chamfer", "chamfer-mill", 6.0, 8.0, 12.0, 6.0,
+                               included_angle=90.0),
+        create_tool_definition(doc, "Smoke lollipop", "lollipop", 8.0, 10.0, 18.0, 4.0,
+                               neck_diameter=4.0, neck_length=4.0,
+                               head_diameter=8.0),
+        create_tool_definition(doc, "Smoke dovetail", "dovetail", 10.0, 10.0, 18.0, 6.0,
+                               included_angle=60.0, neck_diameter=4.0,
+                               neck_length=3.0, head_diameter=10.0),
+        create_tool_definition(doc, "Smoke T-slot", "t-slot", 10.0, 10.0, 18.0, 6.0,
+                               neck_diameter=4.0, neck_length=4.0,
+                               head_diameter=10.0, head_length=3.0),
+        create_tool_definition(doc, "Smoke tap", "tap", 6.0, 12.0, 18.0, 6.0,
+                               thread_designation="M6x1", thread_pitch=1.0),
+    ]
+    specialty_profiles_valid = True
+    for specialty_tool in specialty_tools:
+        profiles = _tool_cutting_components(
+            specialty_tool, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
+        specialty_profiles_valid = specialty_profiles_valid and bool(profiles) and all(
+            shape.isValid() and shape.Solids for shape, mode in profiles)
+    check(specialty_profiles_valid,
+          "Drill, chamfer, lollipop, dovetail, T-slot and tap profiles should build valid nominal B-reps")
     finish_paths = generate_surface_finish_paths(
         doc, suite_source, cam_tool, "3-axis",
         App.Vector(0, 0, 1), 8, 5.0, 100)
