@@ -6,6 +6,8 @@ It is a kinematic planning tool; it does not estimate load, motor torque,
 friction, compliance, or controller tracking error.
 """
 import math
+import json
+import FreeCAD as App
 
 
 def _finite_positive(value, label):
@@ -159,3 +161,38 @@ def sample_s_curve_profile(profile, samples_per_phase=20):
                 "phase": phase["phase"],
             })
     return samples
+
+
+def create_slider_motion_profile_object(doc, core, maximum_velocity,
+                                         maximum_acceleration, maximum_jerk):
+    """Persist a calculated S-curve profile as a linked FreeCAD document object."""
+    if doc is None or core is None or not hasattr(core, "Travel"):
+        raise ValueError("A document and generated WaxMold core are required.")
+    profile = plan_s_curve_motion(
+        float(core.Travel.Value), maximum_velocity,
+        maximum_acceleration, maximum_jerk)
+    obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderMotionProfile")
+    obj.Label = "Jerk-limited motion profile - {}".format(core.Label)
+    properties = (
+        ("CoreInsert", "App::PropertyLink", core),
+        ("Stroke", "App::PropertyLength", profile["stroke"]),
+        ("MaximumVelocityLimit", "App::PropertyFloat", profile["maximum_velocity_limit"]),
+        ("MaximumAccelerationLimit", "App::PropertyFloat", profile["maximum_acceleration_limit"]),
+        ("MaximumJerkLimit", "App::PropertyFloat", profile["maximum_jerk_limit"]),
+        ("PeakVelocity", "App::PropertyFloat", profile["peak_velocity"]),
+        ("PeakAcceleration", "App::PropertyFloat", profile["peak_acceleration"]),
+        ("PeakJerk", "App::PropertyFloat", profile["peak_jerk"]),
+        ("AccelerationRampTime", "App::PropertyFloat", profile["acceleration_ramp_time"]),
+        ("ConstantAccelerationTime", "App::PropertyFloat", profile["constant_acceleration_time"]),
+        ("ConstantVelocityTime", "App::PropertyFloat", profile["constant_velocity_time"]),
+        ("TotalMotionTime", "App::PropertyFloat", profile["total_time"]),
+        ("PhaseCount", "App::PropertyInteger", profile["phase_count"]),
+        ("PositionClosureError", "App::PropertyFloat", profile["position_closure_error"]),
+        ("ProfileJSON", "App::PropertyString", json.dumps(profile, sort_keys=True)),
+        ("ProfileLimitations", "App::PropertyString", profile["limitations"]),
+    )
+    for name, property_type, value in properties:
+        obj.addProperty(property_type, name, "WaxMold Motion Profile")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj, profile
