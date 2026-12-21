@@ -187,3 +187,205 @@ def create_plate_bending_assessment_object(doc, guide_group, plate_obj, result):
     obj.AssessmentLimitations = result["limitations"]
     doc.recompute()
     return obj
+
+
+def analyze_plate_with_bolt_springs(
+        length_x_mm, length_y_mm, thickness_mm, elastic_modulus_gpa,
+        poisson_ratio, total_load_n, patch_width_x_mm, patch_width_y_mm,
+        bolt_positions_mm, bolt_axial_stiffness_n_mm,
+        patch_center_x_mm=None, patch_center_y_mm=None,
+        series_terms_x=12, series_terms_y=12, evaluation_grid=31):
+    """Couple a flexible simply-supported plate to discrete axial bolt springs.
+
+    Plate deflection is represented by a Navier double-sine Ritz basis.
+    Bolt springs act normal to the plate and are assembled into the same
+    generalized stiffness matrix. All coordinates are from the lower-left
+    plate corner. The bolt spring stiffness is the effective axial stiffness
+    of each complete bolt/joint load path, not merely Young's modulus/area.
+    """
+    from .slider_assembly_stiffness import _solve_dense_system
+
+    a = _positive(length_x_mm, "Plate X length") * 1e-3
+    b = _positive(length_y_mm, "Plate Y length") * 1e-3
+    t = _positive(thickness_mm, "Plate thickness") * 1e-3
+    e = _positive(elastic_modulus_gpa, "Elastic modulus") * 1e9
+    nu = float(poisson_ratio)
+    if not math.isfinite(nu) or not 0.0 < nu < 0.5:
+        raise ValueError("Poisson ratio must be finite and between zero and 0.5.")
+    load = float(total_load_n)
+    if not math.isfinite(load) or load == 0.0:
+        raise ValueError("Total load must be finite and non-zero.")
+    px = _positive(patch_width_x_mm, "Load patch X width") * 1e-3
+    py = _positive(patch_width_y_mm, "Load patch Y width") * 1e-3
+    cx = a * 0.5 if patch_center_x_mm is None else float(patch_center_x_mm) * 1e-3
+    cy = b * 0.5 if patch_center_y_mm is None else float(patch_center_y_mm) * 1e-3
+    x1, x2, y1, y2 = cx - px * 0.5, cx + px * 0.5, cy - py * 0.5, cy + py * 0.5
+    tolerance = 1e-10 * max(a, b, 1.0)
+    if x1 < -tolerance or x2 > a + tolerance or y1 < -tolerance or y2 > b + tolerance:
+        raise ValueError("Load patch must lie entirely inside the plate.")
+    mx = _integer(series_terms_x, "X series terms")
+    ny = _integer(series_terms_y, "Y series terms")
+    grid = _integer(evaluation_grid, "Evaluation grid")
+    if grid < 3:
+        raise ValueError("Evaluation grid must be at least three.")
+    stiffness_values = bolt_axial_stiffness_n_mm
+    if isinstance(stiffness_values, (list, tuple)):
+        if len(stiffness_values) != len(bolt_positions_mm):
+            raise ValueError("Provide one axial spring stiffness for each bolt position.")
+        spring_k = [_positive(value, "Bolt axial stiffness") * 1000.0
+                    for value in stiffness_values]
+    else:
+        value = _positive(stiffness_values, "Bolt axial stiffness") * 1000.0
+        spring_k = [value] * len(bolt_positions_mm)
+    if not bolt_positions_mm:
+        raise ValueError("At least one discrete bolt spring is required.")
+    bolts = []
+    for index, point in enumerate(bolt_positions_mm):
+        if len(point) != 2:
+            raise ValueError("Each bolt position must be an (x, y) pair in mm.")
+        x, y = float(point[0]) * 1e-3, float(point[1]) * 1e-3
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError("Bolt coordinates must be finite.")
+        if x <= 0.0 or x >= a or y <= 0.0 or y >= b:
+            raise ValueError("Bolt springs must be strictly inside the simply-supported plate.")
+        bolts.append((x, y))
+
+    d = e * t ** 3 / (12.0 * (1.0 - nu * nu))
+    area = px * py
+    pressure = load / area
+    modes = []
+    for m in range(1, mx + 1):
+        alpha = m * math.pi / a
+        sx = (math.cos(alpha * x1) - math.cos(alpha * x2)) / alpha
+        for n in range(1, ny + 1):
+            beta = n * math.pi / b
+            sy = (math.cos(beta * y1) - math.cos(beta * y2)) / beta
+            phi_load = math.sin(alpha * 0.0)  # keeps mode definition explicit
+            load_generalized = pressure * sx * sy
+            plate_modal_k = d * (alpha * alpha + beta * beta) ** 2 * a * b / 4.0
+            modes.append((m, n, alpha, beta, plate_modal_k, load_generalized))
+
+    count = len(modes)
+    matrix = [[0.0] * count for _ in range(count)]
+    rhs = [mode[5] for mode in modes]
+    for i, mode in enumerate(modes):
+        matrix[i][i] = mode[4]
+    bolt_mode_values = []
+    for bx, by in bolts:
+        values = [math.sin(mode[2] * bx) * math.sin(mode[3] * by)
+                  for mode in modes]
+        bolt_mode_values.append(values)
+    for bolt_index, values in enumerate(bolt_mode_values):
+        k = spring_k[bolt_index]
+        for i in range(count):
+            if values[i] == 0.0:
+                continue
+            for j in range(count):
+                matrix[i][j] += k * values[i] * values[j]
+    coefficients = _solve_dense_system(matrix, rhs)
+    bolt_deflections = [
+        sum(coefficients[i] * values[i] for i in range(count))
+        for values in bolt_mode_values
+    ]
+    bolt_reactions = [spring_k[i] * bolt_deflections[i] for i in range(len(bolts))]
+
+    x_values = [a * i / float(grid - 1) for i in range(grid)]
+    y_values = [b * j / float(grid - 1) for j in range(grid)]
+    max_w = max_vm = max_mx = max_my = max_mxy = 0.0
+    max_w_location = (0.0, 0.0)
+    max_stress_location = (0.0, 0.0)
+    for x in x_values:
+        for y in y_values:
+            w = wxx = wyy = wxy = 0.0
+            for i, mode in enumerate(modes):
+                alpha, beta = mode[2], mode[3]
+                sx, cxv = math.sin(alpha * x), math.cos(alpha * x)
+                sy, cyv = math.sin(beta * y), math.cos(beta * y)
+                c = coefficients[i]
+                w += c * sx * sy
+                wxx -= c * alpha * alpha * sx * sy
+                wyy -= c * beta * beta * sx * sy
+                wxy += c * alpha * beta * cxv * cyv
+            moment_x = -d * (wxx + nu * wyy)
+            moment_y = -d * (wyy + nu * wxx)
+            moment_xy = -d * (1.0 - nu) * wxy
+            sx_stress = 6.0 * moment_x / (t * t)
+            sy_stress = 6.0 * moment_y / (t * t)
+            tau = 6.0 * moment_xy / (t * t)
+            vm = math.sqrt(max(0.0, sx_stress ** 2 - sx_stress * sy_stress +
+                               sy_stress ** 2 + 3.0 * tau ** 2))
+            if abs(w) > max_w:
+                max_w = abs(w)
+                max_w_location = (x, y)
+            if vm > max_vm:
+                max_vm = vm
+                max_stress_location = (x, y)
+            max_mx = max(max_mx, abs(moment_x))
+            max_my = max(max_my, abs(moment_y))
+            max_mxy = max(max_mxy, abs(moment_xy))
+
+    residual = []
+    for i in range(count):
+        residual.append(sum(matrix[i][j] * coefficients[j] for j in range(count)) - rhs[i])
+    return {
+        "model": "Kirchhoff-Love simply-supported plate + Navier Ritz modes + discrete axial bolt springs",
+        "plate": {"length_x_mm": a * 1000.0, "length_y_mm": b * 1000.0,
+                  "thickness_mm": t * 1000.0, "elastic_modulus_gpa": e / 1e9,
+                  "poisson_ratio": nu, "flexural_rigidity_n_m": d},
+        "load": {"total_load_n": load, "patch_width_x_mm": px * 1000.0,
+                 "patch_width_y_mm": py * 1000.0,
+                 "patch_center_x_mm": cx * 1000.0, "patch_center_y_mm": cy * 1000.0,
+                 "uniform_pressure_mpa": pressure / 1e6},
+        "series": {"terms_x": mx, "terms_y": ny, "mode_count": count,
+                   "evaluation_grid": grid},
+        "bolt_springs": [{
+            "index": i, "position_mm": [bolts[i][0] * 1000.0, bolts[i][1] * 1000.0],
+            "axial_stiffness_n_mm": spring_k[i] / 1000.0,
+            "plate_deflection_mm": bolt_deflections[i] * 1000.0,
+            "reaction_n": bolt_reactions[i]
+        } for i in range(len(bolts))],
+        "total_bolt_reaction_n": sum(bolt_reactions),
+        "maximum_absolute_deflection_mm": max_w * 1000.0,
+        "maximum_deflection_location_mm": [max_w_location[0] * 1000.0,
+                                           max_w_location[1] * 1000.0],
+        "maximum_surface_von_mises_stress_mpa": max_vm / 1e6,
+        "maximum_stress_location_mm": [max_stress_location[0] * 1000.0,
+                                       max_stress_location[1] * 1000.0],
+        "maximum_abs_moment_x_n_m_per_m": max_mx,
+        "maximum_abs_moment_y_n_m_per_m": max_my,
+        "maximum_abs_twisting_moment_n_m_per_m": max_mxy,
+        "generalized_equilibrium_residual_max": max(abs(value) for value in residual),
+        "limitations": (
+            "Coupled linear elastic screening model. The plate is homogeneous, isotropic, "
+            "thin, small-deflection and simply supported on all four edges. Bolt connections "
+            "are discrete linear axial springs normal to the plate; their effective stiffness "
+            "must represent the complete bolt/joint load path. No bolt preload, tension-only "
+            "contact, separation, frictional slip, shear transfer, prying, hole stress "
+            "concentration, local bearing, ribs, welds, plasticity, fatigue or large deflection "
+            "is modeled. The finite Navier basis and evaluation grid require convergence "
+            "checks. The support boundary condition must match the real structure."
+        )
+    }
+
+
+def create_coupled_plate_bolt_assessment_object(doc, guide_group, plate_obj, result):
+    if doc is None or guide_group is None or plate_obj is None:
+        raise ValueError("Document, guide layout and support plate are required.")
+    obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldCoupledPlateBoltAssessment")
+    obj.Label = "Coupled flexible plate and bolt spring assessment"
+    obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold Coupled Plate-Bolt")
+    obj.GuideLayout = guide_group
+    obj.addProperty("App::PropertyLink", "SupportPlate", "WaxMold Coupled Plate-Bolt")
+    obj.SupportPlate = plate_obj
+    obj.addProperty("App::PropertyLength", "MaximumDeflection", "WaxMold Coupled Plate-Bolt")
+    obj.MaximumDeflection = result["maximum_absolute_deflection_mm"]
+    obj.addProperty("App::PropertyFloat", "MaximumVonMisesStress", "WaxMold Coupled Plate-Bolt")
+    obj.MaximumVonMisesStress = result["maximum_surface_von_mises_stress_mpa"]
+    obj.addProperty("App::PropertyFloat", "TotalBoltReaction", "WaxMold Coupled Plate-Bolt")
+    obj.TotalBoltReaction = result["total_bolt_reaction_n"]
+    obj.addProperty("App::PropertyString", "AssessmentJSON", "WaxMold Coupled Plate-Bolt")
+    obj.AssessmentJSON = json.dumps(result, sort_keys=True)
+    obj.addProperty("App::PropertyString", "AssessmentLimitations", "WaxMold Coupled Plate-Bolt")
+    obj.AssessmentLimitations = result["limitations"]
+    doc.recompute()
+    return obj
