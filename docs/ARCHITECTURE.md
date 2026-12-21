@@ -20,7 +20,7 @@
 - `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a continuous prism travel envelope. It can also create two conceptual guide-rod envelopes beside a generated core, sized from projected bounds, requested lateral margin, travel and engagement length; mating bores, bushings and support hardware are not generated. `analyze_swept_envelope` checks that envelope against supplied obstacle shapes using Boolean common volume and shape-to-shape minimum distance, separating collision from clearance violation. This is geometric interference screening, not full kinematic or manufacturing validation; curved faces, shutoffs, retention and guides remain future work.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
 - `mold_blank.py`: oriented two-half mold blank; maps the chosen pull vector to local Z, accepts either a split fraction or an explicit distance from the pull-side minimum, intersects the pattern with each half blank, cuts each half independently, checks for volumetric overlap and conservation of the pattern volume across the two cavity halves, then returns geometry to world coordinates. The split is a plane perpendicular to pull and remains a proposal, not an optimized parting solution. A mold blank can now consume a parting-plane proposal only when its linked source pattern, pull direction and stored projection coordinate validate; the generated group retains a link to that proposal.
-- `Commands.py`: FreeCAD GUI command layer for pattern review, parting proposals, mold blank generation, planar core creation, guide-rod layout, conceptual rear retainer plate, two-bore carriage cross-plate and swept-envelope obstacle checks.
+- `Commands.py`: FreeCAD GUI command layer for pattern review, parting proposals, mold blank generation, planar core creation, guide-rod layout, conceptual rear retainer plate, two-bore carriage cross-plate, plain guide-bushing pair and swept-envelope obstacle checks.
 
 ## Planned subsystem boundaries
 1. Pattern import, topology diagnostics and healing suggestions.
@@ -35,5 +35,9 @@
 
 ## Dimensional compensation
 The initial model assumes sequential contractions from tool cavity to wax pattern and then from wax pattern to final casting. It computes each stage independently and multiplies the two scale factors. Real production may need anisotropic or empirical compensation, and the workflow must prevent applying the same factor twice. No shrinkage percentages are supplied as production defaults; values must come from measured process data.
-\n- `create_slider_rear_retainer_plate`: creates a rear cross-plate at the guide-rod end plane, sized from the linked core and guide layout with user-entered thickness and margins. It is a layout solid only; stress, deflection, bolt pattern and mold-load checks are not performed.\n
+
+- `create_slider_rear_retainer_plate`: creates a rear cross-plate at the guide-rod end plane, sized from the linked core and guide layout with user-entered thickness and margins. It is a layout solid only; stress, deflection, bolt pattern and mold-load checks are not performed.
+
 - `create_slider_carriage_plate`: creates a perforated carriage cross-plate with two guide bores derived from the guide layout and explicit radial clearance. It is linked to the core and guide set; core attachment hardware, bushings and structural verification are not included.
+
+- `create_slider_guide_bushings`: creates two separate annular plain-bushing solids at the carriage guide bores. Inner and outer radial clearances and axial extension are explicit inputs. Material, lubrication, retention, wear, tolerance class and structural validation remain unspecified.
