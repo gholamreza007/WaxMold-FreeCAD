@@ -19,6 +19,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeUndercuts",
             "WaxMold_CreatePlanarCore",
             "WaxMold_CreatePartingPlane",
+            "WaxMold_CreateSilhouetteCandidates",
             "WaxMold_CreateMoldBlank",
         ]
         self.appendToolbar("WaxMold", commands)
