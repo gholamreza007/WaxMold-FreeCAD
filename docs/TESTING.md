@@ -138,3 +138,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Reduced-diameter neck relief**: the neck-transition smoke case now includes a one-millimetre reduced-diameter segment and verifies the relief dimensions and overall neck interference classification. The macro is syntax-checked by CI but has not been executed in FreeCAD here.
+
+
+- **Relief parameter validation and multi-direction propagation**: the macro checks a relief section in the multi-direction report and its parent metadata. Relief diameter and length must both be zero (disabled) or both positive; the relief must fit inside the cylindrical neck portion remaining after the taper.
