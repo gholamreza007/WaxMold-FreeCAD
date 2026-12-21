@@ -14,7 +14,10 @@ def split_distance_from_parting_plane(pattern_obj, plane_obj, pull_direction):
     plane_axis = normalized(plane_obj.PullDirection)
     if axis.dot(plane_axis) < 1.0 - 1e-6:
         raise ValueError("Parting-plane pull direction does not match the mold pull direction.")
-    low, high = project_bbox_corners(pattern_obj.Shape.BoundBox, axis)
+    rotation = App.Rotation(App.Vector(0, 0, 1), axis)
+    local_shape = pattern_obj.Shape.copy()
+    local_shape.transformShape(rotation.inverted().toMatrix(), True)
+    low, high = local_shape.BoundBox.ZMin, local_shape.BoundBox.ZMax
     distance = float(plane_obj.DistanceFromProjectionMinimum.Value)
     depth = high - low
     if not 0.0 < distance < depth:
