@@ -1345,7 +1345,7 @@ def analyze_core_mount_socket_access(doc, mount_carriage_obj, flange_obj,
             outer_radius = inner_radius + wall
             base_coordinate = start_coordinate
             if side == "head":
-                base_coordinate = start_coordinate + depth
+                base_coordinate = start_coordinate
             base = centre + axis * base_coordinate
             outer = Part.makeCylinder(outer_radius, length, base, direction)
             inner = Part.makeCylinder(inner_radius, length + 2e-3,
