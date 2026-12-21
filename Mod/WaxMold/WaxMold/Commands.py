@@ -1,5 +1,5 @@
-import json
 """GUI commands for the WaxMold workbench."""
+import json
 import os
 import math
 import FreeCAD as App
