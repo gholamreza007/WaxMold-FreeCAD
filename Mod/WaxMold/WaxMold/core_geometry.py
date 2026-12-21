@@ -2687,7 +2687,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     neck_transition_len = float(neck_transition_length)
     neck_relief_dia, neck_relief_len, neck_relief_blend = map(
         float, (neck_relief_diameter, neck_relief_length,
-                neck_relief_blend_radius, neck_relief_offset))
+                neck_relief_blend_radius))
     neck_relief_offset_value = (max(0.0, neck_len - neck_transition_len - neck_relief_len)
                                 if neck_relief_offset is None else float(neck_relief_offset))
     shank_len = reach - flute_len - transition_len
