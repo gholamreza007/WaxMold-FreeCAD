@@ -15,7 +15,7 @@ The macro checks:
 - Parting-plane preview, source-pattern association, and B-rep silhouette edge candidate generation. It also passes a positioned plane into mold generation and checks the retained source link and valid halves.
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
-- Core-action planning metadata, a planar core/travel-envelope proposal, and swept-envelope collision plus minimum-clearance checks against test obstacles.
+- Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate and swept-envelope collision/clearance checks.
 - Cylindrical feed primitive creation.
 
 ## Manual GUI smoke test
@@ -44,3 +44,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Core geometry currently supports a selected planar face. A conceptual pair of guide-rod envelopes can be generated from a core using **Create Slider Guide Rod Layout**; it does not create mating bores or bushings. **Create Slider Rear Retainer Plate** adds a conceptual rear cross-plate using user-entered thickness and margins; it has no bolt pattern or structural verification. Swept-envelope checks are available for explicitly supplied obstacle solids, but GUI obstacle selection is available through **Check Core Travel vs Obstacles**; multi-component assembly kinematics, guides, retainers and shutoffs are not implemented. A clear result only applies to the supplied shapes and modeled sweep.
 - Feed components are geometric primitives without validated sizing or flow simulation.
 - No wax-flow, pressure, thermal, solidification or structural simulation is implemented.
+
+- The carriage is a conceptual cross-plate with two guide bores. Core attachment bolts, bushings, load rating and stress/deflection verification are not implemented.
