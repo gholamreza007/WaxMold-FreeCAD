@@ -151,3 +151,106 @@ def create_undercut_review_object(doc, source_obj, result,
     obj.ReviewStatus = "Heuristic face markers only; side-action geometry and release validation are not generated."
     doc.recompute()
     return obj
+
+
+
+def group_adjacent_candidate_faces(shape, result):
+    """Group flagged faces into edge-connected surface regions.
+
+    Connectivity is based on shared topological edges, not vertex-only
+    contact. Region IDs are deterministic: the smallest source face index.
+    """
+    if shape is None or shape.isNull():
+        raise ValueError("A non-null source shape is required.")
+    indices = sorted(set(int(i) for i in result.get("potential_side_action_faces", [])))
+    face_count = len(shape.Faces)
+    if any(i < 1 or i > face_count for i in indices):
+        raise ValueError("Candidate face index is outside the source shape.")
+    if not indices:
+        return []
+
+    details = {int(item["face"]): item for item in result.get("faces", [])}
+    edge_sets = {}
+    for index in indices:
+        edge_sets[index] = list(shape.Faces[index - 1].Edges)
+
+    adjacency = {index: set() for index in indices}
+    for pos, first in enumerate(indices):
+        for second in indices[pos + 1:]:
+            shared = any(edge_a.isSame(edge_b)
+                         for edge_a in edge_sets[first]
+                         for edge_b in edge_sets[second])
+            if shared:
+                adjacency[first].add(second)
+                adjacency[second].add(first)
+
+    groups = []
+    unseen = set(indices)
+    while unseen:
+        seed = min(unseen)
+        stack = [seed]
+        component = []
+        unseen.remove(seed)
+        while stack:
+            current = stack.pop()
+            component.append(current)
+            for neighbor in sorted(adjacency[current]):
+                if neighbor in unseen:
+                    unseen.remove(neighbor)
+                    stack.append(neighbor)
+        component.sort()
+        entries = [details[i] for i in component if i in details]
+        area = sum(float(shape.Faces[i - 1].Area) for i in component)
+        weight = area if area > 1e-12 else float(len(component))
+        pull = sum(float(e.get("occluded_from_pull_fraction", 0.0)) *
+                   float(shape.Faces[int(e["face"]) - 1].Area) for e in entries)
+        opposite = sum(float(e.get("occluded_from_opposite_fraction", 0.0)) *
+                       float(shape.Faces[int(e["face"]) - 1].Area) for e in entries)
+        groups.append({
+            "region_id": component[0],
+            "face_indices": component,
+            "face_count": len(component),
+            "area": area,
+            "mean_occluded_from_pull_fraction": pull / weight,
+            "mean_occluded_from_opposite_fraction": opposite / weight,
+        })
+    return groups
+
+
+def create_undercut_region_objects(doc, source_obj, result):
+    """Create one source-linked review compound per edge-connected region."""
+    regions = group_adjacent_candidate_faces(source_obj.Shape, result)
+    created = []
+    for region in regions:
+        indices = region["face_indices"]
+        compound = Part.makeCompound(
+            [source_obj.Shape.Faces[index - 1].copy() for index in indices])
+        if compound.isNull() or not compound.isValid():
+            raise RuntimeError("Could not create review geometry for region {}.".format(
+                region["region_id"]))
+        obj = doc.addObject("Part::Feature", "WaxMoldUndercutRegion")
+        obj.Label = "Potential side-action region {}".format(region["region_id"])
+        obj.Shape = compound
+        obj.ViewObject.ShapeColor = (0.95, 0.18, 0.12)
+        obj.ViewObject.Transparency = 35
+        obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+        obj.SourcePattern = source_obj
+        obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+        obj.PullDirection = App.Vector(*result["pull_direction"])
+        obj.addProperty("App::PropertyInteger", "RegionId", "WaxMold")
+        obj.RegionId = region["region_id"]
+        obj.addProperty("App::PropertyString", "CandidateFaceIndices", "WaxMold")
+        obj.CandidateFaceIndices = ", ".join(str(i) for i in indices)
+        obj.addProperty("App::PropertyInteger", "FaceCount", "WaxMold")
+        obj.FaceCount = region["face_count"]
+        obj.addProperty("App::PropertyLength", "Area", "WaxMold")
+        obj.Area = region["area"]
+        obj.addProperty("App::PropertyFloat", "MeanOccludedFromPullFraction", "WaxMold")
+        obj.MeanOccludedFromPullFraction = region["mean_occluded_from_pull_fraction"]
+        obj.addProperty("App::PropertyFloat", "MeanOccludedFromOppositeFraction", "WaxMold")
+        obj.MeanOccludedFromOppositeFraction = region["mean_occluded_from_opposite_fraction"]
+        obj.addProperty("App::PropertyString", "ReviewStatus", "WaxMold")
+        obj.ReviewStatus = "Edge-connected heuristic region; not a validated side action."
+        created.append(obj)
+    doc.recompute()
+    return created
