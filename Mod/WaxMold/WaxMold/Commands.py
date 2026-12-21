@@ -1196,7 +1196,7 @@ class _SliderMotionDialog(QtGui.QDialog):
 class AnalyzeSliderHardwareInterferenceCommand:
     def GetResources(self):
         return {"MenuText": "Validate Slider Hardware Interference",
-                "ToolTip": "Check selected slider hardware groups for geometric overlap and minimum separation",
+                "ToolTip": "Check selected slider hardware groups using recognized pair-specific guide fit clearances and a global fallback",
                 "Pixmap": ""}
 
     def IsActive(self):
