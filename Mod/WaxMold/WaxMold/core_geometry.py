@@ -1260,6 +1260,152 @@ def analyze_core_mount_fastener_fit(doc, mount_carriage_obj, flange_obj,
 
 
 
+
+def analyze_assembly_service_sequence(doc, ordered_components,
+                                     approach_direction,
+                                     approach_distance=50.0,
+                                     engagement_zone=2.0,
+                                     volume_tolerance=1e-7):
+    """Screen a user-ordered, single-axis assembly/removal sequence.
+
+    Components are supplied in installation order. Each component's approach
+    corridor is swept from its final pose outward, and checked only against
+    components installed earlier in that order. Disassembly is the reverse
+    order along the same corridor. The engagement zone excludes the final
+    seating region where designed contacts/fits may occur.
+    """
+    components = list(ordered_components or [])
+    if len(components) < 2:
+        raise ValueError("Select at least two components in installation order.")
+    direction = normalized(approach_direction)
+    distance = float(approach_distance)
+    engagement = float(engagement_zone)
+    tolerance = float(volume_tolerance)
+    if distance <= 0 or engagement < 0 or engagement >= distance or tolerance < 0:
+        raise ValueError("Approach distance must be positive; engagement zone must be >= 0 and shorter than approach distance.")
+    unique, seen = [], set()
+    for obj in components:
+        if obj is None or getattr(obj, "Name", None) in seen:
+            continue
+        name = getattr(obj, "Name", None)
+        if name:
+            seen.add(name)
+        if not hasattr(obj, "Shape"):
+            raise ValueError("Every sequence item must be a Part object with a Shape.")
+        shape = obj.Shape
+        if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
+            raise ValueError("Sequence component {} must contain valid solid geometry.".format(
+                getattr(obj, "Label", getattr(obj, "Name", "unknown"))))
+        unique.append(obj)
+    if len(unique) < 2:
+        raise ValueError("At least two distinct valid solid components are required.")
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldAssemblySequenceReport")
+    result.Label = "Assembly / service sequence analysis"
+    report, marker_shapes = [], []
+    blocked_count, unavailable_count, envelope_count = 0, 0, 0
+    sequence_rows = []
+    for index, component in enumerate(unique):
+        obstacles = unique[:index]
+        try:
+            swept_solids = []
+            for solid in component.Shape.Solids:
+                start_shape = solid.copy()
+                start_shape.translate(direction * engagement)
+                swept = start_shape.extrude(direction * (distance - engagement))
+                if swept.isNull() or not swept.isValid() or not swept.Solids:
+                    raise RuntimeError("Invalid swept solid")
+                swept_solids.append(swept)
+            envelope = Part.makeCompound(swept_solids)
+            if envelope.isNull() or not envelope.isValid():
+                raise RuntimeError("Invalid compound approach envelope")
+        except Exception as exc:
+            unavailable_count += 1
+            report.append("Step {} — {}: approach envelope unavailable: {}".format(
+                index + 1, component.Label, exc))
+            sequence_rows.append((component, "incomplete", None))
+            continue
+        env_obj = doc.addObject("Part::Feature", "WaxMoldAssemblyApproachEnvelope")
+        env_obj.Label = "Assembly approach envelope — {:02d} {}".format(
+            index + 1, component.Label)
+        env_obj.Shape = envelope
+        env_obj.ViewObject.ShapeColor = (0.95, 0.62, 0.12)
+        env_obj.ViewObject.Transparency = 82
+        env_obj.addProperty("App::PropertyLink", "SequenceComponent", "WaxMold")
+        env_obj.SequenceComponent = component
+        env_obj.addProperty("App::PropertyInteger", "InstallationOrder", "WaxMold")
+        env_obj.InstallationOrder = index + 1
+        env_obj.addProperty("App::PropertyVector", "ApproachDirection", "WaxMold")
+        env_obj.ApproachDirection = direction
+        env_obj.addProperty("App::PropertyLength", "ApproachDistance", "WaxMold")
+        env_obj.ApproachDistance = distance
+        env_obj.addProperty("App::PropertyLength", "EngagementZone", "WaxMold")
+        env_obj.EngagementZone = engagement
+        result.addObject(env_obj)
+        envelope_count += 1
+        hits, pair_failures = [], 0
+        for obstacle in obstacles:
+            try:
+                common = envelope.common(obstacle.Shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+            except Exception as exc:
+                pair_failures += 1
+                unavailable_count += 1
+                report.append("Step {} — {} vs {}: Boolean check failed: {}".format(
+                    index + 1, component.Label, obstacle.Label, exc))
+                continue
+            if overlap > tolerance:
+                hits.append(obstacle.Label)
+                marker_shapes.append(common)
+        if hits:
+            blocked_count += 1
+            status = "blocked"
+            report.append("Step {} — {}: INSERTION BLOCKED by earlier component(s): {}.".format(
+                index + 1, component.Label, ", ".join(hits)))
+        elif pair_failures:
+            status = "incomplete"
+            report.append("Step {} — {}: INCOMPLETE; one or more Boolean checks failed.".format(
+                index + 1, component.Label))
+        else:
+            status = "clear"
+            report.append("Step {} — {}: insertion corridor clear against {} earlier component(s).".format(
+                index + 1, component.Label, len(obstacles)))
+        sequence_rows.append((component, status, env_obj))
+    if marker_shapes:
+        marker = doc.addObject("Part::Feature", "WaxMoldAssemblySequenceBlockers")
+        marker.Label = "Assembly sequence obstruction markers"
+        marker.Shape = Part.makeCompound(marker_shapes)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 30
+        result.addObject(marker)
+    if blocked_count:
+        status = "sequence-blocked"
+    elif unavailable_count:
+        status = "incomplete"
+    else:
+        status = "sequence-clear-for-selected-axis"
+    for prop, typ, value in (
+        ("ComponentCount", "App::PropertyInteger", len(unique)),
+        ("ApproachDirection", "App::PropertyVector", direction),
+        ("ApproachDistance", "App::PropertyLength", distance),
+        ("EngagementZone", "App::PropertyLength", engagement),
+        ("EnvelopeCount", "App::PropertyInteger", envelope_count),
+        ("BlockedStepCount", "App::PropertyInteger", blocked_count),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable_count),
+        ("InstallationOrder", "App::PropertyLinkList", unique),
+        ("DisassemblyOrder", "App::PropertyLinkList", list(reversed(unique))),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Single straight-line translation only. Assumes selected order is installation order and checks each part against earlier-installed parts. Disassembly is assumed to be the reverse sequence. Does not solve multi-axis/rotational insertion, flexible parts, fastener threading, tool access, lifting/handling, temporary fixtures, or alternative assembly orders."),
+    ):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    doc.recompute()
+    return result
+
+
+
+
 def analyze_core_mount_socket_access(doc, mount_carriage_obj, flange_obj,
                                      fastener_group, additional_obstacles=None,
                                      approach_depth=15.0,
