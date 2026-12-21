@@ -25,7 +25,7 @@ from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,
-                                   create_slider_guide_rods)
+                                   create_slider_guide_rods, create_slider_rear_retainer_plate)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -230,6 +230,17 @@ try:
     check(abs(guide_group.GuideLength.Value -
               (generated_core.Shape.BoundBox.ZLength + generated_core.Travel.Value + 20.0)) < 1e-5,
           "Guide rod length should include core extent, travel and both engagement lengths")
+
+    retainer = create_slider_rear_retainer_plate(
+        doc, guide_group, 3.0, 2.0, 4.0)
+    check(retainer.Shape.isValid() and len(retainer.Shape.Solids) == 1,
+          "Slider rear retainer should be one valid solid")
+    check(retainer.GuideLayout == guide_group and retainer.CoreInsert == generated_core,
+          "Slider rear retainer should link to its guide layout and core")
+    check(abs(retainer.PlateThickness.Value - 3.0) < 1e-8 and
+          retainer.PlateWidth.Value > 0 and retainer.PlateHeight.Value > 0,
+          "Slider rear retainer dimensions should be stored")
+
 
 
     sweep_test = Part.makeBox(2, 2, 10, App.Vector(0, 0, 0))
