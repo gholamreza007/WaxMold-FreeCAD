@@ -349,20 +349,6 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                 axis_sequences.extend(tool_axes)
         if path_count >= int(max_paths):
             break
-    selected_tool_objects = list(unique_tools)
-    if roughing_group is not None and roughing_group.PathCount:
-        rough_tool_obj = roughing_group.ToolDefinition
-        if rough_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
-            selected_tool_objects.append(rough_tool_obj)
-    for drill_tool_group in drilling_group.Group:
-        drill_tool_obj = drill_tool_group.ToolDefinition
-        if drill_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
-            selected_tool_objects.append(drill_tool_obj)
-    primary_tool_obj = selected_tool_objects[0] if selected_tool_objects else None
-    operation_count = len(unique_tools) + len(drilling_group.Group)
-    if roughing_group is not None and roughing_group.PathCount:
-        operation_count += 1
-
     props = (
         ("SourceObject", "App::PropertyLink", source_obj),
         ("ToolDefinition", "App::PropertyLink", tool),
@@ -1038,6 +1024,20 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     ):
         _add_property(collision_report, kind, name, value)
     plan.addObject(collision_report)
+
+    selected_tool_objects = list(unique_tools)
+    if roughing_group is not None and roughing_group.PathCount:
+        rough_tool_obj = roughing_group.ToolDefinition
+        if rough_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
+            selected_tool_objects.append(rough_tool_obj)
+    for drill_tool_group in drilling_group.Group:
+        drill_tool_obj = drill_tool_group.ToolDefinition
+        if drill_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
+            selected_tool_objects.append(drill_tool_obj)
+    primary_tool_obj = selected_tool_objects[0] if selected_tool_objects else None
+    operation_count = len(unique_tools) + len(drilling_group.Group)
+    if roughing_group is not None and roughing_group.PathCount:
+        operation_count += 1
 
     props = (
         ("SourceObject", "App::PropertyLink", source_obj),
