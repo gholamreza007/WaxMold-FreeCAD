@@ -25,6 +25,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_planar_machining_access,
                             analyze_cylindrical_machining_features,
                             analyze_narrow_machining_gaps,
+                            analyze_internal_radius_candidates,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1322,6 +1323,46 @@ class AnalyzeCoreMountFastenerFitCommand:
 
 
 
+
+
+
+
+class AnalyzeInternalRadiusCandidatesCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Internal Corner Radii",
+                "ToolTip": "Screen concave partial cylindrical faces against cutter radius",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            source = _selected_part()
+            diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Internal radii",
+                "Cutter diameter (mm):", 6.0, 0.01, 500.0, 2)
+            if not ok:
+                return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Internal radii",
+                "Radial clearance (mm):", 0.0, 0.0, 50.0, 2)
+            if not ok:
+                return
+            result = analyze_internal_radius_candidates(
+                App.ActiveDocument, source, diameter, clearance)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Internal radii",
+                "Status: {}\nCandidates: {}\nTool too large: {}\n\n".format(
+                    result.AnalysisStatus, result.CandidateCount,
+                    result.ToolTooLargeCount) + "\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Internal radii", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeInternalRadiusCandidates",
+               AnalyzeInternalRadiusCandidatesCommand())
 
 
 class AnalyzeNarrowMachiningGapsCommand:
