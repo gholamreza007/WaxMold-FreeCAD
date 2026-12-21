@@ -24,6 +24,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_CreateSliderCarriage",
             "WaxMold_CreateCoreMountCarriage",
             "WaxMold_CreateCoreMountFlange",
+            "WaxMold_CreateCoreMountFasteners",
             "WaxMold_CreateSliderGuideBushings",
             "WaxMold_CreateSliderStopCollars",
             "WaxMold_CreateSplitSliderStopCollars",
