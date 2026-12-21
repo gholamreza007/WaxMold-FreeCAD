@@ -13,6 +13,7 @@ from .parting import create_parting_plane, create_silhouette_candidates, propose
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
 from .parting_optimizer import rank_planar_parting_candidates
+from .auto_pull_direction import rank_pull_directions
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
@@ -2893,3 +2894,69 @@ class RankAutomaticPartingCandidatesCommand:
 
 Gui.addCommand("WaxMold_RankAutomaticPartingCandidates",
                RankAutomaticPartingCandidatesCommand())
+
+
+
+class RankAutomaticPullDirectionsCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Rank Automatic Pull Directions",
+            "ToolTip": "Screen world axes and major planar face normals for lower directional undercut risk",
+            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            source = _selected_part()
+            if len(source.Shape.Solids) != 1:
+                raise ValueError("Select one object containing exactly one solid.")
+            samples, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Pull direction screening",
+                "Surface samples per face axis (2–12):", 3, 2, 12, 1)
+            if not ok:
+                return
+            face_normals, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Pull direction screening",
+                "Number of largest planar faces to use (0–40):", 12, 0, 40, 1)
+            if not ok:
+                return
+            ranked = rank_pull_directions(
+                source.Shape, samples_per_axis=samples,
+                max_face_normals=face_normals)
+            best = ranked[0]
+            lines = [
+                "Candidate directions evaluated: {}".format(len(ranked)),
+                "",
+            ]
+            for item in ranked[:10]:
+                direction = item["direction"]
+                lines.append(
+                    "#{:02d}  ({:.3f}, {:.3f}, {:.3f})  score {:.4f}  "
+                    "flagged faces {}  flagged area {:.1f}%".format(
+                        item["rank"], direction[0], direction[1], direction[2],
+                        item["score"],
+                        item["potential_side_action_face_count"],
+                        item["potential_side_action_area_fraction"] * 100.0))
+            lines.extend([
+                "",
+                "Best screening candidate: ({:.3f}, {:.3f}, {:.3f})".format(
+                    best["direction"][0], best["direction"][1],
+                    best["direction"][2]),
+                "This is a heuristic visibility screen only. It does not prove "
+                "mold release, eliminate all undercuts, or validate slider "
+                "travel, parting topology, or mold-opening collisions.",
+                "Use the leading direction as an input to Rank Automatic Parting "
+                "Candidates, then inspect the undercut and opening analysis."
+            ])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Pull direction ranking", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Pull direction screening", str(exc))
+
+
+Gui.addCommand("WaxMold_RankAutomaticPullDirections",
+               RankAutomaticPullDirectionsCommand())
