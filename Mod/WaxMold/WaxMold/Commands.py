@@ -822,7 +822,7 @@ class AnalyzeSliderAssemblyMotionCommand:
                 moving.addObject(core)
             samples, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Slider motion",
-                "Number of stroke samples (minimum 2):", 21, 2, 501, 1)
+                "First-issue position refinement iterations:", 20, 1, 40, 1)
             if not ok:
                 return
             clearance, ok = QtGui.QInputDialog.getDouble(
