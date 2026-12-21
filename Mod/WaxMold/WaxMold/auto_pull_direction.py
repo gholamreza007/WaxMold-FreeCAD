@@ -9,7 +9,7 @@ from .pull_direction import normalized, face_normal_at_center
 from .undercut_analysis import analyze_undercuts
 
 
-def _direction_key(vector, digits=3):
+def _direction_key(vector, digits=9):
     axis = normalized(vector)
     values = (round(axis.x, digits), round(axis.y, digits),
               round(axis.z, digits))
@@ -66,6 +66,8 @@ def rank_pull_directions(shape, samples_per_axis=3):
     if total_area <= 1e-12:
         raise ValueError("Pattern has no measurable surface area.")
 
+    planar_face_count = sum(
+        1 for face in shape.Faces if isinstance(face.Surface, Part.Plane))
     results = []
     for axis in directions:
         analysis = analyze_undercuts(
@@ -96,6 +98,5 @@ def rank_pull_directions(shape, samples_per_axis=3):
     for rank, item in enumerate(results, 1):
         item["rank"] = rank
         item["candidate_direction_count"] = len(directions)
-        item["planar_face_count_used"] = sum(
-            1 for face in shape.Faces if isinstance(face.Surface, Part.Plane))
+        item["planar_face_count_used"] = planar_face_count
     return results
