@@ -2640,6 +2640,69 @@ def _make_cutter_access_envelope(direction, tip_point, reach, radius,
     return cutter
 
 
+def create_helical_flute_centerline_preview(
+        doc, machining_report, flute_count=2, helix_pitch=20.0,
+        centerline_radius=None):
+    """Create visual helical flute centerlines for a machining-access report.
+
+    These are reference curves only, not swept flute grooves or cutting solids.
+    The machining-access analysis continues to use its conservative cutter
+    envelope and never treats the spaces between flute curves as free space.
+    """
+    if machining_report is None or not hasattr(machining_report, "PreviewTipPoint"):
+        raise ValueError("Select a machining-access report with a valid preview sample.")
+    count = int(flute_count)
+    pitch = float(helix_pitch)
+    length = float(machining_report.FluteLength.Value)
+    diameter = float(machining_report.ToolDiameter.Value)
+    axis = normalized(machining_report.PreviewDirection)
+    start = machining_report.PreviewTipPoint - axis * length
+    radius = (0.38 * diameter if centerline_radius is None
+              else float(centerline_radius))
+    if count < 1 or count > 8 or pitch <= 0 or length <= 0 or radius <= 0:
+        raise ValueError("Flute count must be 1..8; pitch, length and radius must be positive.")
+    if radius >= 0.5 * diameter:
+        raise ValueError("Flute centerline radius must be smaller than cutter radius.")
+    z_axis = App.Vector(0, 0, 1)
+    rotation = App.Rotation(z_axis, axis)
+    curves = []
+    for index in range(count):
+        curve = Part.makeHelix(pitch, length, radius)
+        curve.rotate(App.Vector(0, 0, 0), z_axis,
+                     360.0 * float(index) / count)
+        if rotation.Angle > 1e-10:
+            curve.rotate(App.Vector(0, 0, 0), rotation.Axis,
+                         math.degrees(rotation.Angle))
+        curve.translate(start)
+        if curve.isNull() or not curve.isValid():
+            raise ValueError("A helical flute reference curve could not be created.")
+        curves.append(curve)
+    preview = doc.addObject("Part::Feature", "WaxMoldHelicalFlutePreview")
+    preview.Label = "Helical flute centerline preview — {}".format(
+        machining_report.Label)
+    preview.Shape = Part.makeCompound(curves)
+    preview.addProperty("App::PropertyLink", "MachiningReport", "WaxMold")
+    preview.MachiningReport = machining_report
+    preview.addProperty("App::PropertyInteger", "FluteCount", "WaxMold")
+    preview.FluteCount = count
+    preview.addProperty("App::PropertyLength", "HelixPitch", "WaxMold")
+    preview.HelixPitch = pitch
+    preview.addProperty("App::PropertyLength", "CenterlineRadius", "WaxMold")
+    preview.CenterlineRadius = radius
+    preview.addProperty("App::PropertyLength", "FluteLength", "WaxMold")
+    preview.FluteLength = length
+    preview.addProperty("App::PropertyVector", "ToolAxis", "WaxMold")
+    preview.ToolAxis = axis
+    preview.addProperty("App::PropertyString", "GeometryMeaning", "WaxMold")
+    preview.GeometryMeaning = (
+        "Helical reference curves only; no flute groove solid is subtracted. "
+        "Machining access remains based on the conservative full cutter envelope.")
+    preview.ViewObject.LineColor = (0.95, 0.65, 0.12)
+    preview.ViewObject.LineWidth = 2.0
+    doc.recompute()
+    return preview
+
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
@@ -2757,6 +2820,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     result = doc.addObject("App::DocumentObjectGroup", "WaxMoldMachiningAccessReport")
     result.Label = "Planar machining access screening"
     report, accessible, blocked, partial, skipped, markers, cutters = [], 0, 0, 0, 0, [], []
+    preview_tip_point = None
     holder_markers, holder_envelopes = [], []
     neck_markers, neck_envelopes = [], []
     shank_markers, shank_envelopes = [], []
@@ -2815,6 +2879,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 if cutter.isNull() or not cutter.isValid():
                     raise ValueError("invalid cutter envelope")
                 cutters.append(cutter)
+                if preview_tip_point is None:
+                    preview_tip_point = point
             except Exception as exc:
                 blocked_samples += 1
                 face_blocked += 1
@@ -3211,6 +3277,10 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("HolderBlockedSampleCount", "App::PropertyInteger", holder_blocked_samples),
         ("SamplesPerFaceAxis", "App::PropertyInteger", sample_divisions),
         ("SkippedFaceCount", "App::PropertyInteger", skipped),
+        ("PreviewTipPoint", "App::PropertyVector", preview_tip_point if preview_tip_point is not None else App.Vector(0, 0, 0)),
+        ("PreviewDirection", "App::PropertyVector", direction),
+        ("ToolDiameter", "App::PropertyLength", diameter),
+        ("FluteLength", "App::PropertyLength", flute_len),
         ("ObstacleCount", "App::PropertyInteger", len(obstacles_list)),
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report),
