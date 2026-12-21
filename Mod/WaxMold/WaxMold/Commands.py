@@ -13,7 +13,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_stop_collars,
                             create_split_slider_stop_collars,
                             create_core_mount_carriage,
-                            create_core_mount_flange)
+                            create_core_mount_flange,\n                            create_core_mount_fasteners)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -706,3 +706,52 @@ class CreateCoreMountFlangeCommand:
 
 Gui.addCommand("WaxMold_CreateCoreMountFlange",
                CreateCoreMountFlangeCommand())
+
+
+class CreateCoreMountFastenersCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Core-Mount Bolts and Nuts",
+                "ToolTip": "Create four schematic hex-head bolts and nuts for a matching flange/carriage pair",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            carriage = next((obj for obj in selected
+                             if hasattr(obj, "BoltHoleCenters")), None)
+            flange = next((obj for obj in selected
+                           if hasattr(obj, "MountCarriage")), None)
+            if carriage is None or flange is None:
+                raise ValueError("Select exactly one core-mount carriage and its matching flange.")
+            specs = [
+                ("Hex-head height (mm):", 3.5, 0.5, 100.0, 2),
+                ("Hex-head across flats (mm):", 8.0, 1.0, 200.0, 2),
+                ("Nut height (mm):", 4.0, 0.5, 100.0, 2),
+                ("Nut across flats (mm):", 8.0, 1.0, 200.0, 2),
+                ("Nut axial clearance (mm):", 0.2, 0.0, 10.0, 2),
+                ("Bolt protrusion beyond nut (mm):", 1.5, 0.0, 50.0, 2),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Core fasteners", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            group, bolts, nuts = create_core_mount_fasteners(
+                App.ActiveDocument, carriage, flange, *values)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Core fasteners",
+                "Created {} schematic bolts and {} nuts.\\n{}"
+                .format(len(bolts), len(nuts), group.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Core fasteners", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateCoreMountFasteners",
+               CreateCoreMountFastenersCommand())
