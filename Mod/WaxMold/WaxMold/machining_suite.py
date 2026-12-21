@@ -172,6 +172,10 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
     accessible_faces = sum(1 for item in face_best.values() if item[0] == 2)
     unclassified_faces = max(0, len(shape.Faces) - len(face_best))
 
+    summary.extend([
+        "Per-face access across sampled axes: {} accessible, {} partially accessible, {} blocked in all sampled directions, {} unclassified.".format(
+            accessible_faces, partial_faces, inaccessible_faces, unclassified_faces)
+    ])
     status = ("direction-analysis-incomplete"
               if direction_report.FailedDirectionCount else
               "geometric-screening-complete")
@@ -192,13 +196,13 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
         ("ProbableBoreCount", "App::PropertyInteger", cylindrical.ProbableBoreCount),
         ("NarrowGapCandidateCount", "App::PropertyInteger", narrow.CandidatePairCount),
         ("InternalRadiusCandidateCount", "App::PropertyInteger", radii.CandidateCount),
-        ("AccessibleFaceCountBestDirection", "App::PropertyInteger", accessible_faces),
-        ("PartiallyAccessibleFaceCountBestDirection", "App::PropertyInteger", partial_faces),
+        ("AccessibleFaceCountAnySampledDirection", "App::PropertyInteger", accessible_faces),
+        ("PartiallyAccessibleFaceCountBestAvailableSample", "App::PropertyInteger", partial_faces),
         ("InaccessibleFaceCountAllSampledDirections", "App::PropertyInteger", inaccessible_faces),
         ("UnclassifiedFaceCount", "App::PropertyInteger", unclassified_faces),
         ("FaceAccessibilityReport", "App::PropertyStringList", face_access_lines),
         ("AnalysisStatus", "App::PropertyString", status),
-        ("Report", "App::PropertyStringList", summary + ranked_lines),
+        ("Report", "App::PropertyStringList", summary + face_access_lines + ranked_lines),
         ("AnalysisLimitations", "App::PropertyStringList", [
             "A face is marked inaccessible only when it was blocked in every sampled direction; faces omitted by the underlying planar-only screen remain unclassified.",
             "Finite Fibonacci-sphere sampling does not prove accessibility for every possible direction.",
