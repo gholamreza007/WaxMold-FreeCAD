@@ -1559,24 +1559,15 @@ class AnalyzePlanarMachiningAccessCommand:
                             min(2.0, relief_available_length), 0.01,
                             relief_available_length, 2)
                         if not ok: return
+                        main_neck_length = max(
+                            0.0, relief_available_length - neck_relief_length)
+                        blend_adjacent_length = min(
+                            main_neck_length if main_neck_length > 0.01 else neck_transition_length,
+                            neck_transition_length if neck_transition_length > 0.01 else main_neck_length)
                         max_blend_radius = min(
                             0.5 * (neck_diameter - neck_relief_diameter),
                             0.5 * neck_relief_length,
-                            max(0.0, relief_available_length - neck_relief_length)
-                            if relief_available_length - neck_relief_length > 0.01
-                            else neck_transition_length)
-                        neck_relief_blend_radius, ok = QtGui.QInputDialog.getDouble(
-                            None, "WaxMold — Direction comparison",
-                            "Relief shoulder fillet radius (mm; 0 disables):",
-                            min(0.2, max_blend_radius * 0.5),
-                            0.0, max(0.0, max_blend_radius - 0.001), 2)
-                        if not ok: return
-                        max_blend_radius = min(
-                            0.5 * (neck_diameter - neck_relief_diameter),
-                            0.5 * neck_relief_length,
-                            max(0.0, relief_available_length - neck_relief_length)
-                            if relief_available_length - neck_relief_length > 0.01
-                            else neck_transition_length)
+                            blend_adjacent_length)
                         neck_relief_blend_radius, ok = QtGui.QInputDialog.getDouble(
                             None, "WaxMold — Machining access",
                             "Relief shoulder fillet radius (mm; 0 disables):",
@@ -1586,6 +1577,7 @@ class AnalyzePlanarMachiningAccessCommand:
             else:
                 neck_transition_length = 0.0
                 neck_relief_diameter = neck_relief_length = 0.0
+                neck_relief_blend_radius = 0.0
             holder_diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder diameter (mm; 0 disables):", 0.0, 0.0, 1000.0, 2)
             if not ok: return
             holder_length = 0.0
@@ -1743,9 +1735,25 @@ class AnalyzePlanarMachiningDirectionsCommand:
                             min(2.0, relief_available_length), 0.01,
                             relief_available_length, 2)
                         if not ok: return
+                        main_neck_length = max(
+                            0.0, relief_available_length - neck_relief_length)
+                        blend_adjacent_length = min(
+                            main_neck_length if main_neck_length > 0.01 else neck_transition_length,
+                            neck_transition_length if neck_transition_length > 0.01 else main_neck_length)
+                        max_blend_radius = min(
+                            0.5 * (neck_diameter - neck_relief_diameter),
+                            0.5 * neck_relief_length,
+                            blend_adjacent_length)
+                        neck_relief_blend_radius, ok = QtGui.QInputDialog.getDouble(
+                            None, "WaxMold — Direction comparison",
+                            "Relief shoulder fillet radius (mm; 0 disables):",
+                            min(0.2, max_blend_radius * 0.5),
+                            0.0, max(0.0, max_blend_radius - 0.001), 2)
+                        if not ok: return
             else:
                 neck_transition_length = 0.0
                 neck_relief_diameter = neck_relief_length = 0.0
+                neck_relief_blend_radius = 0.0
             result = analyze_planar_machining_directions(
                 App.ActiveDocument, source, axes, diameter, reach, obstacles,
                 angle, clearance, holder_diameter, holder_length,
