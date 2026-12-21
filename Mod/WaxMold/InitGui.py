@@ -26,6 +26,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeCoreRemovalServiceability",
             "WaxMold_ScreenPlanarMachiningAccess",
             "WaxMold_AnalyzeCylindricalMachiningFeatures",
+            "WaxMold_AnalyzeNarrowMachiningGaps",
             "WaxMold_CreateSliderMotionSetup",
             "WaxMold_CreateSliderAssemblySnapshot",
             "WaxMold_CreateSliderMotionStates",
