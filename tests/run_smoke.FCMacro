@@ -92,6 +92,23 @@ try:
     check(all(item["direction"] == (0.0, 0.0, 0.0)
               for item in direction_proposals),
           "Pull-aligned box bottom must not receive a false lateral slider direction")
+
+    side_face_index = next(
+        index for index, face in enumerate(pattern.Shape.Faces, 1)
+        if abs(face_normal_z(face)) < 0.01)
+    lateral_test = propose_side_action_directions(
+        pattern.Shape, [{"region_id": 900, "face_indices": [side_face_index]}],
+        App.Vector(0, 0, 1))[0]
+    check(lateral_test["status"] == "review-direction-only" and
+          abs(abs(lateral_test["direction"][0]) - 1.0) < 1e-6,
+          "A vertical planar face should produce a lateral review direction")
+    opposing_test = propose_side_action_directions(
+        pattern.Shape, [{"region_id": 901, "face_indices": [side_face_index,
+            next(index for index, face in enumerate(pattern.Shape.Faces, 1)
+                 if abs(face_normal_z(face)) < 0.01 and index != side_face_index)]}],
+        App.Vector(0, 0, 1))[0]
+    check(opposing_test["status"] == "ambiguous-normal-distribution",
+          "Opposing lateral normals should be rejected as ambiguous")
     check(all(item.Shape.isValid() and item.SourcePattern == pattern and
               item.FaceCount > 0 for item in region_objects),
           "Each region review object should be valid and source-linked")
