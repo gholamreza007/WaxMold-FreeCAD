@@ -167,3 +167,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Conservative tool assembly envelope**: create a machining-access report with cutter, optional shank transition, shank, neck and holder dimensions, then run **Create Conservative Tool Assembly Envelope**. The smoke macro checks the five-component compound and stored dimensions. The envelope fills flute valleys and neck relief/taper reductions intentionally. It is a final-position axial compound only; it does not represent a swept toolpath, spindle or machine head. The macro must run in FreeCAD 1.0.x to validate the Part B-rep operations.
+
+
+- **Linear tool-assembly approach sweep**: create a conservative tool assembly envelope, select it plus any additional solid obstacles, and run **Analyze Tool Assembly Approach Sweep**. Enter the retraction distance and required clearance. The linked source part is checked automatically. The smoke macro places a known obstacle in the cutter's axial approach corridor and expects a component-labelled collision with no unavailable checks. The sweep is a rigid straight-line translation only; it is not a CAM toolpath or machine-wide collision simulation. Run the macro in FreeCAD 1.0.x to validate OpenCascade Boolean and extrusion behavior.
