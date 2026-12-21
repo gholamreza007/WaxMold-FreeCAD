@@ -531,12 +531,10 @@ def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
     return group
 
 def create_swept_cutter_volume(doc, path_group, tool, maximum_segment_length=None):
-    """Create conservative translational cutter sweeps along generated wires."""
+    """Create nominal B-rep cutting-profile sweeps along generated wires."""
     validate_tool_definition(tool)
     if path_group is None or not hasattr(path_group, "Group"):
         raise ValueError("Select a generated WaxMold toolpath group.")
-    radius = 0.5 * float(tool.Diameter.Value)
-    length = float(tool.CuttingLength.Value)
     sweep_shapes, segment_count = [], 0
     for path in path_group.Group:
         if not hasattr(path, "Shape") or not hasattr(path, "ToolAxisSequence"):
@@ -550,46 +548,46 @@ def create_swept_cutter_volume(doc, path_group, tool, maximum_segment_length=Non
             distance = delta.Length
             if distance <= 1e-8:
                 continue
-            axis = axes[min(index, len(axes) - 1)]
+            axis = App.Vector(axes[min(index, len(axes) - 1)])
             if axis.Length <= 1e-10:
                 continue
             axis.normalize()
-            if str(tool.ToolKind) in ("ball-endmill", "lollipop"):
-                first_ball = Part.makeSphere(radius, start)
-                last_ball = Part.makeSphere(radius, end)
-                bridge_length = max(0.0, distance)
-                bridge = Part.makeCylinder(radius, bridge_length, start,
-                                           delta / distance)
-                try:
-                    swept = first_ball.fuse(bridge).fuse(last_ball)
-                except Exception:
-                    swept = Part.makeCompound([first_ball, bridge, last_ball])
-            else:
-                cutter = Part.makeCylinder(radius, length, start, axis)
-                try:
+            components = _tool_cutting_components(tool, start, axis)
+            for component, sweep_mode in components:
+                if sweep_mode == "sphere":
+                    sphere_radius = (0.5 * float(tool.HeadDiameter.Value)
+                                     if str(tool.ToolKind) == "lollipop" else
+                                     0.5 * float(tool.Diameter.Value))
+                    first_ball = Part.makeSphere(sphere_radius, start)
+                    last_ball = Part.makeSphere(sphere_radius, end)
+                    bridge = Part.makeCylinder(
+                        sphere_radius, distance, start, delta / distance)
+                    try:
+                        swept = first_ball.fuse(bridge).fuse(last_ball)
+                    except Exception:
+                        swept = Part.makeCompound([first_ball, bridge, last_ball])
+                else:
                     swept = _make_translation_swept_envelope(
-                        cutter, delta / distance, 0.0, distance)
-                except Exception:
-                    swept = None
-            if swept is None or swept.isNull() or not swept.isValid() or not swept.Solids:
-                raise RuntimeError("Cutter sweep failed on generated path segment {}.".format(
-                    segment_count + 1))
-            sweep_shapes.extend(swept.Solids)
+                        component, delta / distance, 0.0, distance)
+                if swept is None or swept.isNull() or not swept.isValid() or not swept.Solids:
+                    raise RuntimeError(
+                        "Cutter sweep failed on generated path segment {}.".format(
+                            segment_count + 1))
+                sweep_shapes.extend(swept.Solids)
             segment_count += 1
     if not sweep_shapes:
         raise ValueError("No valid cutter sweep segments were generated.")
     compound = Part.makeCompound(sweep_shapes)
     result = doc.addObject("Part::Feature", "WaxMoldSweptCutterVolume")
-    result.Label = "Conservative swept cutter volume — {}".format(tool.Label)
+    result.Label = "Swept cutter volume — {}".format(tool.Label)
     result.Shape = compound
     _add_property(result, "App::PropertyLink", "ToolpathGroup", path_group)
     _add_property(result, "App::PropertyLink", "ToolDefinition", tool)
     _add_property(result, "App::PropertyInteger", "SegmentCount", segment_count)
     _add_property(result, "App::PropertyString", "EnvelopeMeaning",
-                  "Translational sweep of nominal cylindrical cutting envelope; flute geometry and changing-axis interpolation are not modeled.")
+                  "Nominal user-defined cutter B-rep swept by linear translation along each path segment. Flute helix, rake/relief and changing-axis interpolation are simplified.")
     doc.recompute()
     return result
-
 
 def analyze_remaining_stock(doc, stock_obj, part_obj, swept_cutter_obj,
                             volume_tolerance=1e-7):
