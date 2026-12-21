@@ -2755,6 +2755,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     transition_markers, transition_envelopes = [], []
     holder_blocked = neck_blocked = shank_blocked = transition_blocked = 0
     neck_blocked_samples = shank_blocked_samples = transition_blocked_samples = 0
+    neck_blend_applied_samples = neck_blend_failed_samples = 0
     tested_samples = accessible_samples = blocked_samples = holder_blocked_samples = 0
     radius = 0.5 * diameter + clearance
     holder_radius = 0.5 * holder_dia + holder_clearance if holder_dia > 0 else 0.0
@@ -2886,6 +2887,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                             raise ValueError("relief blend shoulder edges were not found")
                         neck_envelope = neck_envelope.makeFillet(
                             neck_relief_blend, blend_edges)
+                        neck_blend_applied_samples += 1
                     else:
                         neck_envelope = (Part.makeCompound(neck_parts)
                                          if len(neck_parts) > 1 else neck_parts[0])
@@ -2894,6 +2896,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                         raise ValueError("invalid neck envelope")
                     neck_envelopes.append(neck_envelope)
                 except Exception as exc:
+                    if neck_relief_blend > 1e-7:
+                        neck_blend_failed_samples += 1
                     sample_neck_blocked = True
                     face_reasons.add("neck-envelope-unavailable: {}".format(exc))
             holder_envelope = None
@@ -3175,6 +3179,10 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("NeckReliefDiameter", "App::PropertyLength", neck_relief_dia),
         ("NeckReliefLength", "App::PropertyLength", neck_relief_len),
         ("NeckReliefBlendRadius", "App::PropertyLength", neck_relief_blend),
+        ("NeckReliefBlendAppliedSampleCount", "App::PropertyInteger",
+         neck_blend_applied_samples),
+        ("NeckReliefBlendFailedSampleCount", "App::PropertyInteger",
+         neck_blend_failed_samples),
         ("NeckReliefRadialClearance", "App::PropertyLength", neck_clearance),
         ("NeckRadialClearance", "App::PropertyLength", neck_clearance),
         ("NeckBlockedFaceCount", "App::PropertyInteger", neck_blocked),
@@ -3299,6 +3307,10 @@ def analyze_planar_machining_directions(
         ("NeckReliefLength", "App::PropertyLength", float(neck_relief_length)),
         ("NeckReliefBlendRadius", "App::PropertyLength",
          float(neck_relief_blend_radius)),
+        ("NeckReliefBlendAppliedSampleCountTotal", "App::PropertyInteger",
+         sum(int(item.NeckReliefBlendAppliedSampleCount) for item in reports)),
+        ("NeckReliefBlendFailedSampleCountTotal", "App::PropertyInteger",
+         sum(int(item.NeckReliefBlendFailedSampleCount) for item in reports)),
         ("NeckReliefRadialClearance", "App::PropertyLength",
          float(neck_radial_clearance)),
         ("ShankTransitionBlockedFaceCountTotal", "App::PropertyInteger",
