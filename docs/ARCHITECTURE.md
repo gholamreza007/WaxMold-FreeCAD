@@ -90,3 +90,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `analyze_narrow_machining_gaps`: screens opposing planar face pairs for gaps smaller than a selected cutter diameter plus radial-clearance envelope. It reports narrow-gap candidates, not definitive slot features; thin walls and other opposing geometry may also qualify.
 
 - `analyze_internal_radius_candidates`: screens concave partial cylindrical faces as possible internal corner radii and compares their radius with the selected cutter's effective radius. Full cylindrical bores are excluded; partial grooves and other curved cavities may still be reported, so results are candidates rather than confirmed fillets.
+
+- `analyze_planar_machining_access` now optionally checks a simplified cylindrical holder envelope behind the exposed cutter length against supplied obstacle solids. Holder collisions are reported separately and included in blocked-face status; this is not a spindle/collet assembly model.
