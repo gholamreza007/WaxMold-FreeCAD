@@ -1093,20 +1093,28 @@ def create_slider_motion_setup(doc, core_obj, home_position=0.0,
 
 def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
                                    sample_count=21, required_clearance=0.0,
-                                   volume_tolerance=1e-7, motion_setup=None):
-    """Sample a complete slider assembly translation against a fixed frame.
+                                   volume_tolerance=1e-7, motion_setup=None,
+                                   check_fixed_fixed=False):
+    """Screen slider assembly interference over a sampled translation.
 
-    The moving group must contain a generated WaxMold core with Travel and
-    TravelDirection properties. Without a motion setup, every shaped leaf is
-    translated from 0 through full travel. With a setup, it moves from HomePosition
-    to WorkingPosition. Every moving/fixed
-    object pair is checked at every sample. This is discrete position sampling,
-    not a continuous swept-volume proof.
+    Moving/fixed pairs are checked at every configured position. Since all
+    moving components receive the same rigid translation, moving/moving and
+    fixed/fixed relationships are invariant and are checked once in place.
+    Moving/fixed checks remain discrete samples, not a continuous proof.
     """
     if moving_group is None or fixed_group is None or moving_group == fixed_group:
         raise ValueError("Two distinct moving-assembly and fixed-frame groups are required.")
-    moving = _flatten_group_shapes(moving_group)
-    fixed = _flatten_group_shapes(fixed_group)
+
+    def unique_shapes(group_obj):
+        result, seen = [], set()
+        for obj in _flatten_group_shapes(group_obj):
+            if obj.Name not in seen:
+                seen.add(obj.Name)
+                result.append(obj)
+        return result
+
+    moving = unique_shapes(moving_group)
+    fixed = unique_shapes(fixed_group)
     if not moving or not fixed:
         raise ValueError("Both groups must contain at least one valid shape object.")
     core = getattr(moving_group, "CoreInsert", None)
@@ -1117,35 +1125,87 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         raise ValueError("Moving group must link to or contain a generated WaxMold core.")
     direction = normalized(core.TravelDirection)
     stroke = float(core.Travel.Value)
-    start_position = 0.0
-    end_position = stroke
+    start_position, end_position = 0.0, stroke
     if motion_setup is not None:
-        if getattr(motion_setup, 'CoreInsert', None) != core:
-            raise ValueError('Motion setup belongs to a different core insert.')
+        if getattr(motion_setup, "CoreInsert", None) != core:
+            raise ValueError("Motion setup belongs to a different core insert.")
         start_position = float(motion_setup.HomePosition.Value)
         end_position = float(motion_setup.WorkingPosition.Value)
         lower = float(motion_setup.MechanicalMinimum.Value)
         upper = float(motion_setup.MechanicalMaximum.Value)
         if not (lower <= start_position <= upper and lower <= end_position <= upper):
-            raise ValueError('Motion setup positions exceed its mechanical limits.')
+            raise ValueError("Motion setup positions exceed its mechanical limits.")
+
     count = int(sample_count)
     clearance = float(required_clearance)
     tolerance = float(volume_tolerance)
-    if stroke <= 0 or count < 2 or clearance < 0 or tolerance < 0 or start_position == end_position:
+    if (stroke <= 0 or count < 2 or clearance < 0 or tolerance < 0 or
+            start_position == end_position):
         raise ValueError("Stroke must be positive, sample count at least 2, and tolerances non-negative.")
     if set(obj.Name for obj in moving).intersection(obj.Name for obj in fixed):
         raise ValueError("An object cannot belong to both moving and fixed groups.")
 
     minimum_distance = None
-    collision_count = 0
-    clearance_count = 0
-    distance_unavailable_count = 0
+    counts = {
+        "moving-fixed": {"collision": 0, "clearance": 0, "unavailable": 0},
+        "moving-moving": {"collision": 0, "clearance": 0, "unavailable": 0},
+        "fixed-fixed": {"collision": 0, "clearance": 0, "unavailable": 0},
+    }
     tested_pairs = 0
     first_issue_position = None
     worst_pair = ""
     report_lines = []
     collision_shapes = []
     step_records = []
+
+    def inspect_pair(shape_a, shape_b, label, position, category):
+        nonlocal minimum_distance, tested_pairs, first_issue_position, worst_pair
+        tested_pairs += 1
+        try:
+            common = shape_a.common(shape_b)
+            overlap = float(common.Volume) if not common.isNull() else 0.0
+        except Exception as exc:
+            common, overlap = None, 0.0
+            report_lines.append("Boolean common failed for {} at {:.4f} mm: {}".format(
+                label, position, exc))
+        try:
+            distance = float(shape_a.distToShape(shape_b)[0])
+        except Exception:
+            distance = None
+        if distance is not None and (minimum_distance is None or distance < minimum_distance):
+            minimum_distance = distance
+        if overlap > tolerance:
+            counts[category]["collision"] += 1
+            if first_issue_position is None:
+                first_issue_position, worst_pair = position, label
+            if common is not None and not common.isNull():
+                collision_shapes.append(common)
+            return "collision"
+        if distance is None:
+            counts[category]["unavailable"] += 1
+            report_lines.append("Distance unavailable at {:.4f} mm: {}".format(position, label))
+            return "distance-unavailable"
+        if distance + 1e-7 < clearance:
+            counts[category]["clearance"] += 1
+            if first_issue_position is None:
+                first_issue_position, worst_pair = position, label
+            return "clearance-violation"
+        return "clear"
+
+    # Shared translation leaves all moving-to-moving relative positions unchanged.
+    for index, first in enumerate(moving):
+        for second in moving[index + 1:]:
+            inspect_pair(first.Shape, second.Shape,
+                         "{} / {}".format(first.Label, second.Label),
+                         start_position, "moving-moving")
+
+    if check_fixed_fixed:
+        for index, first in enumerate(fixed):
+            for second in fixed[index + 1:]:
+                inspect_pair(first.Shape, second.Shape,
+                             "{} / {}".format(first.Label, second.Label),
+                             start_position, "fixed-fixed")
+
     for sample_index in range(count):
         fraction = float(sample_index) / float(count - 1)
         position = start_position + (end_position - start_position) * fraction
@@ -1156,62 +1216,57 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
             moved_shape = moving_obj.Shape.copy()
             moved_shape.translate(translation)
             for fixed_obj in fixed:
-                tested_pairs += 1
-                fixed_shape = fixed_obj.Shape
-                common = moved_shape.common(fixed_shape)
-                overlap = float(common.Volume) if not common.isNull() else 0.0
-                try:
-                    distance = float(moved_shape.distToShape(fixed_shape)[0])
-                except Exception:
-                    distance = None
-                if overlap > tolerance:
-                    collision_count += 1
+                outcome = inspect_pair(
+                    moved_shape, fixed_obj.Shape,
+                    "{} / {}".format(moving_obj.Label, fixed_obj.Label),
+                    position, "moving-fixed")
+                if outcome == "collision":
                     step_collisions += 1
-                    if first_issue_position is None:
-                        first_issue_position = position
-                        worst_pair = "{} / {}".format(moving_obj.Label, fixed_obj.Label)
-                    if not common.isNull() and common.Volume > tolerance:
-                        collision_shapes.append(common)
-                elif distance is not None:
-                    if minimum_distance is None or distance < minimum_distance:
-                        minimum_distance = distance
-                    if distance + 1e-7 < clearance:
-                        clearance_count += 1
-                        step_clearances += 1
-                        if first_issue_position is None:
-                            first_issue_position = position
-                            worst_pair = "{} / {}".format(moving_obj.Label, fixed_obj.Label)
-                else:
-                    distance_unavailable_count += 1
-                    report_lines.append(
-                        "Distance unavailable at {:.4f} mm: {} / {}".format(
-                            position, moving_obj.Label, fixed_obj.Label))
+                elif outcome == "clearance-violation":
+                    step_clearances += 1
         step_records.append((position, step_collisions, step_clearances))
+
+    collision_count = sum(counts[key]["collision"] for key in counts)
+    clearance_count = sum(counts[key]["clearance"] for key in counts)
+    unavailable_count = sum(counts[key]["unavailable"] for key in counts)
     if collision_count:
         status = "collision"
     elif clearance_count:
         status = "clearance-violation"
-    elif distance_unavailable_count:
+    elif unavailable_count:
         status = "incomplete-distance-check"
     else:
         status = "clear-at-sampled-positions"
+
     report_lines.insert(0, "Motion analysis status: {}".format(status))
-    report_lines.insert(1, "Available stroke: {:.4f} mm; analyzed range: {:.4f} to {:.4f} mm; samples: {}".format(stroke, start_position, end_position, count))
+    report_lines.insert(1, "Available stroke: {:.4f} mm; analyzed range: {:.4f} to {:.4f} mm; samples: {}".format(
+        stroke, start_position, end_position, count))
     report_lines.insert(2, "Moving shapes: {}; fixed shapes: {}".format(len(moving), len(fixed)))
-    report_lines.insert(3, "Pair checks: {}; collision events: {}; clearance events: {}; unavailable distances: {}".format(
-        tested_pairs, collision_count, clearance_count, distance_unavailable_count))
-    report_lines.insert(4, "Minimum sampled clearance: {}".format(
+    report_lines.insert(3, "Moving/fixed: {} checks, {} collisions, {} clearance violations, {} unavailable".format(
+        len(moving) * len(fixed) * count, counts["moving-fixed"]["collision"],
+        counts["moving-fixed"]["clearance"], counts["moving-fixed"]["unavailable"]))
+    report_lines.insert(4, "Moving/moving: {} checks, {} collisions, {} clearance violations, {} unavailable".format(
+        len(moving) * (len(moving) - 1) // 2, counts["moving-moving"]["collision"],
+        counts["moving-moving"]["clearance"], counts["moving-moving"]["unavailable"]))
+    report_lines.insert(5, "Fixed/fixed enabled: {}; {} checks, {} collisions, {} clearance violations, {} unavailable".format(
+        bool(check_fixed_fixed),
+        len(fixed) * (len(fixed) - 1) // 2 if check_fixed_fixed else 0,
+        counts["fixed-fixed"]["collision"], counts["fixed-fixed"]["clearance"],
+        counts["fixed-fixed"]["unavailable"]))
+    report_lines.insert(6, "Total checks: {}; collisions: {}; clearance violations: {}; unavailable: {}".format(
+        tested_pairs, collision_count, clearance_count, unavailable_count))
+    report_lines.insert(7, "Minimum measured separation: {}".format(
         "unavailable" if minimum_distance is None else "{:.6f} mm".format(minimum_distance)))
-    report_lines.insert(5, "First issue: {}".format(
+    report_lines.insert(8, "First issue: {}".format(
         "none" if first_issue_position is None else
-        "{:.4f} mm — {}".format(first_issue_position, worst_pair)))
+        "{:.4f} mm - {}".format(first_issue_position, worst_pair)))
     for position, collisions, clearances in step_records:
         if collisions or clearances:
-            report_lines.append("At {:.4f} mm: {} collision(s), {} clearance violation(s)".format(
+            report_lines.append("At {:.4f} mm: {} moving/fixed collisions, {} moving/fixed clearance violations".format(
                 position, collisions, clearances))
 
     result_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderMotionAnalysis")
-    result_group.Label = "Slider motion analysis — {}".format(moving_group.Label)
+    result_group.Label = "Slider motion analysis - {}".format(moving_group.Label)
     properties = (
         ("MovingAssembly", "App::PropertyLink", moving_group),
         ("FixedFrame", "App::PropertyLink", fixed_group),
@@ -1226,9 +1281,15 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         ("MovingShapeCount", "App::PropertyInteger", len(moving)),
         ("FixedShapeCount", "App::PropertyInteger", len(fixed)),
         ("PairCheckCount", "App::PropertyInteger", tested_pairs),
+        ("MovingFixedCollisionCount", "App::PropertyInteger", counts["moving-fixed"]["collision"]),
+        ("MovingMovingPairCount", "App::PropertyInteger", len(moving) * (len(moving) - 1) // 2),
+        ("MovingMovingCollisionCount", "App::PropertyInteger", counts["moving-moving"]["collision"]),
+        ("MovingMovingClearanceViolationCount", "App::PropertyInteger", counts["moving-moving"]["clearance"]),
+        ("FixedFixedCheckEnabled", "App::PropertyBool", bool(check_fixed_fixed)),
+        ("FixedFixedCollisionCount", "App::PropertyInteger", counts["fixed-fixed"]["collision"]),
         ("CollisionEventCount", "App::PropertyInteger", collision_count),
         ("ClearanceViolationCount", "App::PropertyInteger", clearance_count),
-        ("DistanceUnavailableCount", "App::PropertyInteger", distance_unavailable_count),
+        ("DistanceUnavailableCount", "App::PropertyInteger", unavailable_count),
         ("MinimumSampledClearance", "App::PropertyLength",
          -1.0 if minimum_distance is None else minimum_distance),
         ("FirstIssuePosition", "App::PropertyLength",
@@ -1237,7 +1298,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report_lines),
         ("AnalysisLimitation", "App::PropertyString",
-         "Discrete translation samples only; no continuous collision proof, deformation, dynamics or contact mechanics."),
+         "Moving/moving and optional fixed/fixed checks are invariant under common rigid translation; moving/fixed checks use discrete samples only, not continuous collision detection, deformation, dynamics or contact mechanics."),
     )
     for prop, typ, value in properties:
         result_group.addProperty(typ, prop, "WaxMold")
@@ -1251,7 +1312,6 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         result_group.addObject(marker)
     doc.recompute()
     return result_group
-
 
 def create_slider_assembly_snapshot(doc, component_objects, mode="assembled",
                                     explode_distance=20.0):
