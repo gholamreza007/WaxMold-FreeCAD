@@ -158,3 +158,56 @@ def create_silhouette_candidates(doc, source_obj, pull_direction,
     obj.ReviewNote = "Not a continuous curved-surface silhouette or an optimized parting line."
     doc.recompute()
     return obj, details
+
+
+def create_manual_parting_plane_from_face(doc, source_obj, face,
+                                          face_index=None,
+                                          label="Manual parting surface"):
+    """Create a planar split proposal from a user-selected planar pattern face.
+
+    The selected face defines the plane location and normal. Curved faces are
+    rejected rather than silently approximated by a tangent plane.
+    """
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A source pattern object is required.")
+    if face is None or face.isNull() or not face.isValid():
+        raise ValueError("Select one valid face on the pattern.")
+    surface = face.Surface
+    if not isinstance(surface, Part.Plane):
+        raise ValueError(
+            "This first manual mode accepts planar faces only. "
+            "Curved parting surfaces require a separate surface-trimming workflow."
+        )
+    point = face.CenterOfMass
+    try:
+        u, v = surface.parameter(point)
+        normal = face.normalAt(u, v)
+    except Exception:
+        normal = surface.Axis
+    if normal.Length <= 1e-9:
+        raise ValueError("Could not determine a stable normal for the selected face.")
+    normal.normalize()
+
+    size = max(source_obj.Shape.BoundBox.DiagonalLength * 2.0, 20.0)
+    plane_shape = _rectangular_face(point, normal, size)
+    obj = doc.addObject("Part::Feature", "WaxMoldManualPartingPlane")
+    obj.Label = label
+    obj.Shape = plane_shape
+    obj.ViewObject.ShapeColor = (0.15, 0.75, 0.95)
+    obj.ViewObject.Transparency = 65
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_obj
+    obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+    obj.PullDirection = normal
+    obj.addProperty("App::PropertyVector", "PlanePoint", "WaxMold")
+    obj.PlanePoint = point
+    obj.addProperty("App::PropertyLength", "PlaneOffset", "WaxMold")
+    obj.PlaneOffset = point.dot(normal)
+    obj.addProperty("App::PropertyLength", "DistanceFromProjectionMinimum", "WaxMold")
+    obj.DistanceFromProjectionMinimum = point.dot(normal)
+    obj.addProperty("App::PropertyInteger", "SourceFaceIndex", "WaxMold")
+    obj.SourceFaceIndex = int(face_index or 0)
+    obj.addProperty("App::PropertyString", "ProposalType", "WaxMold")
+    obj.ProposalType = "Manual planar face selection; review split topology and mold opening."
+    doc.recompute()
+    return obj
