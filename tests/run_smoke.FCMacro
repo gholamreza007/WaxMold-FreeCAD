@@ -523,10 +523,12 @@ try:
     shank_test = analyze_planar_machining_access(
         doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
         [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
-        0.0, 0.0, 0.0, 4.0, 6.0, 0.0)
+        0.0, 0.0, 0.0, 4.0, 6.0, 0.0, 2.0)
     check(shank_test.FluteLength.Value == 4.0 and
-          shank_test.ShankLength.Value == 4.0 and
+          shank_test.ShankLength.Value == 2.0 and
+          shank_test.ShankTransitionLength.Value == 2.0 and
           shank_test.ShankDiameter.Value == 6.0 and
+          shank_test.ShankTransitionBlockedSampleCount >= 1 and
           shank_test.ShankBlockedSampleCount >= 1 and
           shank_test.AnalysisStatus == "machining-access-blocked",
           "A wider shank behind a short flute must be checked against finished pocket walls")
