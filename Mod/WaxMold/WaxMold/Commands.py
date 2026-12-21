@@ -4353,27 +4353,27 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 values.append(value)
             columns, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Coupled plate/bolt",
-                "Bolt columns:", 2, 1, 1000, 1)
+                "Bolt columns:", 2, 1, 2147483647, 1)
             if not ok:
                 return
             rows, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Coupled plate/bolt",
-                "Bolt rows:", 2, 1, 1000, 1)
+                "Bolt rows:", 2, 1, 2147483647, 1)
             if not ok:
                 return
             terms_x, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Coupled plate/bolt",
-                "Navier modes along X:", 12, 1, 1000, 1)
+                "Navier modes along X:", 12, 1, 2147483647, 1)
             if not ok:
                 return
             terms_y, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Coupled plate/bolt",
-                "Navier modes along Y:", 12, 1, 1000, 1)
+                "Navier modes along Y:", 12, 1, 2147483647, 1)
             if not ok:
                 return
             grid, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Coupled plate/bolt",
-                "Evaluation grid points per axis:", 31, 3, 10001, 1)
+                "Evaluation grid points per axis:", 31, 3, 2147483647, 1)
             if not ok:
                 return
             if columns < 1 or rows < 1:
