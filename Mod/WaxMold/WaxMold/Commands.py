@@ -74,8 +74,7 @@ class ValidateShapeCommand:
             lines = ["WaxMold — Validation", "Object: {}".format(obj.Label)]
             lines += ["ERROR: " + x for x in result["issues"]]
             lines += ["WARNING: " + x for x in result["warnings"]]
-            QtGui.QMessageBox.information(None, "WaxMold — Validation", "
-".join(lines))
+            QtGui.QMessageBox.information(None, "WaxMold — Validation", "\\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -100,8 +99,7 @@ class AnalyzeDraftCommand:
                      "Normal samples: {}".format(result.get("sample_count", "n/a")),
                      "Low-draft face indices: {}".format(", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
                      "", result["note"]]
-            QtGui.QMessageBox.information(None, "WaxMold — Draft", "
-".join(lines))
+            QtGui.QMessageBox.information(None, "WaxMold — Draft", "\\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -150,9 +148,7 @@ class CreateSilhouetteCandidatesCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Silhouette",
-                "Candidate edges: {}
-
-These are B-rep edge candidates based on adjacent-face normals. Curved-face silhouette curves and an optimal parting line are not solved; inspect the highlighted edges.".format(len(details)))
+                "Candidate edges: {}\\n\\nThese are B-rep edge candidates based on adjacent-face normals. Curved-face silhouette curves and an optimal parting line are not solved; inspect the highlighted edges.".format(len(details)))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Silhouette", str(exc))
 
@@ -255,8 +251,7 @@ class AnalyzeUndercutsCommand:
                         region.RegionId, region.CandidateFaceIndices, region.AreaMm2,
                         direction_text, region.DirectionAssessment))
             report.extend(["", result["note"]])
-            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "
-".join(report))
+            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -340,8 +335,7 @@ class AnalyzeCoreTravelCommand:
             lines.append("")
             lines.append("This check covers only the selected obstacle shapes and the stored swept envelope.")
             QtGui.QMessageBox.information(
-                None, "WaxMold — Core travel check", "
-".join(lines))
+                None, "WaxMold — Core travel check", "\\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core travel", str(exc))
 
@@ -379,10 +373,7 @@ class CreateSliderGuideRodsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider guides",
-                "Created {} conceptual guide-rod envelopes.
-{}
-"
-                "These are layout references only; design mating bores, bushings, "
+                "Created {} conceptual guide-rod envelopes.\\n{}\\nThese are layout references only; design mating bores, bushings, "
                 "support plates and fasteners separately.".format(
                     len(rods), group.GuideStatus))
         except Exception as exc:
@@ -426,8 +417,7 @@ class CreateSliderRearRetainerCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider retainer",
-                "Created rear retainer plate: {:.2f} × {:.2f} × {:.2f} mm.
-{}"
+                "Created rear retainer plate: {:.2f} × {:.2f} × {:.2f} mm.\\n{}"
                 .format(plate.PlateWidth.Value, plate.PlateHeight.Value,
                         plate.PlateThickness.Value, plate.DesignStatus))
         except Exception as exc:
@@ -487,8 +477,7 @@ class CreateSliderCarriageCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider carriage",
-                "Created carriage plate with {} guide bores. Bore diameter: {:.3f} mm.
-{}"
+                "Created carriage plate with {} guide bores. Bore diameter: {:.3f} mm.\\n{}"
                 .format(carriage.GuideBoreCount, carriage.BoreDiameter.Value,
                         carriage.DesignStatus))
         except Exception as exc:
@@ -530,12 +519,7 @@ class CreateSliderGuideBushingsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Guide bushings",
-                "Created {} conceptual bushings.
-Inner diameter: {:.3f} mm
-"
-                "Outer diameter: {:.3f} mm
-Length: {:.3f} mm
-{}"
+                "Created {} conceptual bushings.\\nInner diameter: {:.3f} mm\\nOuter diameter: {:.3f} mm\\nLength: {:.3f} mm\\n{}"
                 .format(len(bushings), group.BushingInnerDiameter.Value,
                         group.BushingOuterDiameter.Value, group.BushingLength.Value,
                         group.DesignStatus))
@@ -578,11 +562,7 @@ class CreateSliderStopCollarsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Stroke stops",
-                "Created {} conceptual stop collars.
-Inner diameter: {:.3f} mm
-"
-                "Outer diameter: {:.3f} mm
-{}"
+                "Created {} conceptual stop collars.\\nInner diameter: {:.3f} mm\\nOuter diameter: {:.3f} mm\\n{}"
                 .format(len(collars), group.InnerDiameter.Value,
                         group.OuterDiameter.Value, group.DesignStatus))
         except Exception as exc:
@@ -631,8 +611,7 @@ class CreateSplitSliderStopCollarsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Split clamp",
-                "Created {} split collars and {} schematic fasteners.\
-{}"
+                "Created {} split collars and {} schematic fasteners.\\n{}"
                 .format(len(collars), len(bolts), group.DesignStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Split clamp", str(exc))
@@ -676,10 +655,7 @@ class CreateCoreMountCarriageCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Core mount",
-                "Created derivative carriage with {} through-holes.\
-"
-                "Hole diameter: {:.3f} mm\
-{}"
+                "Created derivative carriage with {} through-holes.\\nHole diameter: {:.3f} mm\\n{}"
                 .format(result.BoltHoleCount, result.BoltHoleDiameter.Value,
                         result.DesignStatus))
         except Exception as exc:
@@ -722,8 +698,7 @@ class CreateCoreMountFlangeCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Core flange",
-                "Created matching frame flange with {} holes.\
-{}"
+                "Created matching frame flange with {} holes.\\n{}"
                 .format(flange.BoltHoleCount, flange.DesignStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core flange", str(exc))
