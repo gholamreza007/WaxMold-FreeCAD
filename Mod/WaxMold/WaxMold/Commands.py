@@ -12,7 +12,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_bushings,
                             create_slider_stop_collars,
                             create_split_slider_stop_collars,
-                            create_core_mount_carriage)
+                            create_core_mount_carriage,\n                            create_core_mount_flange)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -630,8 +630,7 @@ class CreateSplitSliderStopCollarsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Split clamp",
-                "Created {} split collars and {} schematic fasteners.
-{}"
+                "Created {} split collars and {} schematic fasteners.\\n{}"
                 .format(len(collars), len(bolts), group.DesignStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Split clamp", str(exc))
@@ -675,10 +674,8 @@ class CreateCoreMountCarriageCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Core mount",
-                "Created derivative carriage with {} through-holes.
-"
-                "Hole diameter: {:.3f} mm
-{}"
+                "Created derivative carriage with {} through-holes.\\n"
+                "Hole diameter: {:.3f} mm\\n{}"
                 .format(result.BoltHoleCount, result.BoltHoleDiameter.Value,
                         result.DesignStatus))
         except Exception as exc:
@@ -687,3 +684,45 @@ class CreateCoreMountCarriageCommand:
 
 Gui.addCommand("WaxMold_CreateCoreMountCarriage",
                CreateCoreMountCarriageCommand())
+
+
+class CreateCoreMountFlangeCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Matching Core-Mount Flange",
+                "ToolTip": "Create a frame flange with a bolt pattern matching the selected carriage",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "BoltHoleCenters"):
+                raise ValueError("Select exactly one carriage with a core-mount bolt pattern.")
+            specs = [
+                ("Flange thickness (mm):", 8.0, 0.5, 500.0, 2),
+                ("Core aperture clearance (mm):", 0.5, 0.0, 50.0, 2),
+                ("Outer edge margin (mm):", 5.0, 0.1, 100.0, 2),
+                ("Minimum material web (mm):", 3.0, 0.1, 100.0, 2),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Core flange", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            flange = create_core_mount_flange(App.ActiveDocument, selected[0], *values)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Core flange",
+                "Created matching frame flange with {} holes.\\n{}"
+                .format(flange.BoltHoleCount, flange.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Core flange", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateCoreMountFlange",
+               CreateCoreMountFlangeCommand())
