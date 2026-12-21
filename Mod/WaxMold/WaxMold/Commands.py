@@ -2621,6 +2621,8 @@ class BuildIntegratedCAMPlanCommand:
                 "Tool assembly checks: {}\\n".format(result.ToolAssemblyCollisionReport.AnalysisStatus) +
                 "Inaccessible planar faces: {}\\n".format(result.InaccessibleFaceCount) +
                 "Unclassified faces: {}\\n".format(result.UnclassifiedFaceCount) +
+                "Inter-path travel reduction: {:.3f} mm\\n".format(
+                    result.PathOptimizationReport.TravelReduction.Value) +
                 "Remaining stock volume: {}\\n".format(
                     result.RemainingStockReport.RemainingVolume.Value
                     if result.RemainingStockReport else "not calculated — no stock selected") +
