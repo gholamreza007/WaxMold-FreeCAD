@@ -41,6 +41,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_planar_machining_access,
                                    create_helical_flute_centerline_preview,
                                    create_helical_fluted_cutter,
+                                   analyze_helical_fluted_cutter,
                                    analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
                                    analyze_narrow_machining_gaps,
@@ -479,6 +480,14 @@ try:
           helical_cutter.GrooveDepth.Value > 0 and
           "not a production tool model" in helical_cutter.GeometryMeaning,
           "Helical groove cutter should be a valid approximate single-solid B-rep")
+    cutter_integrity = analyze_helical_fluted_cutter(doc, helical_cutter)
+    check(cutter_integrity.AnalysisStatus == "geometric-integrity-passed" and
+          cutter_integrity.BRepValid and cutter_integrity.SolidCount == 1 and
+          cutter_integrity.BlankVolume.Value > cutter_integrity.ActualVolume.Value and
+          cutter_integrity.RemovedVolume.Value > 0 and
+          0 < cutter_integrity.RemovedVolumeFraction < 1 and
+          cutter_integrity.Cutter == helical_cutter,
+          "Fluted cutter integrity report should quantify material removal and preserve its source link")
     unsupported_profile_rejected = False
     try:
         ball_report = analyze_planar_machining_access(
