@@ -533,6 +533,17 @@ try:
           shank_test.AnalysisStatus == "machining-access-blocked",
           "A wider shank behind a short flute must be checked against finished pocket walls")
 
+    # Optional tapered neck transition: cylinder plus frustum are
+    # checked together against the finished pocket walls.
+    neck_transition_test = analyze_planar_machining_access(
+        doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
+        [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
+        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 1.0)
+    check(neck_transition_test.NeckTransitionLength.Value == 1.0 and
+          neck_transition_test.NeckCylindricalLength.Value == 3.0 and
+          neck_transition_test.AnalysisStatus == "machining-access-blocked",
+          "Tapered neck transition must be modeled and screened against pocket walls")
+
     # Non-flat cutter profiles: ball-nose and bullnose envelopes must
     # construct valid B-reps and retain the same accessible top-face result.
     machining_ball = analyze_planar_machining_access(
