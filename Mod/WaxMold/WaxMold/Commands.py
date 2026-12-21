@@ -2901,7 +2901,7 @@ class RankAutomaticPullDirectionsCommand:
     def GetResources(self):
         return {
             "MenuText": "Rank Automatic Pull Directions",
-            "ToolTip": "Screen world axes and major planar face normals for lower directional undercut risk",
+            "ToolTip": "Evaluate world axes and every planar face normal without a fixed candidate cap",
             "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
         }
 
@@ -2915,41 +2915,37 @@ class RankAutomaticPullDirectionsCommand:
                 raise ValueError("Select one object containing exactly one solid.")
             samples, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Pull direction screening",
-                "Surface samples per face axis (2–12):", 2, 2, 12, 1)
-            if not ok:
-                return
-            face_normals, ok = QtGui.QInputDialog.getInt(
-                None, "WaxMold — Pull direction screening",
-                "Number of largest planar faces to use (0–8):", 6, 0, 8, 1)
+                "Surface samples per parameter axis (minimum 2; higher values increase accuracy and computation):",
+                5, 2, 2147483647, 1)
             if not ok:
                 return
             ranked = rank_pull_directions(
-                source.Shape, samples_per_axis=samples,
-                max_face_normals=face_normals)
+                source.Shape, samples_per_axis=samples)
             best = ranked[0]
             lines = [
                 "Candidate directions evaluated: {}".format(len(ranked)),
+                "Planar faces used to derive directions: {}".format(
+                    best["planar_face_count_used"]),
+                "Surface samples per parameter axis: {}".format(samples),
                 "",
             ]
-            for item in ranked[:10]:
+            for item in ranked[:20]:
                 direction = item["direction"]
                 lines.append(
-                    "#{:02d}  ({:.3f}, {:.3f}, {:.3f})  score {:.4f}  "
-                    "flagged faces {}  flagged area {:.1f}%".format(
+                    "#{:03d}  ({:.5f}, {:.5f}, {:.5f})  score {:.5f}  "
+                    "flagged faces {}  flagged area {:.2f}%".format(
                         item["rank"], direction[0], direction[1], direction[2],
                         item["score"],
                         item["potential_side_action_face_count"],
                         item["potential_side_action_area_fraction"] * 100.0))
             lines.extend([
                 "",
-                "Best screening candidate: ({:.3f}, {:.3f}, {:.3f})".format(
+                "Best screening candidate: ({:.5f}, {:.5f}, {:.5f})".format(
                     best["direction"][0], best["direction"][1],
                     best["direction"][2]),
-                "This is a heuristic visibility screen only. It does not prove "
-                "mold release, eliminate all undercuts, or validate slider "
-                "travel, parting topology, or mold-opening collisions.",
-                "Use the leading direction as an input to Rank Automatic Parting "
-                "Candidates, then inspect the undercut and opening analysis."
+                "This is a directional visibility heuristic, not proof of mold "
+                "release. Follow with parting topology, slider travel and full "
+                "mold-opening collision checks."
             ])
             QtGui.QMessageBox.information(
                 None, "WaxMold — Pull direction ranking", "\n".join(lines))
