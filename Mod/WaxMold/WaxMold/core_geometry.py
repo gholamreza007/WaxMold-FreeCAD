@@ -2780,8 +2780,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                         raise ValueError("invalid neck envelope")
                     neck_envelopes.append(neck_envelope)
                 except Exception as exc:
-                    neck_blocked_samples += 1
-                    face_neck_blocked += 1
+                    sample_neck_blocked = True
                     face_reasons.add("neck-envelope-unavailable: {}".format(exc))
             holder_envelope = None
             if holder_dia > 0 and holder_len > 0:
