@@ -44,3 +44,5 @@ GPL-3.0-or-later. See [LICENSE](LICENSE).
 The slider concept now includes a derivative carriage plate with a four-hole core-mount pattern and a separate matching frame flange. These are layout/prototype solids only; mechanical strength and fastener design are not validated.
 
 The slider mounting prototype now includes a matching frame flange and a schematic four-bolt/four-nut set. Fastener threads, washers, locking, preload and structural sizing remain outside the current model.
+
+The workbench now includes sampled full-slider motion analysis. It checks every shaped object in a moving assembly group against every shaped object in a fixed-frame group over the core travel and reports collision/clearance results. This is not a continuous collision proof.
