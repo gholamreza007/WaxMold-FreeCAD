@@ -61,3 +61,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - The smoke test also checks that the carriage bolt-hole centers lie on the actual carriage plate mid-plane.
 
 - **Create Core-Mount Bolts and Nuts**: select the derivative carriage and its matching flange together. The command creates four hex-head bolt solids and four nut solids. Smoke checks cover object count, individual solid validity, source links and nominal shank diameter. This is not a thread, preload, torque, fatigue or strength test.
+
+- **Analyze Full Slider Motion**: select two document groups and one generated WaxMold core. Choose which group is the moving assembly; the other is the fixed frame. The moving group should contain the core, carriage, flange, bushings and all fasteners that move with them. The fixed group should contain guide rods, rear retainer and other stationary frame parts. Choose sample count and required clearance. Smoke tests verify a known mid-stroke collision and a separated obstacle case. A clear result means clear only at the sampled positions.
