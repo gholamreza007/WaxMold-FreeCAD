@@ -254,3 +254,59 @@ def create_undercut_region_objects(doc, source_obj, result):
         created.append(obj)
     doc.recompute()
     return created
+
+
+
+def propose_side_action_directions(shape, regions, pull_direction,
+                                    min_coherence=0.25,
+                                    min_lateral_component=0.15):
+    """Estimate review-only lateral travel axes from region face normals.
+
+    The estimate is rejected when projected normals cancel or are too close
+    to the main pull axis. It is not a collision-free slider trajectory.
+    """
+    axis = normalized(pull_direction)
+    if not 0.0 <= float(min_coherence) <= 1.0:
+        raise ValueError("Minimum direction coherence must be between 0 and 1.")
+    if not 0.0 <= float(min_lateral_component) < 1.0:
+        raise ValueError("Minimum lateral component must be in [0, 1).")
+    output = []
+    faces = shape.Faces
+    for region in regions:
+        weighted = App.Vector(0, 0, 0)
+        total_weight = 0.0
+        lateral_strengths = []
+        for index in region["face_indices"]:
+            face = faces[int(index) - 1]
+            normal = face_normal_at_center(face)
+            lateral = normal - axis * normal.dot(axis)
+            strength = lateral.Length
+            lateral_strengths.append(strength)
+            if strength <= 1e-9:
+                continue
+            lateral.normalize()
+            weight = max(float(face.Area), 1e-12)
+            weighted = weighted + lateral * weight
+            total_weight += weight
+        resultant = weighted.Length
+        coherence = resultant / total_weight if total_weight > 1e-12 else 0.0
+        mean_lateral = (sum(lateral_strengths) / float(len(lateral_strengths))
+                        if lateral_strengths else 0.0)
+        if mean_lateral < float(min_lateral_component):
+            status = "rejected-main-pull-aligned"
+            direction = (0.0, 0.0, 0.0)
+        elif coherence < float(min_coherence) or resultant <= 1e-9:
+            status = "ambiguous-normal-distribution"
+            direction = (0.0, 0.0, 0.0)
+        else:
+            weighted.normalize()
+            status = "review-direction-only"
+            direction = (weighted.x, weighted.y, weighted.z)
+        output.append({
+            "region_id": region["region_id"],
+            "direction": direction,
+            "coherence": coherence,
+            "mean_lateral_component": mean_lateral,
+            "status": status,
+        })
+    return output
