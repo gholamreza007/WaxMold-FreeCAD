@@ -14,7 +14,10 @@ if module_dir not in sys.path:
 from WaxMold.analysis import analyze_shape
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
-from WaxMold.undercut_analysis import (analyze_undercuts, create_undercut_review_object,\n                                        group_adjacent_candidate_faces, create_undercut_region_objects)
+from WaxMold.undercut_analysis import (
+    analyze_undercuts, create_undercut_review_object,
+    group_adjacent_candidate_faces, create_undercut_region_objects,
+    propose_side_action_directions)
 from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
