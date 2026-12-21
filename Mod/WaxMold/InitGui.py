@@ -56,6 +56,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_CreateSplitSliderStopCollars",
             "WaxMold_CreatePartingPlane",
             "WaxMold_CreateManualPartingPlaneFromFace",
+            "WaxMold_RankAutomaticPartingCandidates",
             "WaxMold_CreateSilhouetteCandidates",
             "WaxMold_CreateMoldBlank",
             "WaxMold_CreateMoldBlankFromPartingPlane",
