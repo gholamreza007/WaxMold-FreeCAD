@@ -37,7 +37,10 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     if margin <= 0 or plate_extra <= 0:
         raise ValueError("Margin and plate thickness must be greater than zero.")
 
-    axis = normalized(App.Vector(*pull_direction))
+    if hasattr(pull_direction, "x"):
+        axis = normalized(pull_direction)
+    else:
+        axis = normalized(App.Vector(*pull_direction))
     rotation = App.Rotation(App.Vector(0, 0, 1), axis)
     local_pattern = _rotate_shape(pattern, rotation.inverted())
     bb = local_pattern.BoundBox
