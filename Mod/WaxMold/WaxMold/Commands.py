@@ -25,6 +25,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_planar_machining_access,
                             create_helical_flute_centerline_preview,
                             create_helical_fluted_cutter,
+                            analyze_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
                             analyze_narrow_machining_gaps,
@@ -1890,6 +1891,36 @@ class CreateHelicalFlutedCutterCommand:
 
 Gui.addCommand("WaxMold_CreateHelicalFlutedCutter",
                CreateHelicalFlutedCutterCommand())
+
+
+class AnalyzeHelicalFlutedCutterCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Helical-Fluted Cutter",
+                "ToolTip": "Check B-rep integrity and volume removal of the approximate cutter",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            cutter = _selected_part()
+            report = analyze_helical_fluted_cutter(App.ActiveDocument, cutter)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Cutter integrity",
+                "Status: {}\\n".format(report.AnalysisStatus) +
+                "Solids: {}\\n".format(report.SolidCount) +
+                "Blank volume: {:.3f} mm³\\n".format(report.BlankVolume.Value) +
+                "Actual volume: {:.3f} mm³\\n".format(report.ActualVolume.Value) +
+                "Removed volume: {:.3f} mm³ ({:.2f}%)\\n\\n".format(
+                    report.RemovedVolume.Value, 100.0 * report.RemovedVolumeFraction) +
+                "\\n".join(report.Findings))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Cutter integrity", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeHelicalFlutedCutter",
+               AnalyzeHelicalFlutedCutterCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
