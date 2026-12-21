@@ -2869,6 +2869,61 @@ def analyze_helical_fluted_cutter(doc, cutter_obj, volume_tolerance=1e-7):
     doc.recompute()
     return report
 
+
+def create_conservative_tool_collision_envelope(doc, machining_report):
+    """Create a separate conservative cutter envelope for collision screening.
+
+    This deliberately ignores flute valleys and uses the full nominal cutter
+    radius plus the report's radial clearance. It is a final-position envelope
+    for the selected preview sample, not a complete swept toolpath/holder model.
+    """
+    required = ("PreviewSampleAvailable", "PreviewTipPoint",
+                "PreviewDirection", "ToolDiameter", "ToolReach",
+                "ToolProfile", "RadialClearance")
+    if machining_report is None or any(
+            not hasattr(machining_report, name) for name in required):
+        raise ValueError("Select a planar machining-access report.")
+    if not machining_report.PreviewSampleAvailable:
+        raise ValueError("The machining report has no valid preview sample.")
+    diameter = float(machining_report.ToolDiameter.Value)
+    reach = float(machining_report.ToolReach.Value)
+    clearance = float(machining_report.RadialClearance.Value)
+    profile = str(machining_report.ToolProfile).strip().lower().replace("_", "-")
+    corner = (float(machining_report.CornerRadius.Value)
+              if hasattr(machining_report, "CornerRadius") else 0.0)
+    if diameter <= 0 or reach <= 0 or clearance < 0:
+        raise ValueError("Tool diameter/reach must be positive and radial clearance nonnegative.")
+    direction = normalized(machining_report.PreviewDirection)
+    effective_radius = 0.5 * diameter + clearance
+    envelope = _make_cutter_access_envelope(
+        direction, machining_report.PreviewTipPoint, reach,
+        effective_radius, profile, corner)
+    if envelope.isNull() or not envelope.isValid() or not envelope.Solids:
+        raise ValueError("Conservative tool collision envelope is invalid.")
+    result = doc.addObject("Part::Feature", "WaxMoldConservativeToolEnvelope")
+    result.Label = "Conservative tool collision envelope — {}".format(
+        machining_report.Label)
+    result.Shape = envelope
+    props = (
+        ("MachiningReport", "App::PropertyLink", machining_report),
+        ("ToolProfile", "App::PropertyString", profile),
+        ("NominalToolDiameter", "App::PropertyLength", diameter),
+        ("RadialClearance", "App::PropertyLength", clearance),
+        ("EnvelopeRadius", "App::PropertyLength", effective_radius),
+        ("ToolReach", "App::PropertyLength", reach),
+        ("ToolAxis", "App::PropertyVector", direction),
+        ("PreviewTipPoint", "App::PropertyVector", machining_report.PreviewTipPoint),
+        ("GeometryMeaning", "App::PropertyString",
+         "Conservative final-position collision envelope. Full cutter radius plus radial clearance; flute valleys are ignored. Does not include shank transition, neck, holder, spindle or a swept toolpath."),
+    )
+    for name, kind, value in props:
+        result.addProperty(kind, name, "WaxMold")
+        setattr(result, name, value)
+    result.ViewObject.ShapeColor = (0.95, 0.25, 0.12)
+    result.ViewObject.Transparency = 78
+    doc.recompute()
+    return result
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
