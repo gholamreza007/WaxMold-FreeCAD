@@ -2861,11 +2861,15 @@ class RankAutomaticPartingCandidatesCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            count, ok = QtGui.QInputDialog.getInt(
+            count_text, ok = QtGui.QInputDialog.getText(
                 None, "WaxMold — Automatic parting",
-                "Number of planar candidates to evaluate:", 9, 1, 40, 1)
+                "Number of planar candidates to evaluate (integer >= 1; no software ceiling):",
+                text="9")
             if not ok:
                 return
+            count = int(str(count_text).strip())
+            if count < 1:
+                raise ValueError("Candidate count must be at least 1.")
             proposals, ranked = rank_planar_parting_candidates(
                 App.ActiveDocument, source, direction, count)
             best = ranked[0]
