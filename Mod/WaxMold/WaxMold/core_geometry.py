@@ -1097,8 +1097,9 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     """Sample a complete slider assembly translation against a fixed frame.
 
     The moving group must contain a generated WaxMold core with Travel and
-    TravelDirection properties. Every shaped leaf in the moving group is
-    translated together from 0 through the core travel. Every moving/fixed
+    TravelDirection properties. Without a motion setup, every shaped leaf is
+    translated from 0 through full travel. With a setup, it moves from HomePosition
+    to WorkingPosition. Every moving/fixed
     object pair is checked at every sample. This is discrete position sampling,
     not a continuous swept-volume proof.
     """
