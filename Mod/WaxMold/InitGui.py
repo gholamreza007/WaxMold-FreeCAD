@@ -43,6 +43,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeInternalRadiusCandidates",
             "WaxMold_AssessSliderStructuralCapacity",
             "WaxMold_AssessSliderThermalExpansion",
+            "WaxMold_AssessSliderClearanceTolerances",
             "WaxMold_CalculateSliderActuatorSizing",
             "WaxMold_CreateSliderSCurveMotionProfile",
             "WaxMold_CreateSliderMotionSetup",
