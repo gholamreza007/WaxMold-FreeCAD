@@ -1,28 +1,23 @@
-"""Oriented two-plate mold blank prototype.
-
-The selected pull vector is mapped to the local Z axis. The pattern is
-transformed into that local frame, split at the midpoint of its projected
-extent, cut from two plate blanks, and transformed back to world coordinates.
-"""
+"""Oriented two-half mold blank with independently cut core/cavity halves."""
 import FreeCAD as App
 import Part
 from .pull_direction import normalized
 
 
 def _rotate_shape(shape, rotation):
-    """Return a transformed copy; the source shape is never modified."""
     result = shape.copy()
     result.transformShape(rotation.toMatrix(), True)
     return result
 
 
 def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
-                           margin=20.0, plate_extra=20.0):
-    """Create two reviewable plates split normal to the pull direction.
+                           margin=20.0, plate_extra=20.0,
+                           split_fraction=0.5):
+    """Create two mold halves cut by their respective pattern intersections.
 
-    The split is the midpoint of the pattern bounding-box projection in the
-    local pull frame. This is a geometric prototype, not an inferred optimal
-    parting surface; it does not handle shutoffs, side actions or tooling rules.
+    split_fraction is measured from the minimum to maximum projected
+    coordinate in the local pull frame. The planar split is a proposal,
+    not an automatically optimized parting surface.
     """
     if pattern_obj is None or not hasattr(pattern_obj, "Shape"):
         raise ValueError("Select a Part object with a Shape.")
@@ -32,22 +27,22 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     if len(pattern.Solids) != 1:
         raise ValueError("Prototype requires exactly one solid in the selected pattern.")
 
-    margin = float(margin)
-    plate_extra = float(plate_extra)
+    margin, plate_extra = float(margin), float(plate_extra)
+    fraction = float(split_fraction)
     if margin <= 0 or plate_extra <= 0:
         raise ValueError("Margin and plate thickness must be greater than zero.")
+    if not 0.0 < fraction < 1.0:
+        raise ValueError("Split fraction must be strictly between 0 and 1.")
 
-    if hasattr(pull_direction, "x"):
-        axis = normalized(pull_direction)
-    else:
-        axis = normalized(App.Vector(*pull_direction))
+    vector = pull_direction if hasattr(pull_direction, "x") else App.Vector(*pull_direction)
+    axis = normalized(vector)
     rotation = App.Rotation(App.Vector(0, 0, 1), axis)
     local_pattern = _rotate_shape(pattern, rotation.inverted())
     bb = local_pattern.BoundBox
 
     x0, x1 = bb.XMin - margin, bb.XMax + margin
     y0, y1 = bb.YMin - margin, bb.YMax + margin
-    split_z = (bb.ZMin + bb.ZMax) * 0.5
+    split_z = bb.ZMin + (bb.ZMax - bb.ZMin) * fraction
     lower_z, upper_z = bb.ZMin - plate_extra, bb.ZMax + plate_extra
 
     lower_box = Part.makeBox(x1 - x0, y1 - y0, split_z - lower_z,
@@ -55,40 +50,66 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     upper_box = Part.makeBox(x1 - x0, y1 - y0, upper_z - split_z,
                              App.Vector(x0, y0, split_z))
 
-    lower_cut = lower_box.cut(local_pattern)
-    upper_cut = upper_box.cut(local_pattern)
-    if lower_cut.isNull() or upper_cut.isNull():
-        raise RuntimeError("Boolean cut returned a null shape.")
-    if not lower_cut.isValid() or not upper_cut.isValid():
-        raise RuntimeError("Boolean result is invalid; inspect pattern geometry.")
+    # Keep the two cavity cuts explicitly separated at the common split plane.
+    lower_pattern = local_pattern.common(lower_box)
+    upper_pattern = local_pattern.common(upper_box)
+    for label, half in (("lower", lower_pattern), ("upper", upper_pattern)):
+        if half.isNull() or not half.isValid() or not half.Solids:
+            raise RuntimeError("{} pattern/blank intersection failed.".format(label))
+
+    lower_cut = lower_box.cut(lower_pattern)
+    upper_cut = upper_box.cut(upper_pattern)
+    for label, result in (("lower", lower_cut), ("upper", upper_cut)):
+        if result.isNull() or not result.isValid() or len(result.Solids) != 1:
+            raise RuntimeError("{} mold half Boolean cut failed or fragmented.".format(label))
 
     lower_world = _rotate_shape(lower_cut, rotation)
     upper_world = _rotate_shape(upper_cut, rotation)
     if not lower_world.isValid() or not upper_world.isValid():
-        raise RuntimeError("Transformed plate geometry is invalid.")
+        raise RuntimeError("Transformed mold-half geometry is invalid.")
+
+    overlap = lower_world.common(upper_world)
+    overlap_volume = float(overlap.Volume) if not overlap.isNull() else 0.0
+    if overlap_volume > 1e-6:
+        raise RuntimeError("Mold halves overlap volumetrically; inspect the split.")
 
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldBlank")
-    group.Label = "WaxMold — Experimental oriented two-plate blank"
+    group.Label = "WaxMold — Two-half mold blank proposal"
     lower = doc.addObject("Part::Feature", "WaxMoldLowerPlate")
-    lower.Label = "Lower mold plate (pull-frame prototype)"
+    lower.Label = "Core-side mold half"
     lower.Shape = lower_world
     upper = doc.addObject("Part::Feature", "WaxMoldUpperPlate")
-    upper.Label = "Upper mold plate (pull-frame prototype)"
+    upper.Label = "Cavity-side mold half"
     upper.Shape = upper_world
 
     for obj in (lower, upper):
         obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
         obj.PullDirection = axis
-        obj.addProperty("App::PropertyFloat", "BlankMargin", "WaxMold")
+        obj.addProperty("App::PropertyLength", "BlankMargin", "WaxMold")
         obj.BlankMargin = margin
-        obj.addProperty("App::PropertyFloat", "ExtraThickness", "WaxMold")
+        obj.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
         obj.ExtraThickness = plate_extra
-        obj.addProperty("App::PropertyFloat", "SplitOffsetLocal", "WaxMold")
-        obj.SplitOffsetLocal = split_z
+        obj.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
+        obj.SplitFraction = fraction
+        obj.addProperty("App::PropertyLength", "SplitCoordinateLocal", "WaxMold")
+        obj.SplitCoordinateLocal = split_z
         obj.addProperty("App::PropertyString", "GenerationNote", "WaxMold")
-        obj.GenerationNote = "Mid-projection split in local pull frame; manual review required."
+        obj.GenerationNote = "Separate half-pattern cuts; planar split requires manual review."
 
     group.addObject(lower)
     group.addObject(upper)
+    group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    group.SourcePattern = pattern_obj
+    group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+    group.PullDirection = axis
+    group.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
+    group.SplitFraction = fraction
+    group.addProperty("App::PropertyVolume", "SplitOverlapVolume", "WaxMold")
+    group.SplitOverlapVolume = overlap_volume
+    group.addProperty("App::PropertyVolume", "LowerPatternCutVolume", "WaxMold")
+    group.LowerPatternCutVolume = float(lower_pattern.Volume)
+    group.addProperty("App::PropertyVolume", "UpperPatternCutVolume", "WaxMold")
+    group.UpperPatternCutVolume = float(upper_pattern.Volume)
+
     doc.recompute()
     return group, lower, upper
