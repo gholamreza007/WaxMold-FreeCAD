@@ -375,6 +375,7 @@ def propose_side_action_directions(shape, regions, pull_direction,
     for region in regions:
         weighted = App.Vector(0, 0, 0)
         total_weight = 0.0
+        total_sample_weight = 0.0
         weighted_lateral = 0.0
         sample_count = 0
         for index in region["face_indices"]:
@@ -387,6 +388,7 @@ def propose_side_action_directions(shape, regions, pull_direction,
                 lateral = normal - axis * normal.dot(axis)
                 strength = lateral.Length
                 weighted_lateral += strength * sample_weight
+                total_sample_weight += sample_weight
                 sample_count += 1
                 if strength <= 1e-9:
                     continue
@@ -396,9 +398,8 @@ def propose_side_action_directions(shape, regions, pull_direction,
         resultant = weighted.Length
         coherence = resultant / total_weight if total_weight > 1e-12 else 0.0
         mean_lateral = (
-            weighted_lateral / (total_weight if total_weight > 1e-12 else
-                                sum(max(float(faces[int(i)-1].Area), 1e-12)
-                                    for i in region["face_indices"]))
+            weighted_lateral / total_sample_weight
+            if total_sample_weight > 1e-12 else 0.0
         )
         if mean_lateral < float(min_lateral_component):
             status = "rejected-main-pull-aligned"
