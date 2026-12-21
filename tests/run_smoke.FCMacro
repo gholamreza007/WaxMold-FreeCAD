@@ -1239,6 +1239,7 @@ try:
         semi_finish_allowance=0.2)
     check(integrated_cam.GeneratedPathCount > 0 and
           integrated_cam.DrillingPathCount >= 0 and
+          integrated_cam.TappingPathCount == 0 and
           integrated_cam.RemainingStockReport is not None and
           integrated_cam.ComprehensiveAccessReport is not None and
           integrated_cam.ToolAssemblyCollisionReport is not None and
