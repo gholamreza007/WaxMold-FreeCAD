@@ -2659,7 +2659,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     shank_transition_length=0.0,
                                     neck_transition_length=0.0,
                                     neck_relief_diameter=0.0,
-                                    neck_relief_length=0.0):
+                                    neck_relief_length=0.0,
+                                    neck_relief_blend_radius=0.0):
     """Screen planar face centres for straight axial cutter access.
 
     This is a preliminary 3-axis-style accessibility screen, not CAM
@@ -2683,9 +2684,14 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     shank_dia, shank_clearance = map(float, (shank_diameter, shank_radial_clearance))
     transition_len = float(shank_transition_length)
     neck_transition_len = float(neck_transition_length)
-    neck_relief_dia, neck_relief_len = map(
-        float, (neck_relief_diameter, neck_relief_length))
+    neck_relief_dia, neck_relief_len, neck_relief_blend = map(
+        float, (neck_relief_diameter, neck_relief_length,
+                neck_relief_blend_radius))
     shank_len = reach - flute_len - transition_len
+    neck_main_len_validation = neck_len - neck_transition_len - neck_relief_len
+    blend_adjacent_limit = min(
+        neck_main_len_validation if neck_main_len_validation > 1e-7 else neck_transition_len,
+        neck_transition_len if neck_transition_len > 1e-7 else neck_main_len_validation)
     if profile not in ("flat", "ball", "bullnose"):
         raise ValueError("Cutter profile must be flat, ball or bullnose.")
     if (diameter <= 0 or reach <= 0 or angle < 0 or angle >= 90 or
@@ -2697,7 +2703,12 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             (neck_relief_len > 1e-7 and
              (neck_dia <= 0 or neck_relief_dia <= 0 or
               neck_relief_dia >= neck_dia or
-              neck_relief_len > neck_len - neck_transition_len)) or
+              neck_relief_len > neck_len - neck_transition_len or
+              (neck_relief_blend > 1e-7 and
+               neck_relief_blend >= min(
+                   0.5 * (neck_dia - neck_relief_dia),
+                   0.5 * neck_relief_len,
+                   blend_adjacent_limit)))) or
             ((neck_relief_dia <= 1e-7) != (neck_relief_len <= 1e-7)) or
             (neck_transition_len > 1e-7 and neck_dia <= 0) or
             flute_len <= 0 or flute_len > reach or
@@ -2849,9 +2860,37 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                         neck_parts.append(Part.makeCone(
                             neck_radius, shank_radius, neck_transition_len,
                             taper_start, direction))
-                    neck_envelope = (Part.makeCompound(neck_parts)
-                                     if len(neck_parts) > 1 else neck_parts[0])
-                    if neck_envelope.isNull() or not neck_envelope.isValid():
+                    if neck_relief_blend > 1e-7:
+                        neck_envelope = neck_parts[0]
+                        for neck_part in neck_parts[1:]:
+                            neck_envelope = neck_envelope.fuse(neck_part)
+                        neck_envelope = neck_envelope.removeSplitter()
+                        relief_radius = 0.5 * neck_relief_dia + neck_clearance
+                        shoulder_positions = []
+                        if main_neck_len > 1e-7:
+                            shoulder_positions.append(main_neck_len)
+                        if neck_transition_len > 1e-7:
+                            shoulder_positions.append(neck_cyl_len)
+                        blend_edges = []
+                        for edge in neck_envelope.Edges:
+                            curve = getattr(edge, "Curve", None)
+                            if not hasattr(curve, "Radius"):
+                                continue
+                            if abs(float(curve.Radius) - relief_radius) > 1e-5:
+                                continue
+                            axial = (edge.CenterOfMass - neck_start).dot(direction)
+                            if any(abs(axial - position) < 1e-5
+                                   for position in shoulder_positions):
+                                blend_edges.append(edge)
+                        if not blend_edges:
+                            raise ValueError("relief blend shoulder edges were not found")
+                        neck_envelope = neck_envelope.makeFillet(
+                            neck_relief_blend, blend_edges)
+                    else:
+                        neck_envelope = (Part.makeCompound(neck_parts)
+                                         if len(neck_parts) > 1 else neck_parts[0])
+                    if (neck_envelope.isNull() or not neck_envelope.isValid() or
+                            not neck_envelope.Solids):
                         raise ValueError("invalid neck envelope")
                     neck_envelopes.append(neck_envelope)
                 except Exception as exc:
@@ -3135,6 +3174,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
          max(0.0, neck_len - neck_transition_len - neck_relief_len)),
         ("NeckReliefDiameter", "App::PropertyLength", neck_relief_dia),
         ("NeckReliefLength", "App::PropertyLength", neck_relief_len),
+        ("NeckReliefBlendRadius", "App::PropertyLength", neck_relief_blend),
         ("NeckReliefRadialClearance", "App::PropertyLength", neck_clearance),
         ("NeckRadialClearance", "App::PropertyLength", neck_clearance),
         ("NeckBlockedFaceCount", "App::PropertyInteger", neck_blocked),
@@ -3173,7 +3213,8 @@ def analyze_planar_machining_directions(
         neck_diameter=0.0, neck_length=0.0, neck_radial_clearance=0.5,
         flute_length=None, shank_diameter=0.0, shank_radial_clearance=0.5,
         shank_transition_length=0.0, neck_transition_length=0.0,
-        neck_relief_diameter=0.0, neck_relief_length=0.0):
+        neck_relief_diameter=0.0, neck_relief_length=0.0,
+        neck_relief_blend_radius=0.0):
     """Screen planar-face access from multiple independent tool directions.
 
     Each direction gets a full cutter/optional-holder corridor report. This
@@ -3211,7 +3252,8 @@ def analyze_planar_machining_directions(
                 neck_diameter, neck_length, neck_radial_clearance,
                 flute_length, shank_diameter, shank_radial_clearance,
                 shank_transition_length, neck_transition_length,
-                neck_relief_diameter, neck_relief_length)
+                neck_relief_diameter, neck_relief_length,
+                neck_relief_blend_radius)
             child.Label = "Machining access — direction {} ({:.3f}, {:.3f}, {:.3f})".format(
                 index, direction.x, direction.y, direction.z)
             parent.addObject(child)
