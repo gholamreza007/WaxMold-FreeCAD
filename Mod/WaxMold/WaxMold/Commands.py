@@ -1502,6 +1502,21 @@ class AnalyzePlanarMachiningAccessCommand:
             if not ok: return
             clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Radial tool-envelope clearance (mm):", 0.5, 0.0, 50.0, 2)
             if not ok: return
+            neck_diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Machining access",
+                "Neck diameter (mm; 0 disables):", 0.0, 0.0, 1000.0, 2)
+            if not ok: return
+            neck_length = 0.0
+            neck_clearance = 0.5
+            if neck_diameter > 0:
+                neck_length, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Machining access",
+                    "Neck length behind exposed cutter (mm):", 20.0, 0.1, 5000.0, 2)
+                if not ok: return
+                neck_clearance, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Machining access",
+                    "Neck radial clearance (mm):", 0.5, 0.0, 50.0, 2)
+                if not ok: return
             holder_diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder diameter (mm; 0 disables):", 0.0, 0.0, 1000.0, 2)
             if not ok: return
             holder_length = 0.0
@@ -1525,7 +1540,8 @@ class AnalyzePlanarMachiningAccessCommand:
                 App.ActiveDocument, source, App.Vector(x, y, z),
                 diameter, reach, obstacles, angle, clearance,
                 1e-7, holder_diameter, holder_length, holder_clearance,
-                profile, corner_radius)
+                profile, corner_radius, neck_diameter, neck_length,
+                neck_clearance)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
