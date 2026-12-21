@@ -17,8 +17,8 @@ def _direction_key(vector, digits=3):
     return values
 
 
-def generate_pull_direction_candidates(shape, max_face_normals=12):
-    """Build deterministic axes from world axes and largest planar face normals."""
+def generate_pull_direction_candidates(shape):
+    """Build deterministic axes from world axes and every planar face normal."""
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid pattern shape is required.")
     candidates = [
@@ -37,7 +37,7 @@ def generate_pull_direction_candidates(shape, max_face_normals=12):
         except Exception:
             continue
     planar.sort(key=lambda item: (-item[0], item[1]))
-    for area, index, normal in planar[:int(max_face_normals)]:
+    for area, index, normal in planar:
         candidates.extend((normal, normal.negative()))
 
     unique = {}
@@ -50,7 +50,7 @@ def generate_pull_direction_candidates(shape, max_face_normals=12):
     return list(unique.values())
 
 
-def rank_pull_directions(shape, samples_per_axis=3, max_face_normals=12):
+def rank_pull_directions(shape, samples_per_axis=3):
     """Rank candidate axes by screened side-action area and face count.
 
     The score penalizes area-weighted directional occlusion first, then the
@@ -60,7 +60,7 @@ def rank_pull_directions(shape, samples_per_axis=3, max_face_normals=12):
         raise ValueError("A valid pattern shape is required.")
     if len(shape.Solids) != 1:
         raise ValueError("Automatic pull-direction screening requires one solid.")
-    directions = generate_pull_direction_candidates(shape, max_face_normals)
+    directions = generate_pull_direction_candidates(shape)
     face_areas = [float(face.Area) for face in shape.Faces]
     total_area = sum(face_areas)
     if total_area <= 1e-12:
@@ -95,4 +95,7 @@ def rank_pull_directions(shape, samples_per_axis=3, max_face_normals=12):
         -item["potential_side_action_face_count"]), reverse=True)
     for rank, item in enumerate(results, 1):
         item["rank"] = rank
+        item["candidate_direction_count"] = len(directions)
+        item["planar_face_count_used"] = sum(
+            1 for face in shape.Faces if isinstance(face.Surface, Part.Plane))
     return results
