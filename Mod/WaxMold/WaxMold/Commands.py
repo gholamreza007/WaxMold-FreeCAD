@@ -2915,12 +2915,12 @@ class RankAutomaticPullDirectionsCommand:
                 raise ValueError("Select one object containing exactly one solid.")
             samples, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Pull direction screening",
-                "Surface samples per face axis (2–12):", 3, 2, 12, 1)
+                "Surface samples per face axis (2–12):", 2, 2, 12, 1)
             if not ok:
                 return
             face_normals, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Pull direction screening",
-                "Number of largest planar faces to use (0–40):", 12, 0, 40, 1)
+                "Number of largest planar faces to use (0–8):", 6, 0, 8, 1)
             if not ok:
                 return
             ranked = rank_pull_directions(
