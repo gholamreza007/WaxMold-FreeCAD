@@ -869,8 +869,11 @@ def create_core_mount_flange(doc, mount_carriage_obj, flange_thickness=8.0,
     aperture_tool = Part.Face(Part.Wire(aperture_wire.Edges)).extrude(axis*(thickness+2e-3))
     result = result.cut(aperture_tool)
     for centre in mount_carriage_obj.BoltHoleCenters:
+        hole_centre = (u_axis*centre.dot(u_axis) +
+                       v_axis*centre.dot(v_axis) +
+                       axis*(start_a+0.5*thickness))
         cutter = Part.makeCylinder(hole_radius, thickness+2e-3,
-                                   centre-axis*(0.5*thickness+1e-3), axis)
+                                   hole_centre-axis*(0.5*thickness+1e-3), axis)
         result = result.cut(cutter)
     result = result.removeSplitter()
     if result.isNull() or not result.isValid() or len(result.Solids) != 1:
