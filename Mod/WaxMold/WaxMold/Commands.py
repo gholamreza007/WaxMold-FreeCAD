@@ -2871,7 +2871,10 @@ class RankAutomaticPartingCandidatesCommand:
             Gui.activeDocument().activeView().fitAll()
             lines = [
                 "Candidates created: {}".format(len(proposals)),
-                "Best heuristic candidate: #1",
+                "Recommended proposal: RECOMMENDED — Auto planar candidate 01",
+                "Use only the recommended proposal for the first two-piece test. "
+                "Selecting several proposals in the multi-piece command deliberately "
+                "creates additional main-body pieces.",
                 "Volume balance ratio: {:.4f}".format(best["balance"]),
                 "Section edge length: {:.3f} mm".format(best["section_length"]),
                 "Score: {:.5f}".format(best["score"]),
