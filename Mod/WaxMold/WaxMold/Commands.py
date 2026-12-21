@@ -2603,9 +2603,14 @@ class BuildIntegratedCAMPlanCommand:
                 None, "WaxMold — Integrated CAM",
                 "Surface sampling density (4–128):", 24, 4, 128, 1)
             if not ok: return
+            semi_allowance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Integrated CAM",
+                "Semi-finishing stock allowance (mm; 0 disables):",
+                0.0, 0.0, 20.0, 3)
+            if not ok: return
             result = build_integrated_cam_plan(
                 App.ActiveDocument, source, tools, mode, fixed_axis,
-                density, stock, obstacles)
+                density, stock, obstacles, semi_finish_allowance=semi_allowance)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Integrated CAM",
