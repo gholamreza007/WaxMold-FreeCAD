@@ -162,11 +162,10 @@ def _solve_dense_system(matrix, vector, pivot_tolerance=1e-12):
 def analyze_bushing_support_rigidity(
         support_positions_mm, guide_axis, radial_stiffness_n_mm,
         force_n, moment_n_m, reference_point_mm=(0.0, 0.0, 0.0)):
-    """Solve 6-DOF rigid-carriage motion on discrete radial bushing springs.
+    """Solve five constrained DOFs: two transverse translations and three rotations.
 
-    Each support is a translational spring in the plane normal to guide_axis.
-    Coordinates are relative to reference_point_mm; the axis and spring
-    directions are expressed in the global Cartesian frame.
+    Translation along the guide axis is intentionally free and is not solved.
+    An applied axial force is therefore rejected rather than silently restrained.
     """
     if len(support_positions_mm) < 3:
         raise ValueError("At least three spatially distributed bushing supports are required.")
@@ -196,60 +195,73 @@ def analyze_bushing_support_rigidity(
     e2 = [axis[1] * e1[2] - axis[2] * e1[1],
           axis[2] * e1[0] - axis[0] * e1[2],
           axis[0] * e1[1] - axis[1] * e1[0]]
-    directions = (e1, e2)
 
-    stiffness = [[0.0] * 6 for _ in range(6)]
+    force = [float(v) for v in force_n]
+    moment = [float(v) for v in moment_n_m]
+    if not all(math.isfinite(v) for v in force + moment):
+        raise ValueError("Applied force and moment must be finite.")
+    axial_force = sum(force[i] * axis[i] for i in range(3))
+    force_scale = max(1.0, math.sqrt(sum(v * v for v in force)))
+    if abs(axial_force) > 1e-9 * force_scale:
+        raise ValueError(
+            "The bushing model leaves translation along the guide axis free. "
+            "Resolve axial force through the actuator/stop model separately.")
+
+    stiffness = [[0.0] * 5 for _ in range(5)]
     for p in positions:
-        for direction in directions:
-            # displacement along direction = d . (translation + rotation x r)
-            # rotational coefficients are r x d.
+        for direction in (e1, e2):
             cross = [
                 p[1] * direction[2] - p[2] * direction[1],
                 p[2] * direction[0] - p[0] * direction[2],
                 p[0] * direction[1] - p[1] * direction[0],
             ]
-            row = [direction[0], direction[1], direction[2],
-                   cross[0], cross[1], cross[2]]
-            for i in range(6):
-                for j in range(6):
+            row = [
+                sum(direction[i] * e1[i] for i in range(3)),
+                sum(direction[i] * e2[i] for i in range(3)),
+                cross[0], cross[1], cross[2],
+            ]
+            for i in range(5):
+                for j in range(5):
                     stiffness[i][j] += k_each * row[i] * row[j]
 
-    wrench = [float(v) for v in force_n] + [float(v) for v in moment_n_m]
-    if not all(math.isfinite(v) for v in wrench):
-        raise ValueError("Applied force and moment must be finite.")
+    wrench = [sum(force[i] * e1[i] for i in range(3)),
+              sum(force[i] * e2[i] for i in range(3))] + moment
     displacement = _solve_dense_system(stiffness, wrench)
-    translation_m = displacement[:3]
-    rotation_rad = displacement[3:]
+    translation_m = [displacement[0] * e1[i] +
+                      displacement[1] * e2[i] for i in range(3)]
+    rotation_rad = displacement[2:]
     residual = [
-        sum(stiffness[i][j] * displacement[j] for j in range(6)) - wrench[i]
-        for i in range(6)
+        sum(stiffness[i][j] * displacement[j] for j in range(5)) - wrench[i]
+        for i in range(5)
     ]
+    translation_mm = [v * 1000.0 for v in translation_m]
+    rotation_mrad = [v * 1000.0 for v in rotation_rad]
     return {
         "support_count": len(positions),
         "radial_stiffness_each_n_mm": k_each / 1000.0,
-        "translation_mm": [v * 1000.0 for v in translation_m],
-        "rotation_mrad": [v * 1000.0 for v in rotation_rad],
-        "translation_magnitude_mm": math.sqrt(sum(v * v for v in translation_m)) * 1000.0,
-        "rotation_magnitude_mrad": math.sqrt(sum(v * v for v in rotation_rad)) * 1000.0,
-        "force_residual_n": residual[:3],
-        "moment_residual_n_m": residual[3:],
+        "translation_mm": translation_mm,
+        "rotation_mrad": rotation_mrad,
+        "translation_magnitude_mm": math.sqrt(sum(v * v for v in translation_mm)),
+        "rotation_magnitude_mrad": math.sqrt(sum(v * v for v in rotation_mrad)),
+        "generalized_equilibrium_residual": residual,
         "support_positions_mm": [list(map(float, p)) for p in support_positions_mm],
         "guide_axis_unit": axis,
         "assumptions": [
-            "Carriage is a rigid body with six small-displacement degrees of freedom.",
-            "Each bushing support is an isotropic linear radial spring; axial motion along guide axis is free.",
+            "Carriage is a rigid body with two transverse translations and three small rotations.",
+            "Translation along guide axis is free and excluded from this support model.",
+            "Each bushing support is an isotropic linear radial spring.",
             "All supports have identical user-supplied radial stiffness.",
             "Support coordinates are relative to the supplied reference point.",
             "No contact loss, preload, friction, nonlinear stiffness or guide/plate elastic deformation is included."
         ],
         "limitations": (
-            "Rigid-carriage support model only. It estimates carriage translation and rotation "
-            "from bushing radial compliance, not local plate, rail, bolt or contact deformation. "
-            "Use measured or manufacturer-supported bushing stiffness. The result is invalid "
-            "for a singular or poorly conditioned support arrangement."
+            "Rigid-carriage support model only. It estimates transverse carriage translation "
+            "and rotation from bushing radial compliance, not local plate, rail, bolt or contact "
+            "deformation. Axial load must be analyzed separately through the actuator/stop "
+            "load path. Use measured or manufacturer-supported bushing stiffness. The result "
+            "is invalid for a singular or poorly conditioned support arrangement."
         )
     }
-
 
 def create_slider_support_rigidity_object(doc, guide_group, result):
     if doc is None or guide_group is None:
