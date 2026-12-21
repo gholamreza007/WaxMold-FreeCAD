@@ -25,7 +25,7 @@ from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
-from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
+from .slider_joint_contact import (analyze_preloaded_bolt_joint,\n                                   create_preloaded_joint_assessment_object)\nfrom .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
                                 group_bolt_hole_radius_bands)
@@ -4156,6 +4156,117 @@ class AnalyzeSliderBoltGroupCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Bolt group", str(exc))
+
+
+class AnalyzePreloadedSliderJointCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Preloaded Joint Separation",
+            "ToolTip": "Estimate bolt/member load sharing and first local clamp-loss threshold",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") for obj in selected) and
+                any(obj is not None and hasattr(obj, "Shape") and
+                    not obj.Shape.isNull() for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected if hasattr(obj, "GuideAxis")), None)
+            plate = next((obj for obj in selected
+                          if obj is not guide and hasattr(obj, "Shape") and
+                          not obj.Shape.isNull()), None)
+            if guide is None or plate is None:
+                raise ValueError("Select a slider guide layout and its support/carriage plate.")
+            normal = App.Vector(guide.GuideAxis)
+            if normal.Length <= 1e-12:
+                raise ValueError("GuideAxis must be non-zero.")
+            normal.normalize()
+            trial = App.Vector(1, 0, 0) if abs(normal.x) < 0.8 else App.Vector(0, 1, 0)
+            axis_u = trial - normal * trial.dot(normal)
+            axis_u.normalize()
+            axis_v = normal.cross(axis_u)
+            center = plate.Shape.BoundBox.Center
+            corners = [App.Vector(x, y, z)
+                       for x in (plate.Shape.BoundBox.XMin, plate.Shape.BoundBox.XMax)
+                       for y in (plate.Shape.BoundBox.YMin, plate.Shape.BoundBox.YMax)
+                       for z in (plate.Shape.BoundBox.ZMin, plate.Shape.BoundBox.ZMax)]
+            width_default = (max((p-center).dot(axis_u) for p in corners) -
+                             min((p-center).dot(axis_u) for p in corners)) * 0.7
+            height_default = (max((p-center).dot(axis_v) for p in corners) -
+                              min((p-center).dot(axis_v) for p in corners)) * 0.7
+
+            def ask(label, default, minimum=-1e12, maximum=1e12, decimals=4):
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Preloaded joint", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    raise RuntimeError("cancelled")
+                return value
+
+            def ask_int(label, default, minimum, maximum):
+                value, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Preloaded joint", label,
+                    default, minimum, maximum, 1)
+                if not ok:
+                    raise RuntimeError("cancelled")
+                return value
+
+            width = ask("Bolt-pattern width along U (mm):", max(1.0, width_default), 0.001)
+            height = ask("Bolt-pattern height along V (mm):", max(1.0, height_default), 0.001)
+            columns = ask_int("Bolt columns:", 2, 2, 1000)
+            rows = ask_int("Bolt rows:", 2, 2, 1000)
+            preload = ask("Installed preload per bolt (N):", 10000.0, 0.001)
+            bolt_k = ask("Axial bolt stiffness per bolt (N/mm):", 50000.0, 0.001)
+            member_k = ask("Compressed-member stiffness per bolt (N/mm):", 150000.0, 0.001)
+            force = ask("Separating force along plate normal (N):", 1000.0)
+            mx = ask("Separating moment about local U (N·mm):", 0.0)
+            my = ask("Separating moment about local V (N·mm):", 0.0)
+            pattern = rectangular_bolt_pattern(width, height, columns, rows)
+            positions = [(center + axis_u*x + axis_v*y).sub(center)
+                         for x, y in pattern]
+            local_positions = [(point.x, point.y) for point in positions]
+            result = analyze_preloaded_bolt_joint(
+                local_positions, preload, bolt_k, member_k, force, (mx, my))
+            obj = create_preloaded_joint_assessment_object(
+                App.ActiveDocument, guide, plate, result)
+            report = [
+                "PRE-SEPARATION LINEAR BOLTED-JOINT MODEL",
+                "Plate: {}".format(plate.Label),
+                "Bolt count: {}".format(result["bolt_count"]),
+                "Status: {}".format(result["status"]),
+                "Applied separating force: {:.3f} N".format(force),
+                "Applied local moments U/V: {:.3f}, {:.3f} N·mm".format(mx, my),
+                "First-separation load factor: {}".format(
+                    "not reached" if result["first_separation_load_factor"] is None
+                    else "{:.6g}".format(result["first_separation_load_factor"])),
+                "Assessment object: {}".format(obj.Name),
+                ""
+            ]
+            for item in result["bolt_results"]:
+                report.append(
+                    "Bolt {0}: preload {1:.2f} N; increment {2:.2f} N; "
+                    "tension {3:.2f} N; remaining clamp {4:.2f} N; {5}".format(
+                        item["bolt_index"], item["initial_preload_n"],
+                        item["bolt_load_increment_n"], item["total_bolt_tension_n"],
+                        item["remaining_clamp_n"],
+                        "SEPARATION" if item["separation_predicted"] else "contact retained"))
+            report.append(result["limitations"])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Preloaded joint", "\n".join(report))
+        except RuntimeError as exc:
+            if str(exc) != "cancelled":
+                QtGui.QMessageBox.warning(None, "WaxMold — Preloaded joint", str(exc))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Preloaded joint", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzePreloadedSliderJoint",
+               AnalyzePreloadedSliderJointCommand())
 
 
 Gui.addCommand("WaxMold_AnalyzeSliderBoltGroup",
