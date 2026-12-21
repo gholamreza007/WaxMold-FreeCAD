@@ -24,7 +24,7 @@ from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
-from WaxMold.core_geometry import create_planar_face_core, analyze_swept_envelope
+from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,\n                                   create_slider_guide_rods)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -218,6 +218,18 @@ try:
           "Core travel envelope should be a valid solid")
     check(generated_core.TravelInterferenceVolume.Value >= 0,
           "Core travel interference volume should be recorded")
+
+    guide_group, guide_rods = create_slider_guide_rods(
+        doc, generated_core, 2.0, 1.0, 10.0)
+    check(len(guide_rods) == 2 and len(guide_group.Group) == 2,
+          "Slider guide layout should create two linked guide rods")
+    check(all(rod.Shape.isValid() and rod.CoreInsert == generated_core and
+              rod.CoreSeparation.Value >= 1.0 - 1e-6 for rod in guide_rods),
+          "Guide rods should be valid, linked and maintain requested lateral margin")
+    check(abs(guide_group.GuideLength.Value -
+              (generated_core.Shape.BoundBox.ZLength + generated_core.Travel.Value + 20.0)) < 1e-5,
+          "Guide rod length should include core extent, travel and both engagement lengths")
+
 
     sweep_test = Part.makeBox(2, 2, 10, App.Vector(0, 0, 0))
     collision_obstacle = Part.makeBox(2, 2, 2, App.Vector(0, 0, 5))
