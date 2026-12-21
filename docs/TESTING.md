@@ -119,7 +119,10 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - The smoke macro creates a blind pocket and uses a deliberately short exposed cutter reach with an oversized neck. The neck must be reported as interfering with the finished pocket walls. Cutter-to-source overlap is deliberately not classified as a collision because that volume represents material to be removed.
 
 
-- **Effective cutting length metadata**: the planar access smoke test checks that the new `EffectiveCuttingLength` property matches the legacy `ToolReach` value and explicitly states that it is not a measured cavity depth. The GUI uses the clearer effective-cutting-length / exposed-reach wording. This is metadata and terminology clarification, not a new cavity-depth solver.
+- **Effective cutting length metadata**: the planar access smoke test checks that `EffectiveCuttingLength` defaults to the legacy `ToolReach` when no separate flute length is supplied, and explicitly states that it is not a measured cavity depth. When flute length is entered separately, the property records that cutting-edge length while `ToolReach` remains total exposed tool length.
 
 
 - **Separate flute and shank screening**: a smoke case uses a short flute and a wider shank behind it; the shank must collide with the synthetic blind-pocket walls and block access. This test is authored for FreeCAD execution and has not been run in this environment.
+
+
+- **Flute/shank parameter semantics**: the blind-pocket shank smoke test checks flute length, remaining shank length, shank diameter and shank interference. The multi-direction report exposes aggregate shank-blocked face counts. These are FreeCAD macro tests, not executed in this environment.
