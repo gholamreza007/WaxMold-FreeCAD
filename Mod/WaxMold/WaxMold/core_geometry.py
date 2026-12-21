@@ -1161,10 +1161,12 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     def inspect_pair(shape_a, shape_b, label, position, category):
         nonlocal minimum_distance, tested_pairs, first_issue_position, worst_pair
         tested_pairs += 1
+        boolean_ok = True
         try:
             common = shape_a.common(shape_b)
             overlap = float(common.Volume) if not common.isNull() else 0.0
         except Exception as exc:
+            boolean_ok = False
             common, overlap = None, 0.0
             report_lines.append("Boolean common failed for {} at {:.4f} mm: {}".format(
                 label, position, exc))
@@ -1181,9 +1183,9 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
             if common is not None and not common.isNull():
                 collision_shapes.append(common)
             return "collision"
-        if distance is None:
+        if distance is None or not boolean_ok:
             counts[category]["unavailable"] += 1
-            report_lines.append("Distance unavailable at {:.4f} mm: {}".format(position, label))
+            report_lines.append("Incomplete geometry check at {:.4f} mm: {}".format(position, label))
             return "distance-unavailable"
         if distance + 1e-7 < clearance:
             counts[category]["clearance"] += 1
