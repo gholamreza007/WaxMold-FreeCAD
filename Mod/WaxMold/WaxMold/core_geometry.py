@@ -3064,6 +3064,151 @@ def create_conservative_tool_assembly_envelope(doc, machining_report):
 
 
 
+
+def analyze_tool_assembly_rotary_sweep(doc, assembly_envelope, pivot, axis,
+                                       angle_degrees, obstacles=None,
+                                       required_clearance=0.0,
+                                       volume_tolerance=1e-7):
+    """Build exact B-rep rotational sweeps for a rigid tool assembly.
+
+    Every component is revolved about one fixed world-space axis and pivot.
+    This covers the continuous angular sweep for that single rotary move;
+    simultaneous translation, changing rotary axes and machine kinematics
+    are deliberately outside this function.
+    """
+    if (assembly_envelope is None or
+            not hasattr(assembly_envelope, "MachiningReport") or
+            not hasattr(assembly_envelope, "ComponentEnvelopeTypes")):
+        raise ValueError("Select a generated conservative tool assembly envelope.")
+    report = assembly_envelope.MachiningReport
+    source = getattr(report, "SourceObject", None)
+    if source is None or not hasattr(source, "Shape"):
+        raise ValueError("The machining report has no linked source part.")
+    angle = float(angle_degrees)
+    clearance, tolerance = float(required_clearance), float(volume_tolerance)
+    if abs(angle) <= 1e-9 or abs(angle) > 360.0:
+        raise ValueError("Rotary sweep angle must be non-zero and within ±360 degrees.")
+    if clearance < 0 or tolerance < 0:
+        raise ValueError("Clearance and volume tolerance cannot be negative.")
+    if not isinstance(pivot, App.Vector) or not isinstance(axis, App.Vector):
+        raise ValueError("Pivot and rotary axis must be FreeCAD vectors.")
+    axis = normalized(axis)
+    solids = list(assembly_envelope.Shape.Solids)
+    kinds = list(assembly_envelope.ComponentEnvelopeTypes)
+    if not solids or len(solids) != len(kinds):
+        raise ValueError("Assembly component metadata does not match its solids.")
+
+    obstacle_objects, seen = [], {source.Name}
+    def collect(obj):
+        if obj is None:
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect(child)
+            return
+        if not hasattr(obj, "Shape") or obj.Shape.isNull():
+            return
+        if not obj.Shape.isValid() or not obj.Shape.Solids:
+            raise ValueError("Obstacle {} must contain valid solids.".format(obj.Label))
+        obstacle_objects.append(obj)
+    collect(source)
+    for item in obstacles or []:
+        collect(item)
+
+    swept_shapes, lines, marker_shapes = [], [], []
+    collisions = clearances = unavailable = tested = 0
+    minimum = None
+    for solid, kind in zip(solids, kinds):
+        try:
+            swept = solid.revolve(pivot, axis, angle)
+            if swept.isNull() or not swept.isValid() or not swept.Solids:
+                raise ValueError("rotational B-rep is null, invalid or has no solids")
+            swept_shapes.append(swept)
+        except Exception as exc:
+            unavailable += 1
+            lines.append("{}: rotational sweep unavailable ({})".format(kind, exc))
+            continue
+        targets = [("SourcePart", source.Shape, True)]
+        targets.extend((obj.Label, obj.Shape, False) for obj in obstacle_objects)
+        for target_label, target_shape, is_source in targets:
+            if is_source and kind == "cutter":
+                lines.append("{} / SourcePart: cutting engagement excluded".format(kind))
+                continue
+            tested += 1
+            try:
+                common = swept.common(target_shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+                distance = float(swept.distToShape(target_shape)[0])
+            except Exception as exc:
+                unavailable += 1
+                lines.append("{} / {}: CHECK UNAVAILABLE ({})".format(kind, target_label, exc))
+                continue
+            minimum = distance if minimum is None else min(minimum, distance)
+            if overlap > tolerance:
+                collisions += 1
+                if not common.isNull() and common.Solids:
+                    marker_shapes.extend(common.Solids)
+                state = "COLLISION"
+            elif distance + 1e-7 < clearance:
+                clearances += 1
+                state = "CLEARANCE VIOLATION"
+            else:
+                state = "clear"
+            lines.append("{} / {}: {} (distance {:.4f} mm)".format(
+                kind, target_label, state, distance))
+
+    status = ("collision" if collisions else
+              "clearance-violation" if clearances else
+              "incomplete" if unavailable else "clear-over-continuous-rotary-sweep")
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldRotarySweepReport")
+    result.Label = "Tool assembly continuous rotary sweep"
+    props = (
+        ("ToolAssemblyEnvelope", "App::PropertyLink", assembly_envelope),
+        ("RotaryPivot", "App::PropertyVector", pivot),
+        ("RotaryAxis", "App::PropertyVector", axis),
+        ("RotaryAngleDegrees", "App::PropertyAngle", angle),
+        ("RequiredClearance", "App::PropertyLength", clearance),
+        ("VolumeTolerance", "App::PropertyFloat", tolerance),
+        ("SweptComponentCount", "App::PropertyInteger", len(swept_shapes)),
+        ("ObstacleCount", "App::PropertyInteger", 1 + len(obstacle_objects)),
+        ("TestedPairCount", "App::PropertyInteger", tested),
+        ("CollisionCount", "App::PropertyInteger", collisions),
+        ("ClearanceViolationCount", "App::PropertyInteger", clearances),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable),
+        ("MinimumRotarySweepClearance", "App::PropertyLength",
+         minimum if minimum is not None else -1.0),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", lines),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Continuous B-rep rotational sweep about one fixed pivot and axis only. No simultaneous translation, changing rotary axis, rotary limits, machine head/spindle, dynamics or full machine kinematics. Cutter-to-source overlap is excluded as intentional engagement; other components are checked against the source."),
+    )
+    for name, typ, value in props:
+        result.addProperty(typ, name, "WaxMold")
+        setattr(result, name, value)
+    for index, swept in enumerate(swept_shapes, 1):
+        feature = doc.addObject("Part::Feature", "WaxMoldRotarySweptComponent")
+        feature.Label = "Rotary swept component {}".format(index)
+        feature.Shape = swept
+        feature.ViewObject.ShapeColor = (0.95, 0.55, 0.12)
+        feature.ViewObject.Transparency = 78
+        result.addObject(feature)
+    if marker_shapes:
+        marker = doc.addObject("Part::Feature", "WaxMoldRotaryCollisionMarkers")
+        marker.Label = "Rotary sweep collision markers"
+        marker.Shape = Part.makeCompound(marker_shapes)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 20
+        result.addObject(marker)
+    doc.recompute()
+    return result
+
+
 def analyze_tool_assembly_pose_sequence(doc, assembly_envelope, poses,
                                         obstacles=None, required_clearance=0.0,
                                         volume_tolerance=1e-7):
