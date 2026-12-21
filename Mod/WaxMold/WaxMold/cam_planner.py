@@ -280,7 +280,8 @@ def _make_path_object(doc, label, points, axes, mode, face_index, tool,
 def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                                   fixed_axis=None, sample_density=24,
                                   angular_tolerance_degrees=5.0,
-                                  max_paths=5000, face_indices=None):
+                                  max_paths=5000, face_indices=None,
+                                  stock_allowance=0.0):
     """Generate sampled face-following finishing paths for planar or 5-axis mode.
 
     3-axis mode accepts planar faces normal to a fixed axis. 5-axis mode follows
@@ -311,6 +312,9 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     stepover = max(0.05, float(tool.Diameter.Value) *
                    float(tool.StepoverFraction))
     radius = 0.5 * float(tool.Diameter.Value)
+    allowance = float(stock_allowance)
+    if allowance < 0:
+        raise ValueError("Stock allowance cannot be negative.")
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldGeneratedToolpaths")
     group.Label = "{} surface finishing paths — {}".format(mode, source_obj.Label)
     path_count = point_count = skipped_faces = 0
@@ -338,8 +342,9 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
             contact_points, tool_axes = [], []
             for point, normal, u, v in row:
                 tool_axis = axis if mode == "3-axis" else normal
-                center = point + tool_axis * radius if kind in (
-                    "ball-endmill", "lollipop") else point
+                center = (point + tool_axis * (radius + allowance)
+                          if kind in ("ball-endmill", "lollipop") else
+                          point + tool_axis * allowance)
                 contact_points.append(center)
                 tool_axes.append(tool_axis)
             path = _make_path_object(
@@ -360,6 +365,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
         ("PointCount", "App::PropertyInteger", point_count),
         ("SkippedFaceCount", "App::PropertyInteger", skipped_faces),
         ("SampleDensity", "App::PropertyInteger", density),
+        ("StockAllowance", "App::PropertyLength", allowance),
         ("AnalysisStatus", "App::PropertyString",
          "paths-generated" if path_count else "no-paths-generated"),
         ("Limitations", "App::PropertyStringList", [
@@ -890,7 +896,8 @@ def generate_raster_stock_roughing_paths(doc, stock_obj, part_obj, tool,
 def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                               fixed_axis=None, sample_density=24,
                               stock_obj=None, obstacles=None,
-                              angular_tolerance_degrees=5.0):
+                              angular_tolerance_degrees=5.0,
+                              semi_finish_allowance=0.0):
     """Run feature recognition, tool selection, operation planning and path generation."""
     if source_obj is None or not hasattr(source_obj, "Shape"):
         raise ValueError("Select one target solid.")
