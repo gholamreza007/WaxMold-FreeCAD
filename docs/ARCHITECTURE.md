@@ -47,3 +47,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `create_split_slider_stop_collars`: creates two split annular stop collars with paired clamp ears, radial slit, bolt clearance holes and schematic shank/head/nut solids. The fastener is a visual concept only; threads, preload, clamp force, material strength and impact capacity are not evaluated.
 
 - `create_core_mount_carriage`: creates a derivative carriage plate with four through-holes located outside the core's projected bounding rectangle. Hole diameter, radial clearance, pattern offset and minimum edge distance are explicit. It checks plate-edge and guide-bore spacing, but does not create the mating core flange or validate fasteners, preload, strength or fatigue.
+
+- `create_core_mount_flange`: builds a separate rectangular frame flange around the projected core envelope. It uses the same four-hole centers as the derivative carriage plate and places its contact face against the carriage plate. The aperture is based on projected core vertices; it is not fused to the core and does not validate curved-surface clearance, bolt preload, material strength or fit.
+- The core-mount bolt-center axial coordinate is tied to the actual carriage plate mid-plane (`max(core projection) + axial offset + half plate thickness`), not the midpoint of the core depth.
