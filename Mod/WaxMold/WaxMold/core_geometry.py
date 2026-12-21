@@ -1003,6 +1003,13 @@ def create_core_mount_fasteners(doc, mount_carriage_obj, flange_obj,
         ("NutAcrossFlats", "App::PropertyLength", nut_af),
         ("NutClearance", "App::PropertyLength", nut_gap),
         ("EndProtrusion", "App::PropertyLength", extra),
+        ("GuideAxis", "App::PropertyVector", axis),
+        ("HeadInnerCoordinate", "App::PropertyFloat", flange_start),
+        ("HeadOuterCoordinate", "App::PropertyFloat", flange_start-head_h),
+        ("NutStartCoordinate", "App::PropertyFloat", nut_start),
+        ("NutOuterCoordinate", "App::PropertyFloat", nut_start+nut_h),
+        ("FlangeThickness", "App::PropertyLength", flange_thickness),
+        ("CarriagePlateThickness", "App::PropertyLength", plate_thickness),
         ("DesignStatus", "App::PropertyString",
          "Schematic four-bolt set only; no threads, washers, preload, torque, locking or structural verification."),
     ):
@@ -1243,6 +1250,180 @@ def analyze_core_mount_fastener_fit(doc, mount_carriage_obj, flange_obj,
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
          "Checks nominal cylindrical geometry and coaxial placement metadata only. It does not validate thread engagement, thread class, wrench access, tightening torque, preload, fatigue, strength or real-world hole-position tolerances."),
+    ):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    doc.recompute()
+    return result
+
+
+
+
+
+def analyze_core_mount_socket_access(doc, mount_carriage_obj, flange_obj,
+                                     fastener_group, additional_obstacles=None,
+                                     approach_depth=15.0,
+                                     radial_clearance=1.5,
+                                     socket_wall_thickness=2.5,
+                                     volume_tolerance=1e-7):
+    """Check axial socket access around generated bolt heads and nuts.
+
+    The annular envelopes represent the socket wall and its axial approach
+    corridor. This is a conservative geometric screen, not a wrench-swing,
+    handle-clearance, ergonomic or tool-standard validation.
+    """
+    if (mount_carriage_obj is None or flange_obj is None or fastener_group is None or
+            getattr(flange_obj, "MountCarriage", None) != mount_carriage_obj or
+            getattr(fastener_group, "MountCarriage", None) != mount_carriage_obj or
+            getattr(fastener_group, "MountFlange", None) != flange_obj):
+        raise ValueError("Select the matching core-mount carriage, flange and fastener group.")
+    depth, radial, wall, tolerance = map(
+        float, (approach_depth, radial_clearance,
+                socket_wall_thickness, volume_tolerance))
+    if depth <= 0 or radial < 0 or wall <= 0 or tolerance < 0:
+        raise ValueError("Approach depth and socket wall must be positive; clearances cannot be negative.")
+    bolts = [item for item in fastener_group.Group
+             if getattr(item, "ComponentRole", "") == "core-mount-bolt"]
+    nuts = [item for item in fastener_group.Group
+            if getattr(item, "ComponentRole", "") == "core-mount-nut"]
+    if len(bolts) != 4 or len(nuts) != 4:
+        raise ValueError("Socket access analysis requires four generated bolts and four nuts.")
+    axis = normalized(fastener_group.GuideAxis)
+    flange_start = float(fastener_group.HeadInnerCoordinate)
+    nut_start = float(fastener_group.NutStartCoordinate)
+    head_height = float(fastener_group.HeadHeight.Value)
+    nut_height = float(fastener_group.NutHeight.Value)
+    head_circumradius = float(fastener_group.HeadAcrossFlats.Value) / math.sqrt(3.0)
+    nut_circumradius = float(fastener_group.NutAcrossFlats.Value) / math.sqrt(3.0)
+    specs = [
+        ("head", head_circumradius + radial, flange_start, -axis,
+         head_height + depth),
+        ("nut", nut_circumradius + radial, nut_start, axis,
+         nut_height + depth),
+    ]
+    obstacles, seen = [], set()
+    def collect_obstacle(obj):
+        if obj is None or obj in (mount_carriage_obj, flange_obj, fastener_group):
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect_obstacle(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        shape = obj.Shape
+        if shape is None or shape.isNull():
+            return
+        if not shape.isValid() or not shape.Solids:
+            raise ValueError("Obstacle {} has invalid or non-solid geometry.".format(
+                getattr(obj, "Label", getattr(obj, "Name", "unknown"))))
+        obstacles.append(obj)
+    collect_obstacle(mount_carriage_obj)
+    collect_obstacle(flange_obj)
+    for item in additional_obstacles or []:
+        collect_obstacle(item)
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldSocketAccessReport")
+    result.Label = "Core-mount socket access report"
+    report, collision_shapes = [], []
+    blocked, unavailable = 0, 0
+    envelope_count = 0
+    for index in range(1, 5):
+        bolt = next((item for item in bolts if item.FastenerIndex == index), None)
+        nut = next((item for item in nuts if item.FastenerIndex == index), None)
+        if bolt is None or nut is None:
+            unavailable += 2
+            report.append("Fastener {}: bolt or nut missing.".format(index))
+            continue
+        centre = bolt.FastenerCenter
+        for side, inner_radius, start_coordinate, direction, length in specs:
+            outer_radius = inner_radius + wall
+            base_coordinate = start_coordinate
+            if side == "head":
+                base_coordinate = start_coordinate + depth
+            base = centre + axis * base_coordinate
+            outer = Part.makeCylinder(outer_radius, length, base, direction)
+            inner = Part.makeCylinder(inner_radius, length + 2e-3,
+                                      base - direction*1e-3, direction)
+            envelope = outer.cut(inner).removeSplitter()
+            if envelope.isNull() or not envelope.isValid() or not envelope.Solids:
+                unavailable += 1
+                report.append("Fastener {} {}: socket envelope creation failed.".format(
+                    index, side))
+                continue
+            env_obj = doc.addObject("Part::Feature", "WaxMoldSocketAccessEnvelope")
+            env_obj.Label = "Socket access envelope — {} {}".format(side, index)
+            env_obj.Shape = envelope
+            env_obj.ViewObject.ShapeColor = (0.95, 0.62, 0.12)
+            env_obj.ViewObject.Transparency = 78
+            env_obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+            env_obj.ComponentRole = "socket-access-envelope"
+            env_obj.addProperty("App::PropertyInteger", "FastenerIndex", "WaxMold")
+            env_obj.FastenerIndex = index
+            env_obj.addProperty("App::PropertyString", "ToolSide", "WaxMold")
+            env_obj.ToolSide = side
+            env_obj.addProperty("App::PropertyLength", "InnerRadius", "WaxMold")
+            env_obj.InnerRadius = inner_radius
+            env_obj.addProperty("App::PropertyLength", "OuterRadius", "WaxMold")
+            env_obj.OuterRadius = outer_radius
+            env_obj.addProperty("App::PropertyLength", "ApproachDepth", "WaxMold")
+            env_obj.ApproachDepth = depth
+            result.addObject(env_obj)
+            envelope_count += 1
+            side_hits = []
+            for obstacle in obstacles:
+                try:
+                    common = envelope.common(obstacle.Shape)
+                    overlap = float(common.Volume) if not common.isNull() else 0.0
+                except Exception as exc:
+                    unavailable += 1
+                    report.append("Fastener {} {} vs {}: Boolean check failed: {}".format(
+                        index, side, obstacle.Label, exc))
+                    continue
+                if overlap > tolerance:
+                    blocked += 1
+                    side_hits.append(obstacle.Label)
+                    if not common.isNull():
+                        collision_shapes.append(common)
+            if side_hits:
+                report.append("Fastener {} {} access BLOCKED by: {}.".format(
+                    index, side, ", ".join(side_hits)))
+            else:
+                report.append("Fastener {} {} access clear against {} obstacle(s).".format(
+                    index, side, len(obstacles)))
+    if blocked:
+        status = "socket-access-blocked"
+    elif unavailable:
+        status = "incomplete"
+    else:
+        status = "socket-access-clear"
+    if collision_shapes:
+        marker = doc.addObject("Part::Feature", "WaxMoldSocketAccessBlockers")
+        marker.Label = "Socket access obstruction markers"
+        marker.Shape = Part.makeCompound(collision_shapes)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 30
+        result.addObject(marker)
+    for prop, typ, value in (
+        ("MountCarriage", "App::PropertyLink", mount_carriage_obj),
+        ("MountFlange", "App::PropertyLink", flange_obj),
+        ("FastenerGroup", "App::PropertyLink", fastener_group),
+        ("ApproachDepth", "App::PropertyLength", depth),
+        ("RadialClearance", "App::PropertyLength", radial),
+        ("SocketWallThickness", "App::PropertyLength", wall),
+        ("ObstacleCount", "App::PropertyInteger", len(obstacles)),
+        ("EnvelopeCount", "App::PropertyInteger", envelope_count),
+        ("BlockedAccessCount", "App::PropertyInteger", blocked),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Annular socket-wall and axial approach envelopes only. Does not model socket drive, handle sweep, open-end wrench entry, hand clearance, tool standards, torque, or assembly sequence."),
     ):
         result.addProperty(typ, prop, "WaxMold")
         setattr(result, prop, value)
