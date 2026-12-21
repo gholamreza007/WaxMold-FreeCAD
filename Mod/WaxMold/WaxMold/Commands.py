@@ -1354,10 +1354,10 @@ class AnalyzeCoreMountSocketAccessCommand:
                 obstacles, depth, radial, wall)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Socket access",
-                "Status: {}\\n".format(result.AnalysisStatus) +
-                "Blocked envelopes: {} / {}\\n\\n".format(
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Blocked envelopes: {} / {}\n\n".format(
                     result.BlockedAccessCount, result.EnvelopeCount) +
-                "\\n".join(result.Report))
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Socket access", str(exc))
