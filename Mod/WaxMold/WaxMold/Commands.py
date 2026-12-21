@@ -241,7 +241,7 @@ class CreatePlanarCoreCommand:
             QtGui.QMessageBox.information(
                 None, "WaxMold",
                 "Core insert and swept travel envelope created.\n"
-                "This is a planar-prism proposal; add shutoffs, guides, retainers and collision checks before manufacture.")
+                "This is a planar-prism proposal. Travel check: {}. Add shutoffs, guides and retainers before manufacture.".format(core.TravelCheck))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core", str(exc))
 
