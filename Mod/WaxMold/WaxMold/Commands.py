@@ -81,7 +81,7 @@ def _ask_pull_direction():
 
 class AnalyzePatternCommand:
     def GetResources(self):
-        return {"MenuText": "Analyze Pattern", "ToolTip": "Analyze the selected pattern geometry", "Pixmap": ""}
+        return {"MenuText": "Analyze Pattern", "ToolTip": "Analyze the selected pattern geometry", "Pixmap": "Part_Cube"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -95,7 +95,7 @@ class AnalyzePatternCommand:
 
 class ValidateShapeCommand:
     def GetResources(self):
-        return {"MenuText": "Validate Shape", "ToolTip": "Run basic B-rep and solid checks", "Pixmap": ""}
+        return {"MenuText": "Validate Shape", "ToolTip": "Run basic B-rep and solid checks", "Pixmap": "Part_Cube"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -112,7 +112,7 @@ class ValidateShapeCommand:
 
 class AnalyzeDraftCommand:
     def GetResources(self):
-        return {"MenuText": "Analyze Draft", "ToolTip": "Screen face orientation and low-draft candidates", "Pixmap": ""}
+        return {"MenuText": "Analyze Draft", "ToolTip": "Screen face orientation and low-draft candidates", "Pixmap": "PartDesign_Draft"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -137,7 +137,7 @@ class AnalyzeDraftCommand:
 
 class CreatePartingPlaneCommand:
     def GetResources(self):
-        return {"MenuText": "Create Parting Plane Proposal", "ToolTip": "Create a reviewable bounding-box mid-projection plane", "Pixmap": ""}
+        return {"MenuText": "Create Parting Plane Proposal", "ToolTip": "Create a reviewable bounding-box mid-projection plane", "Pixmap": "Part_Plane"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -166,7 +166,7 @@ class CreateSilhouetteCandidatesCommand:
     def GetResources(self):
         return {"MenuText": "Find Silhouette Edge Candidates",
                 "ToolTip": "Highlight B-rep edges classified from adjacent face normals",
-                "Pixmap": ""}
+                "Pixmap": "Part_Section"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -188,7 +188,7 @@ These are B-rep edge candidates based on adjacent-face normals. Curved-face silh
 
 class CreateMoldBlankCommand:
     def GetResources(self):
-        return {"MenuText": "Create Experimental Mold Blank", "ToolTip": "Create a two-plate prototype normal to a chosen pull direction", "Pixmap": ""}
+        return {"MenuText": "Create Experimental Mold Blank", "ToolTip": "Create a two-plate prototype normal to a chosen pull direction", "Pixmap": "Part_Box"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -222,7 +222,7 @@ class CreateMoldBlankCommand:
 
 class CreateMoldBlankFromPartingPlaneCommand:
     def GetResources(self):
-        return {"MenuText": "Create Mold Blank from Parting Plane", "ToolTip": "Generate mold halves using a selected WaxMold parting-plane proposal", "Pixmap": ""}
+        return {"MenuText": "Create Mold Blank from Parting Plane", "ToolTip": "Generate mold halves using a selected WaxMold parting-plane proposal", "Pixmap": "Part_Box"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
     def Activated(self):
@@ -250,7 +250,7 @@ class CreateMoldBlankFromPartingPlaneCommand:
 
 class AnalyzeUndercutsCommand:
     def GetResources(self):
-        return {"MenuText": "Screen Potential Undercuts", "ToolTip": "Run directional ray-occlusion screening on the selected pattern", "Pixmap": ""}
+        return {"MenuText": "Screen Potential Undercuts", "ToolTip": "Run directional ray-occlusion screening on the selected pattern", "Pixmap": "PartDesign_Pocket"}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -291,7 +291,7 @@ class AnalyzeUndercutsCommand:
 
 class CreatePlanarCoreCommand:
     def GetResources(self):
-        return {"MenuText": "Create Core from Selected Face", "ToolTip": "Extrude a planar selected face into a core insert and travel envelope", "Pixmap": ""}
+        return {"MenuText": "Create Core from Selected Face", "ToolTip": "Extrude a planar selected face into a core insert and travel envelope", "Pixmap": "PartDesign_Pad"}
     def IsActive(self):
         if App.ActiveDocument is None:
             return False
@@ -333,7 +333,7 @@ class AnalyzeCoreTravelCommand:
     def GetResources(self):
         return {"MenuText": "Check Core Travel vs Obstacles",
                 "ToolTip": "Check a selected core travel envelope against selected obstacle solids",
-                "Pixmap": ""}
+                "Pixmap": "Part_Extrude"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -379,7 +379,7 @@ class CreateSliderGuideRodsCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Guide Rod Layout",
                 "ToolTip": "Create conceptual guide-rod envelopes for a generated slider core",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -421,7 +421,7 @@ class CreateSliderRearRetainerCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Rear Retainer Plate",
                 "ToolTip": "Create a conceptual rear cross-plate for a slider guide layout",
-                "Pixmap": ""}
+                "Pixmap": "Part_Box"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -481,7 +481,7 @@ class CreateSliderCarriageCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Carriage Plate",
                 "ToolTip": "Create a conceptual carriage plate with two guide bores",
-                "Pixmap": ""}
+                "Pixmap": "Part_Box"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -528,7 +528,7 @@ class CreateSliderGuideBushingsCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Guide Bushings",
                 "ToolTip": "Create two conceptual plain bushings for the carriage guide bores",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -575,7 +575,7 @@ class CreateSliderStopCollarsCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Stroke Stop Collars",
                 "ToolTip": "Create a pair of conceptual adjustable stop collars on slider guide rods",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -620,7 +620,7 @@ class CreateSplitSliderStopCollarsCommand:
     def GetResources(self):
         return {"MenuText": "Create Split-Clamp Slider Stops",
                 "ToolTip": "Create split stop collars with schematic clamp fasteners",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cut"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -670,7 +670,7 @@ class CreateCoreMountCarriageCommand:
     def GetResources(self):
         return {"MenuText": "Add Core-Mount Bolt Pattern",
                 "ToolTip": "Create a derivative carriage with a four-hole core-mount pattern",
-                "Pixmap": ""}
+                "Pixmap": "Part_Box"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -717,7 +717,7 @@ class CreateCoreMountFlangeCommand:
     def GetResources(self):
         return {"MenuText": "Create Matching Core-Mount Flange",
                 "ToolTip": "Create a frame flange with a bolt pattern matching the selected carriage",
-                "Pixmap": ""}
+                "Pixmap": "Part_Box"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -760,7 +760,7 @@ class CreateCoreMountFastenersCommand:
     def GetResources(self):
         return {"MenuText": "Create Core-Mount Bolts and Nuts",
                 "ToolTip": "Create four schematic hex-head bolts and nuts for a matching flange/carriage pair",
-                "Pixmap": ""}
+                "Pixmap": "PartDesign_Hole"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
@@ -810,7 +810,7 @@ class AnalyzeSliderAssemblyMotionCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Full Slider Motion",
                 "ToolTip": "Check all moving assembly parts against the fixed frame at sampled stroke positions",
-                "Pixmap": ""}
+                "Pixmap": "Std_TransformManip"}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -880,7 +880,7 @@ class CreateSliderMotionSetupCommand:
     def GetResources(self):
         return {"MenuText": "Configure Slider Home / Working Positions",
                 "ToolTip": "Set mechanical travel limits and operating positions without moving the model",
-                "Pixmap": ""}
+                "Pixmap": "Std_TransformManip"}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -927,7 +927,7 @@ class CreateSliderAssemblySnapshotCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Assembly / Exploded Snapshot",
                 "ToolTip": "Create safe visual copies of selected slider components in assembled or exploded layout",
-                "Pixmap": ""}
+                "Pixmap": "Std_DuplicateSelection"}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -971,7 +971,7 @@ class CreateSliderMotionStateSnapshotsCommand:
     def GetResources(self):
         return {"MenuText": "Create Closed / Open Slider States",
                 "ToolTip": "Create static geometry snapshots of the configured home and working positions",
-                "Pixmap": ""}
+                "Pixmap": "Std_DuplicateSelection"}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -1020,7 +1020,7 @@ class ExportSliderAssemblySTEPCommand:
     def GetResources(self):
         return {"MenuText": "Export Slider Assembly as STEP",
                 "ToolTip": "Export selected slider components or groups as separate STEP solids",
-                "Pixmap": ""}
+                "Pixmap": "Std_Export"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -1055,7 +1055,7 @@ class SliderLiveMotionPreviewCommand:
     def GetResources(self):
         return {"MenuText": "Live Slider Motion Preview",
                 "ToolTip": "Animate display-only slider copies between configured home and working positions",
-                "Pixmap": ""}
+                "Pixmap": "Std_Animation"}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -1219,7 +1219,7 @@ class AnalyzeSliderHardwareInterferenceCommand:
     def GetResources(self):
         return {"MenuText": "Validate Slider Hardware Interference",
                 "ToolTip": "Check selected slider hardware groups using recognized pair-specific guide fit clearances and a global fallback",
-                "Pixmap": ""}
+                "Pixmap": "Part_Common"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -1257,7 +1257,7 @@ class AnalyzeSliderGuideAlignmentCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Slider Guide Alignment",
                 "ToolTip": "Check guide rod parallelism, centerline spacing and nominal rod geometry",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1292,7 +1292,7 @@ class AnalyzeCoreMountFastenerFitCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core-Mount Fastener Fit",
                 "ToolTip": "Check bolt-hole geometry, shank clearance and nut-bore alignment",
-                "Pixmap": ""}
+                "Pixmap": "PartDesign_Hole"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 3
@@ -1344,7 +1344,7 @@ class AnalyzeInternalRadiusCandidatesCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Internal Corner Radii",
                 "ToolTip": "Screen concave partial cylindrical faces against cutter radius",
-                "Pixmap": ""}
+                "Pixmap": "PartDesign_Fillet"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1397,7 +1397,7 @@ class AnalyzeNarrowMachiningGapsCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Narrow Machining Gaps",
                 "ToolTip": "Find opposing planar gaps narrower than the selected cutter",
-                "Pixmap": ""}
+                "Pixmap": "Part_Box"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1435,7 +1435,7 @@ class AnalyzeCylindricalMachiningFeaturesCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Cylindrical Machining Features",
                 "ToolTip": "Find cylindrical faces and screen likely bore depth/diameter ratios",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1488,7 +1488,7 @@ class AnalyzePlanarMachiningAccessCommand:
     def GetResources(self):
         return {"MenuText": "Screen Planar Machining Access",
                 "ToolTip": "Screen planar faces for straight axial cutter access",
-                "Pixmap": ""}
+                "Pixmap": "Part_Plane"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -1644,7 +1644,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
     def GetResources(self):
         return {"MenuText": "Compare Six Machining Directions",
                 "ToolTip": "Compare cutter and holder access from the six principal axes",
-                "Pixmap": ""}
+                "Pixmap": "Std_ViewIsometric"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -1811,7 +1811,7 @@ class CreateHelicalFlutePreviewCommand:
     def GetResources(self):
         return {"MenuText": "Create Helical Flute Centerline Preview",
                 "ToolTip": "Display helical flute reference curves for a machining report",
-                "Pixmap": ""}
+                "Pixmap": "PartDesign_AdditiveHelix"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1861,7 +1861,7 @@ class CreateHelicalFlutedCutterCommand:
     def GetResources(self):
         return {"MenuText": "Create Approximate Helical-Fluted Cutter",
                 "ToolTip": "Create a flat-end cutter B-rep with swept helical groove cuts",
-                "Pixmap": ""}
+                "Pixmap": "PartDesign_SubtractiveHelix"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1906,7 +1906,7 @@ class AnalyzeHelicalFlutedCutterCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Helical-Fluted Cutter",
                 "ToolTip": "Check B-rep integrity and volume removal of the approximate cutter",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1936,7 +1936,7 @@ class CreateConservativeToolEnvelopeCommand:
     def GetResources(self):
         return {"MenuText": "Create Conservative Tool Collision Envelope",
                 "ToolTip": "Create a full-radius cutter envelope with radial clearance",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1964,7 +1964,7 @@ class CreateConservativeToolAssemblyEnvelopeCommand:
     def GetResources(self):
         return {"MenuText": "Create Conservative Tool Assembly Envelope",
                 "ToolTip": "Create a full-radius final-position envelope including cutter, shank, neck and holder",
-                "Pixmap": ""}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1993,7 +1993,7 @@ class AnalyzeToolAssemblyApproachSweepCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Approach Sweep",
                 "ToolTip": "Check cutter, shank, neck and holder along a straight axial approach",
-                "Pixmap": ""}
+                "Pixmap": "Part_Extrude"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2041,7 +2041,7 @@ class AnalyzeToolAssemblyPolylineFeedCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Polyline Feed",
                 "ToolTip": "Check cutter, shank, neck and holder along a connected feed wire, including discretized curves",
-                "Pixmap": ""}
+                "Pixmap": "Part_Polyline"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -2096,7 +2096,7 @@ class AnalyzeToolAssemblyRotarySweepCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Rotary Sweep",
                 "ToolTip": "Check continuous rotation of the tool assembly about one fixed pivot and axis",
-                "Pixmap": ""}
+                "Pixmap": "Part_Revolution"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2155,7 +2155,7 @@ class AnalyzeToolAssemblyPoseSequenceCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Pose Sequence",
                 "ToolTip": "Check discrete tool positions and orientations against the source part and selected obstacles",
-                "Pixmap": ""}
+                "Pixmap": "Std_TransformManip"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2215,7 +2215,7 @@ class AnalyzeCoreRemovalServiceabilityCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core Removal / Serviceability",
                 "ToolTip": "Check a straight-line core extraction path after mount fasteners are removed",
-                "Pixmap": ""}
+                "Pixmap": "Part_Extrude"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2275,7 +2275,7 @@ class AnalyzeAssemblyServiceSequenceCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Assembly / Service Sequence",
                 "ToolTip": "Check a selected installation order and reverse disassembly path",
-                "Pixmap": ""}
+                "Pixmap": "Std_DuplicateSelection"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -2335,7 +2335,7 @@ class AnalyzeCoreMountSocketAccessCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core-Mount Socket Access",
                 "ToolTip": "Check socket access envelopes around bolt heads and nuts",
-                "Pixmap": ""}
+                "Pixmap": "PartDesign_Hole"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 3
@@ -2406,7 +2406,7 @@ class RunComprehensiveMachiningAssessmentCommand:
     def GetResources(self):
         return {"MenuText": "Run Comprehensive Machining Assessment",
                 "ToolTip": "Screen the part from a full-sphere field of tool directions and summarize machining features",
-                "Pixmap": ""}
+                "Pixmap": "Path_Job"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2479,7 +2479,7 @@ class CreateCAMToolDefinitionCommand:
     def GetResources(self):
         return {"MenuText": "Create CAM Tool Definition",
                 "ToolTip": "Create a user-dimensioned WaxMold cutter-library entry",
-                "Pixmap": ""}
+                "Pixmap": "Path_ToolBit"}
 
     def IsActive(self):
         return App.ActiveDocument is not None
@@ -2622,7 +2622,7 @@ class BuildIntegratedCAMPlanCommand:
     def GetResources(self):
         return {"MenuText": "Build Integrated CAM Plan",
                 "ToolTip": "Select target solid first, then WaxMold tools and optional stock/obstacles; generate an integrated 3/5-axis CAM candidate plan",
-                "Pixmap": ""}
+                "Pixmap": "Path_Job"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
