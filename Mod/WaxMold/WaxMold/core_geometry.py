@@ -2771,6 +2771,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 face_reasons.add("cutter-envelope-unavailable: {}".format(exc))
                 continue
             neck_envelope = None
+            sample_neck_blocked = False
             if neck_dia > 0 and neck_len > 0:
                 try:
                     neck_start = start - direction * neck_len
@@ -2799,7 +2800,6 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                     face_reasons.add("holder-envelope-unavailable: {}".format(exc))
             sample_blocked = False
             sample_holder_blocked = False
-            sample_neck_blocked = False
             for obstacle in obstacles_list:
                 try:
                     common = cutter.common(obstacle.Shape)
@@ -2841,6 +2841,35 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                         sample_holder_blocked = True
                         face_reasons.add("{} (holder check unavailable: {})".format(
                             obstacle.Label, exc))
+            # The source part is intentionally excluded from cutter checks:
+            # cutter/stock intersection is expected during material removal.
+            # Neck and holder, however, must clear the finished part geometry.
+            if neck_envelope is not None:
+                try:
+                    source_neck_common = neck_envelope.common(shape)
+                    source_neck_overlap = (float(source_neck_common.Volume)
+                                           if not source_neck_common.isNull() else 0.0)
+                    if source_neck_overlap > tolerance:
+                        sample_neck_blocked = True
+                        face_reasons.add("source part (neck interference)")
+                        if not source_neck_common.isNull():
+                            neck_markers.append(source_neck_common)
+                except Exception as exc:
+                    sample_neck_blocked = True
+                    face_reasons.add("source part (neck check unavailable: {})".format(exc))
+            if holder_envelope is not None:
+                try:
+                    source_holder_common = holder_envelope.common(shape)
+                    source_holder_overlap = (float(source_holder_common.Volume)
+                                             if not source_holder_common.isNull() else 0.0)
+                    if source_holder_overlap > tolerance:
+                        sample_holder_blocked = True
+                        face_reasons.add("source part (holder interference)")
+                        if not source_holder_common.isNull():
+                            holder_markers.append(source_holder_common)
+                except Exception as exc:
+                    sample_holder_blocked = True
+                    face_reasons.add("source part (holder check unavailable: {})".format(exc))
             if sample_neck_blocked:
                 neck_blocked_samples += 1
                 face_neck_blocked += 1
@@ -2942,7 +2971,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter, optional cylindrical neck and optional holder envelopes are checked only against supplied obstacle solids; the source part itself is not checked as a collision obstacle. Neck and holder are simplified coaxial cylinders. No spindle nose, taper, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
+         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter envelopes are checked against supplied obstacles; the source part is excluded from cutter checks because stock intersection is expected. Neck and holder envelopes are checked against both supplied obstacles and the source part to detect interference with finished-part walls. Neck and holder are simplified coaxial cylinders. No spindle nose, taper, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
     )
     for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
