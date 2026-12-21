@@ -12,7 +12,8 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_bushings,
                             create_slider_stop_collars,
                             create_split_slider_stop_collars,
-                            create_core_mount_carriage,\n                            create_core_mount_flange)
+                            create_core_mount_carriage,
+                            create_core_mount_flange)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -630,7 +631,8 @@ class CreateSplitSliderStopCollarsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Split clamp",
-                "Created {} split collars and {} schematic fasteners.\\n{}"
+                "Created {} split collars and {} schematic fasteners.\
+{}"
                 .format(len(collars), len(bolts), group.DesignStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Split clamp", str(exc))
@@ -674,8 +676,10 @@ class CreateCoreMountCarriageCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Core mount",
-                "Created derivative carriage with {} through-holes.\\n"
-                "Hole diameter: {:.3f} mm\\n{}"
+                "Created derivative carriage with {} through-holes.\
+"
+                "Hole diameter: {:.3f} mm\
+{}"
                 .format(result.BoltHoleCount, result.BoltHoleDiameter.Value,
                         result.DesignStatus))
         except Exception as exc:
@@ -718,7 +722,8 @@ class CreateCoreMountFlangeCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Core flange",
-                "Created matching frame flange with {} holes.\\n{}"
+                "Created matching frame flange with {} holes.\
+{}"
                 .format(flange.BoltHoleCount, flange.DesignStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core flange", str(exc))
