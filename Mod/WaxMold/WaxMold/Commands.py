@@ -16,7 +16,7 @@ from .parting_optimizer import rank_planar_parting_candidates
 from .auto_pull_direction import (rank_pull_directions,
                                   create_pull_direction_ranking_object)
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
-from .motion_analysis import analyze_translation_motion
+from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -3054,3 +3054,100 @@ Gui.addCommand("WaxMold_AnalyzeMoldTranslationMotion",
                AnalyzeMoldTranslationMotionCommand())
 
 
+class AnalyzeMoldPolylineMotionCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Multi-stage Mold Opening Path",
+            "ToolTip": "Analyze a piecewise-linear multi-direction opening path against fixed mold obstacles",
+            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = list(Gui.Selection.getSelection())
+            moving = selected[0]
+            if not hasattr(moving, "Shape") or not moving.Shape.Solids:
+                raise ValueError(
+                    "Select the moving mold piece first, followed by one or more fixed obstacle solids.")
+            obstacles = [item for item in selected[1:]
+                         if hasattr(item, "Shape") and item.Shape.Solids]
+            if len(obstacles) != len(selected) - 1:
+                raise ValueError("Every selected obstacle must contain solid geometry.")
+
+            path_text, ok = QtGui.QInputDialog.getMultiLineText(
+                None, "WaxMold — Multi-stage opening path",
+                "Enter incremental displacement vectors in mm, one segment per line. "
+                "Use X,Y,Z; for example:\n0,0,25\n20,0,0\n0,15,0",
+                "0,0,25\n20,0,0")
+            if not ok:
+                return
+            vectors = []
+            for line_number, line in enumerate(str(path_text).splitlines(), 1):
+                line = line.strip()
+                if not line:
+                    continue
+                parts = [part.strip() for part in line.replace(";", ",").split(",")]
+                if len(parts) != 3:
+                    raise ValueError(
+                        "Path line {} must contain exactly three comma-separated values.".format(line_number))
+                vectors.append(tuple(float(value) for value in parts))
+            if not vectors:
+                raise ValueError("Enter at least one path segment.")
+
+            count_text, ok = QtGui.QInputDialog.getText(
+                None, "WaxMold — Multi-stage opening path",
+                "Number of intervals per segment (integer >= 1; no software ceiling):",
+                text="100")
+            if not ok:
+                return
+            count = int(str(count_text).strip())
+            if count < 1:
+                raise ValueError("Motion interval count must be at least 1.")
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Multi-stage opening path",
+                "Required clearance tolerance (mm):", 0.01, 0.0, 1000.0, 5)
+            if not ok:
+                return
+
+            result = analyze_polyline_motion(
+                moving.Shape, [item.Shape for item in obstacles],
+                vectors, count, clearance)
+            lines = [
+                "Moving piece: {}".format(moving.Label),
+                "Fixed obstacles: {}".format(len(obstacles)),
+                "Path segments: {}".format(result["segment_count"]),
+                "Total path length: {:.4f} mm".format(result["total_path_length"]),
+                "Final offset: ({:.4f}, {:.4f}, {:.4f}) mm".format(
+                    *result["final_offset"]),
+                "Evaluated positions: {}".format(
+                    result["evaluated_position_count_including_shared_segment_endpoints"]),
+                "Sampled collision detected: {}".format(
+                    "YES" if result["path_collision_detected_at_sample"] else "NO"),
+            ]
+            first = result["first_path_collision"]
+            if first:
+                lines.append(
+                    "First sampled collision: segment {}, cumulative path {:.4f} mm".format(
+                        first["segment_index"], first["cumulative_path_length"]))
+            lines.append("")
+            for segment in result["segments"]:
+                lines.append(
+                    "Segment {}: vector ({:.4f}, {:.4f}, {:.4f}), length {:.4f} mm".format(
+                        segment["segment_index"], *segment["displacement"],
+                        segment["length"]))
+                for obstacle, item in zip(obstacles, segment["analysis"]["obstacles"]):
+                    lines.append(
+                        "  {}: {}".format(obstacle.Label, item["assessment"]))
+            lines.extend(["", result["assessment"]])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Multi-stage opening path", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Multi-stage opening path", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeMoldPolylineMotion",
+               AnalyzeMoldPolylineMotionCommand())
