@@ -9,7 +9,7 @@ from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
-                            create_slider_guide_bushings)
+                            create_slider_guide_bushings,\n                            create_slider_stop_collars)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -526,3 +526,46 @@ class CreateSliderGuideBushingsCommand:
 
 
 Gui.addCommand("WaxMold_CreateSliderGuideBushings", CreateSliderGuideBushingsCommand())
+
+
+class CreateSliderStopCollarsCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Slider Stroke Stop Collars",
+                "ToolTip": "Create a pair of conceptual adjustable stop collars on slider guide rods",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "GuideAxis"):
+                raise ValueError("Select exactly one WaxMold slider guide-rod layout group.")
+            layout = selected[0]
+            width, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Stop collar axial width (mm):", 8.0, 0.1, 1000.0, 2)
+            if not ok: return
+            wall, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Radial wall thickness (mm):", 3.0, 0.1, 500.0, 2)
+            if not ok: return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Radial clearance to guide rod (mm):", 0.05, 0.0, 20.0, 3)
+            if not ok: return
+            offset, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Offset beyond full core stroke (mm):", 0.0, 0.0, 5000.0, 2)
+            if not ok: return
+            group, collars = create_slider_stop_collars(
+                App.ActiveDocument, layout, width, wall, clearance, offset)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Stroke stops",
+                "Created {} conceptual stop collars.\nInner diameter: {:.3f} mm\n"
+                "Outer diameter: {:.3f} mm\n{}"
+                .format(len(collars), group.InnerDiameter.Value,
+                        group.OuterDiameter.Value, group.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Stroke stops", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderStopCollars", CreateSliderStopCollarsCommand())
