@@ -2655,7 +2655,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     neck_radial_clearance=0.5,
                                     flute_length=None,
                                     shank_diameter=0.0,
-                                    shank_radial_clearance=0.5):
+                                    shank_radial_clearance=0.5,
+                                    shank_transition_length=0.0):
     """Screen planar face centres for straight axial cutter access.
 
     This is a preliminary 3-axis-style accessibility screen, not CAM
