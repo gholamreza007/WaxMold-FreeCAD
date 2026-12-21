@@ -25,6 +25,8 @@ from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
+from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
+                                create_bolt_group_assessment_object)
 from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
 from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
@@ -4001,3 +4003,152 @@ class AnalyzeSliderBushingSupportRigidityCommand:
 
 Gui.addCommand("WaxMold_AnalyzeSliderBushingSupportRigidity",
                AnalyzeSliderBushingSupportRigidityCommand())
+
+
+class AnalyzeSliderBoltGroupCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Slider Plate Bolt Group (6-DOF)",
+            "ToolTip": "Solve elastic axial and shear load distribution across a plate bolt pattern",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") for obj in selected) and
+                any(obj is not None and hasattr(obj, "Shape") and
+                    not obj.Shape.isNull() for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected if hasattr(obj, "GuideAxis")), None)
+            plate = next((obj for obj in selected
+                          if obj is not guide and hasattr(obj, "Shape") and
+                          not obj.Shape.isNull()), None)
+            if guide is None or plate is None:
+                raise ValueError("Select a slider guide layout and the support/carriage plate.")
+            normal = App.Vector(guide.GuideAxis.x, guide.GuideAxis.y, guide.GuideAxis.z)
+            if normal.Length <= 1e-12:
+                raise ValueError("The guide axis cannot define the plate normal.")
+            normal.normalize()
+            trial = App.Vector(1, 0, 0) if abs(normal.x) < 0.8 else App.Vector(0, 1, 0)
+            u = trial - normal * trial.dot(normal)
+            u.normalize()
+            v = normal.cross(u)
+            box = plate.Shape.BoundBox
+            center = box.Center
+            corners = [
+                App.Vector(x, y, z)
+                for x in (box.XMin, box.XMax)
+                for y in (box.YMin, box.YMax)
+                for z in (box.ZMin, box.ZMax)]
+            projected_u = [(point - center).dot(u) for point in corners]
+            projected_v = [(point - center).dot(v) for point in corners]
+            default_width = max(projected_u) - min(projected_u)
+            default_height = max(projected_v) - min(projected_v)
+            width, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Bolt group",
+                "Bolt-pattern width along plate axis U (mm):",
+                max(1.0, default_width * 0.7), 0.001, 1e9, 3)
+            if not ok:
+                return
+            height, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Bolt group",
+                "Bolt-pattern height along plate axis V (mm):",
+                max(1.0, default_height * 0.7), 0.001, 1e9, 3)
+            if not ok:
+                return
+            columns, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Bolt group", "Bolt columns:", 2, 2, 1000, 1)
+            if not ok:
+                return
+            rows, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Bolt group", "Bolt rows:", 2, 2, 1000, 1)
+            if not ok:
+                return
+            axial_k, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Bolt group",
+                "Axial stiffness per bolt (N/mm; derive from actual grip stack):",
+                50000.0, 0.001, 1e12, 3)
+            if not ok:
+                return
+            shear_k, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Bolt group",
+                "Shear stiffness per bolt (N/mm; derive from actual joint):",
+                30000.0, 0.001, 1e12, 3)
+            if not ok:
+                return
+            prompts = [
+                ("Applied force X (N):", 0.0),
+                ("Applied force Y (N):", 500.0),
+                ("Applied force Z (N):", 0.0),
+                ("Load offset X from plate center (mm):", 0.0),
+                ("Load offset Y from plate center (mm):", 0.0),
+                ("Load offset Z from plate center (mm):", 0.0),
+                ("Additional couple X (N·m):", 0.0),
+                ("Additional couple Y (N·m):", 0.0),
+                ("Additional couple Z (N·m):", 0.0),
+            ]
+            values = []
+            for label, default in prompts:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Bolt group", label,
+                    default, -1e12, 1e12, 4)
+                if not ok:
+                    return
+                values.append(value)
+            force = App.Vector(values[0], values[1], values[2])
+            offset = App.Vector(values[3], values[4], values[5]) / 1000.0
+            eccentric = offset.cross(force)
+            moment = (eccentric.x + values[6],
+                      eccentric.y + values[7],
+                      eccentric.z + values[8])
+            pattern = rectangular_bolt_pattern(width, height, columns, rows)
+            positions = []
+            for local_u, local_v in pattern:
+                point = center + u * local_u + v * local_v
+                positions.append((point.x, point.y, point.z))
+            result = analyze_elastic_bolt_group(
+                positions, (normal.x, normal.y, normal.z),
+                axial_k, shear_k, values[:3], moment,
+                (center.x, center.y, center.z))
+            obj = create_bolt_group_assessment_object(
+                App.ActiveDocument, guide, plate, result)
+            report = [
+                "RIGID-PLATE ELASTIC BOLT-GROUP MODEL — 6 DOF",
+                "Plate: {}".format(plate.Label),
+                "Bolt count: {}".format(result["bolt_count"]),
+                "Axial stiffness per bolt: {:.3f} N/mm".format(
+                    result["axial_stiffness_each_n_mm"]),
+                "Shear stiffness per bolt: {:.3f} N/mm".format(
+                    result["shear_stiffness_each_n_mm"]),
+                "Eccentric moment X/Y/Z: {:.4f}, {:.4f}, {:.4f} N·m".format(
+                    eccentric.x, eccentric.y, eccentric.z),
+                "Total moment X/Y/Z: {:.4f}, {:.4f}, {:.4f} N·m".format(*moment),
+                "",
+                "Plate translation X/Y/Z: {:.6f}, {:.6f}, {:.6f} mm".format(
+                    *result["translation_mm"]),
+                "Plate rotation X/Y/Z: {:.6f}, {:.6f}, {:.6f} mrad".format(
+                    *result["rotation_mrad"]),
+                "Maximum bolt resultant reaction: {:.3f} N".format(
+                    result["maximum_bolt_resultant_n"]),
+                "",
+                "Assessment object: {}".format(obj.Name),
+                result["limitations"],
+            ]
+            for item in result["bolt_reactions"]:
+                report.append(
+                    "Bolt {}: axial {:.2f} N; shear U {:.2f} N; shear V {:.2f} N; resultant {:.2f} N".format(
+                        item["bolt_index"] + 1, item["axial_n"],
+                        item["shear_u_n"], item["shear_v_n"], item["resultant_n"]))
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Bolt group", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Bolt group", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeSliderBoltGroup",
+               AnalyzeSliderBoltGroupCommand())
