@@ -4,6 +4,44 @@ import Part
 from .pull_direction import normalized, face_normal_at_center
 
 
+def analyze_swept_envelope(envelope_shape, obstacles, required_clearance=0.0,
+                           volume_tolerance=1e-7):
+    """Check a continuous swept solid against obstacle shapes.
+
+    obstacles is an iterable of (label, shape) pairs. The sweep itself must
+    already represent the complete translation path; this function does not
+    approximate motion with sparse position samples.
+    """
+    if envelope_shape is None or envelope_shape.isNull() or not envelope_shape.isValid():
+        raise ValueError("A valid swept-envelope shape is required.")
+    clearance = float(required_clearance)
+    if clearance < 0:
+        raise ValueError("Required clearance cannot be negative.")
+    reports = []
+    for label, obstacle in obstacles:
+        if obstacle is None or obstacle.isNull() or not obstacle.isValid():
+            reports.append({"label": str(label), "status": "invalid-obstacle",
+                            "collision_volume": 0.0, "distance": None})
+            continue
+        common = envelope_shape.common(obstacle)
+        volume = float(common.Volume) if not common.isNull() else 0.0
+        try:
+            distance = float(envelope_shape.distToShape(obstacle)[0])
+        except Exception:
+            distance = None
+        if volume > float(volume_tolerance):
+            status = "collision"
+        elif distance is None:
+            status = "distance-unavailable"
+        elif distance + 1e-7 < clearance:
+            status = "clearance-violation"
+        else:
+            status = "clear"
+        reports.append({"label": str(label), "status": status,
+                        "collision_volume": volume, "distance": distance})
+    return reports
+
+
 def _face_is_planar(face, divisions=4, tolerance=1e-5):
     reference = face_normal_at_center(face)
     u0, u1, v0, v1 = face.ParameterRange
@@ -91,7 +129,19 @@ def create_planar_face_core(doc, source_obj, face, travel_direction,
     core_obj.TravelInterferenceVolume = collision_volume
     core_obj.addProperty("App::PropertyString", "TravelCheck", "WaxMold")
     core_obj.TravelCheck = ("INTERFERENCE — review direction/clearance" if collision_volume > 1e-6
-                            else "No volumetric interference detected by Boolean common")
+                            else "No volumetric interference detected against source pattern")
+    obstacle_reports = analyze_swept_envelope(
+        envelope_shape, [("SourcePattern", source_obj.Shape)], gap)
+    core_obj.addProperty("App::PropertyString", "ObstacleCheckSummary", "WaxMold")
+    core_obj.ObstacleCheckSummary = "; ".join(
+        "{}: {}, distance={}".format(
+            item["label"], item["status"],
+            "unknown" if item["distance"] is None else "{:.4f} mm".format(item["distance"]))
+        for item in obstacle_reports)
+    core_obj.addProperty("App::PropertyFloat", "MinimumObstacleDistanceMm", "WaxMold")
+    known_distances = [item["distance"] for item in obstacle_reports
+                       if item["distance"] is not None]
+    core_obj.MinimumObstacleDistanceMm = min(known_distances) if known_distances else -1.0
 
     envelope = doc.addObject("Part::Feature", "WaxMoldCoreTravelEnvelope")
     envelope.Label = "Core travel envelope — {}".format(name)
