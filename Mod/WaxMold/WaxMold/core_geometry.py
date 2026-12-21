@@ -3215,8 +3215,9 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
                                          obstacles=None,
                                          required_clearance=0.0,
                                          volume_tolerance=1e-7,
-                                         connection_tolerance=1e-4):
-    """Sweep each tool component along a connected, open, straight-edge wire."""
+                                         connection_tolerance=1e-4,
+                                         curve_deflection=0.25):
+    """Sweep tool components along a connected wire, tessellating curved edges."""
     if (assembly_envelope is None or
             not hasattr(assembly_envelope, "MachiningReport") or
             not hasattr(assembly_envelope, "ComponentEnvelopeTypes") or
@@ -3230,8 +3231,9 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
         raise ValueError("The machining report has no linked source part.")
     clearance, tolerance, connection_tol = map(float, (
         required_clearance, volume_tolerance, connection_tolerance))
-    if clearance < 0 or tolerance < 0 or connection_tol <= 0:
-        raise ValueError("Clearance/tolerance must be non-negative and connection tolerance positive.")
+    deflection = float(curve_deflection)
+    if clearance < 0 or tolerance < 0 or connection_tol <= 0 or deflection <= 0:
+        raise ValueError("Clearance/tolerance must be non-negative; connection tolerance and curve deflection must be positive.")
 
     path_shape = path_obj.Shape
     if path_shape.isNull() or not path_shape.isValid() or len(path_shape.Wires) != 1:
@@ -3246,16 +3248,29 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
     for index, edge in enumerate(ordered_edges):
         if len(edge.Vertexes) != 2:
             raise ValueError("Feed path edge {} must have exactly two endpoints.".format(index + 1))
-        curve_name = edge.Curve.__class__.__name__
-        if curve_name not in ("Line", "LineSegment"):
-            raise ValueError("Feed path edge {} is not a straight line; approximate curves explicitly with line segments.".format(index + 1))
-        first = edge.Vertexes[0].Point
-        last = edge.Vertexes[-1].Point
-        if index == 0:
-            points.append(first)
-        elif (points[-1] - first).Length > connection_tol:
-            raise ValueError("Feed path edges are not connected in wire order.")
-        points.append(last)
+        try:
+            edge_points = list(edge.discretize(Deflection=deflection))
+        except Exception as exc:
+            raise ValueError(
+                "Could not discretize feed path edge {} at the requested chord deflection: {}".format(
+                    index + 1, exc))
+        if len(edge_points) < 2:
+            raise ValueError("Feed path edge {} produced fewer than two discretization points.".format(index + 1))
+        first_vertex = edge.Vertexes[0].Point
+        last_vertex = edge.Vertexes[-1].Point
+        if (edge_points[0] - last_vertex).Length < (edge_points[0] - first_vertex).Length:
+            edge_points.reverse()
+        if ((edge_points[0] - first_vertex).Length > connection_tol or
+                (edge_points[-1] - last_vertex).Length > connection_tol):
+            raise ValueError("Discretized edge {} endpoints do not match its B-rep vertices.".format(index + 1))
+        if not points:
+            points.extend(edge_points)
+        else:
+            if (points[-1] - edge_points[0]).Length > connection_tol:
+                raise ValueError("Feed path edges are not connected in wire order.")
+            points.extend(edge_points[1:])
+        if len(points) > 10000:
+            raise ValueError("Discretized feed path exceeds 10000 points; increase curve deflection.")
     if len(points) < 2:
         raise ValueError("Feed path requires at least two distinct points.")
     for first, second in zip(points, points[1:]):
@@ -3312,6 +3327,8 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
         ("RequiredClearance", "App::PropertyLength", clearance),
         ("VolumeTolerance", "App::PropertyFloat", tolerance),
         ("ConnectionTolerance", "App::PropertyLength", connection_tol),
+        ("CurveDeflection", "App::PropertyLength", deflection),
+        ("DiscretizedPointCount", "App::PropertyInteger", len(points)),
         ("ComponentCount", "App::PropertyInteger", len(solids)),
         ("ObstacleCount", "App::PropertyInteger", len(obstacle_objects)),
     )
@@ -3328,8 +3345,9 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
             ("AnalysisLimitation", "App::PropertyString")):
         result.addProperty(kind, name, "WaxMold")
     result.AnalysisLimitation = (
-        "Rigid translation along a connected open polyline of straight segments with fixed tool axis. "
-        "No curved interpolation, rotary motion, lateral cutting engagement model, spindle/machine head, "
+        "Rigid translation along a connected open wire; curved B-rep edges are approximated by chords "
+        "within the requested discretization deflection. Tool axis remains fixed. No rotary motion, "
+        "lateral cutting engagement model, spindle/machine head, "
         "unselected fixtures or machine kinematics are included.")
     lines, markers = [], []
     collisions = clearance_violations = unavailable = 0
