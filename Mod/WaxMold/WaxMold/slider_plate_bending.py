@@ -189,6 +189,37 @@ def create_plate_bending_assessment_object(doc, guide_group, plate_obj, result):
     return obj
 
 
+def _solve_coupled_spring_system(matrix, vector):
+    """Scaled partial-pivoting solve for the reduced bolt-space system."""
+    n = len(vector)
+    if len(matrix) != n or any(len(row) != n for row in matrix):
+        raise ValueError("Bolt-space stiffness matrix must be square.")
+    a = [list(map(float, row)) + [float(vector[i])] for i, row in enumerate(matrix)]
+    scales = [max(abs(value) for value in row[:n]) for row in a]
+    if any(scale == 0.0 or not math.isfinite(scale) for scale in scales):
+        raise ValueError("Bolt-space system contains a zero or non-finite row.")
+    for column in range(n):
+        pivot = max(range(column, n),
+                    key=lambda row: abs(a[row][column]) / scales[row])
+        if abs(a[pivot][column]) <= 1e-13 * scales[pivot]:
+            raise ValueError("Bolt-space system is singular or ill-conditioned.")
+        a[column], a[pivot] = a[pivot], a[column]
+        scales[column], scales[pivot] = scales[pivot], scales[column]
+        divisor = a[column][column]
+        for j in range(column, n + 1):
+            a[column][j] /= divisor
+        for row in range(n):
+            if row == column:
+                continue
+            factor = a[row][column]
+            for j in range(column, n + 1):
+                a[row][j] -= factor * a[column][j]
+    result = [a[i][n] for i in range(n)]
+    if not all(math.isfinite(value) for value in result):
+        raise ValueError("Bolt-space solution contains non-finite values.")
+    return result
+
+
 def analyze_plate_with_bolt_springs(
         length_x_mm, length_y_mm, thickness_mm, elastic_modulus_gpa,
         poisson_ratio, total_load_n, patch_width_x_mm, patch_width_y_mm,
@@ -203,8 +234,6 @@ def analyze_plate_with_bolt_springs(
     plate corner. The bolt spring stiffness is the effective axial stiffness
     of each complete bolt/joint load path, not merely Young's modulus/area.
     """
-    from .slider_assembly_stiffness import _solve_dense_system
-
     a = _positive(length_x_mm, "Plate X length") * 1e-3
     b = _positive(length_y_mm, "Plate Y length") * 1e-3
     t = _positive(thickness_mm, "Plate thickness") * 1e-3
@@ -260,34 +289,47 @@ def analyze_plate_with_bolt_springs(
         for n in range(1, ny + 1):
             beta = n * math.pi / b
             sy = (math.cos(beta * y1) - math.cos(beta * y2)) / beta
-            phi_load = math.sin(alpha * 0.0)  # keeps mode definition explicit
             load_generalized = pressure * sx * sy
             plate_modal_k = d * (alpha * alpha + beta * beta) ** 2 * a * b / 4.0
             modes.append((m, n, alpha, beta, plate_modal_k, load_generalized))
 
     count = len(modes)
-    matrix = [[0.0] * count for _ in range(count)]
-    rhs = [mode[5] for mode in modes]
-    for i, mode in enumerate(modes):
-        matrix[i][i] = mode[4]
+    inverse_modal_stiffness = [1.0 / mode[4] for mode in modes]
+    free_coefficients = [mode[5] / mode[4] for mode in modes]
     bolt_mode_values = []
     for bx, by in bolts:
-        values = [math.sin(mode[2] * bx) * math.sin(mode[3] * by)
-                  for mode in modes]
-        bolt_mode_values.append(values)
-    for bolt_index, values in enumerate(bolt_mode_values):
-        k = spring_k[bolt_index]
-        for i in range(count):
-            if values[i] == 0.0:
-                continue
-            for j in range(count):
-                matrix[i][j] += k * values[i] * values[j]
-    coefficients = _solve_dense_system(matrix, rhs)
-    bolt_deflections = [
-        sum(coefficients[i] * values[i] for i in range(count))
-        for values in bolt_mode_values
+        bolt_mode_values.append([
+            math.sin(mode[2] * bx) * math.sin(mode[3] * by)
+            for mode in modes
+        ])
+    # Woodbury reduction: dense solve is performed in bolt space, not mode space.
+    bolt_count = len(bolts)
+    reduced = [[0.0] * bolt_count for _ in range(bolt_count)]
+    reduced_rhs = [0.0] * bolt_count
+    for i in range(bolt_count):
+        reduced[i][i] = 1.0 / spring_k[i]
+        hi = bolt_mode_values[i]
+        reduced_rhs[i] = sum(hi[k] * free_coefficients[k] for k in range(count))
+        for j in range(i + 1):
+            hj = bolt_mode_values[j]
+            value = sum(hi[k] * hj[k] * inverse_modal_stiffness[k]
+                        for k in range(count))
+            reduced[i][j] += value
+            if i != j:
+                reduced[j][i] += value
+    reduced_solution = _solve_coupled_spring_system(reduced, reduced_rhs)
+    coefficients = [
+        free_coefficients[k] - inverse_modal_stiffness[k] *
+        sum(bolt_mode_values[i][k] * reduced_solution[i]
+            for i in range(bolt_count))
+        for k in range(count)
     ]
-    bolt_reactions = [spring_k[i] * bolt_deflections[i] for i in range(len(bolts))]
+    bolt_deflections = [
+        sum(coefficients[k] * bolt_mode_values[i][k] for k in range(count))
+        for i in range(bolt_count)
+    ]
+    bolt_reactions = [-spring_k[i] * bolt_deflections[i]
+                      for i in range(bolt_count)]
 
     x_values = [a * i / float(grid - 1) for i in range(grid)]
     y_values = [b * j / float(grid - 1) for j in range(grid)]
@@ -324,9 +366,12 @@ def analyze_plate_with_bolt_springs(
             max_my = max(max_my, abs(moment_y))
             max_mxy = max(max_mxy, abs(moment_xy))
 
-    residual = []
-    for i in range(count):
-        residual.append(sum(matrix[i][j] * coefficients[j] for j in range(count)) - rhs[i])
+    residual_max = 0.0
+    for k in range(count):
+        spring_term = sum(spring_k[i] * bolt_mode_values[i][k] *
+                          bolt_deflections[i] for i in range(bolt_count))
+        residual_max = max(residual_max, abs(modes[k][4] * coefficients[k] +
+                                             spring_term - modes[k][5]))
     return {
         "model": "Kirchhoff-Love simply-supported plate + Navier Ritz modes + discrete axial bolt springs",
         "plate": {"length_x_mm": a * 1000.0, "length_y_mm": b * 1000.0,
@@ -342,9 +387,9 @@ def analyze_plate_with_bolt_springs(
             "index": i, "position_mm": [bolts[i][0] * 1000.0, bolts[i][1] * 1000.0],
             "axial_stiffness_n_mm": spring_k[i] / 1000.0,
             "plate_deflection_mm": bolt_deflections[i] * 1000.0,
-            "reaction_n": bolt_reactions[i]
+            "restoring_reaction_n": bolt_reactions[i]
         } for i in range(len(bolts))],
-        "total_bolt_reaction_n": sum(bolt_reactions),
+        "total_bolt_restoring_reaction_n": sum(bolt_reactions),
         "maximum_absolute_deflection_mm": max_w * 1000.0,
         "maximum_deflection_location_mm": [max_w_location[0] * 1000.0,
                                            max_w_location[1] * 1000.0],
@@ -354,7 +399,7 @@ def analyze_plate_with_bolt_springs(
         "maximum_abs_moment_x_n_m_per_m": max_mx,
         "maximum_abs_moment_y_n_m_per_m": max_my,
         "maximum_abs_twisting_moment_n_m_per_m": max_mxy,
-        "generalized_equilibrium_residual_max": max(abs(value) for value in residual),
+        "generalized_equilibrium_residual_max": residual_max,
         "limitations": (
             "Coupled linear elastic screening model. The plate is homogeneous, isotropic, "
             "thin, small-deflection and simply supported on all four edges. Bolt connections "
@@ -381,8 +426,8 @@ def create_coupled_plate_bolt_assessment_object(doc, guide_group, plate_obj, res
     obj.MaximumDeflection = result["maximum_absolute_deflection_mm"]
     obj.addProperty("App::PropertyFloat", "MaximumVonMisesStress", "WaxMold Coupled Plate-Bolt")
     obj.MaximumVonMisesStress = result["maximum_surface_von_mises_stress_mpa"]
-    obj.addProperty("App::PropertyFloat", "TotalBoltReaction", "WaxMold Coupled Plate-Bolt")
-    obj.TotalBoltReaction = result["total_bolt_reaction_n"]
+    obj.addProperty("App::PropertyFloat", "TotalBoltRestoringReaction", "WaxMold Coupled Plate-Bolt")
+    obj.TotalBoltRestoringReaction = result["total_bolt_restoring_reaction_n"]
     obj.addProperty("App::PropertyString", "AssessmentJSON", "WaxMold Coupled Plate-Bolt")
     obj.AssessmentJSON = json.dumps(result, sort_keys=True)
     obj.addProperty("App::PropertyString", "AssessmentLimitations", "WaxMold Coupled Plate-Bolt")
