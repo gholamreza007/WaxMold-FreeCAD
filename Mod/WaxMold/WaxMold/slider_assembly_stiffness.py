@@ -136,15 +136,22 @@ def create_slider_assembly_stiffness_object(doc, guide_group, structural_obj, re
 def _solve_dense_system(matrix, vector, pivot_tolerance=1e-12):
     """Solve a small dense linear system using scaled partial pivoting."""
     n = len(vector)
+    if len(matrix) != n or any(len(row) != n for row in matrix):
+        raise ValueError("Stiffness matrix must be square and match the load vector.")
     a = [list(map(float, row)) + [float(vector[i])] for i, row in enumerate(matrix)]
+    scales = [max(abs(value) for value in row[:n]) for row in a]
+    if any(scale == 0.0 or not math.isfinite(scale) for scale in scales):
+        raise ValueError("Support stiffness matrix contains a zero or non-finite row.")
     for column in range(n):
-        pivot = max(range(column, n), key=lambda row: abs(a[row][column]))
-        scale = max(abs(value) for value in a[pivot][:n])
-        if scale == 0.0 or abs(a[pivot][column]) <= pivot_tolerance * scale:
+        pivot = max(
+            range(column, n),
+            key=lambda row: abs(a[row][column]) / scales[row])
+        if abs(a[pivot][column]) <= pivot_tolerance * scales[pivot]:
             raise ValueError(
                 "Support stiffness matrix is singular or ill-conditioned; "
-                "the selected support layout cannot restrain all six rigid-body DOFs.")
+                "the selected layout cannot restrain all five modeled DOFs.")
         a[column], a[pivot] = a[pivot], a[column]
+        scales[column], scales[pivot] = scales[pivot], scales[column]
         divisor = a[column][column]
         for j in range(column, n + 1):
             a[column][j] /= divisor
@@ -156,8 +163,10 @@ def _solve_dense_system(matrix, vector, pivot_tolerance=1e-12):
                 continue
             for j in range(column, n + 1):
                 a[row][j] -= factor * a[column][j]
-    return [a[i][n] for i in range(n)]
-
+    solution = [a[i][n] for i in range(n)]
+    if not all(math.isfinite(value) for value in solution):
+        raise ValueError("Support stiffness solution is non-finite.")
+    return solution
 
 def analyze_bushing_support_rigidity(
         support_positions_mm, guide_axis, radial_stiffness_n_mm,
