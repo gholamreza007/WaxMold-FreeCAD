@@ -73,6 +73,18 @@ try:
           "User-positioned parting plane should preserve its requested offset")
     check(abs(positioned_proposal["offset"] - 2.0) < 1e-8,
           "Parting-plane proposal should report its projection coordinate")
+    from WaxMold.mold_blank import split_distance_from_parting_plane
+    linked_distance = split_distance_from_parting_plane(pattern, positioned_plane, App.Vector(0, 0, 1))
+    check(abs(linked_distance - 2.0) < 1e-8,
+          "Parting plane should provide its exact split distance to mold generation")
+    linked_group, linked_lower, linked_upper = create_two_plate_blank(
+        doc, pattern, App.Vector(0, 0, 1), 5.0, 5.0, parting_plane_obj=positioned_plane)
+    check(abs(linked_group.SplitDistanceFromMinimum.Value - 2.0) < 1e-8,
+          "Mold blank should preserve the linked parting-plane distance")
+    check(linked_group.SourcePartingPlane == positioned_plane,
+          "Mold group should retain its source parting-plane link")
+    check(linked_lower.Shape.isValid() and linked_upper.Shape.isValid(),
+          "Parting-plane-driven mold halves should be valid")
 
     silhouette, silhouette_details = find_silhouette_edge_candidates(
         pattern.Shape, App.Vector(0, 0, 1))
