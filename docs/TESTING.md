@@ -195,3 +195,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 The macro must be executed inside FreeCAD 1.0.x. GitHub Actions only compiles Python syntax; it does not exercise FreeCAD properties, B-rep booleans, surface sampling or geometric collision calculations. The CAM planner remains experimental until this runtime macro passes and the resulting paths are independently simulated.
 
 - Integrated CAM smoke coverage includes an allowance-based semi-finishing pass before final finishing, with the allowance stored on the plan.
+
+- Verify that the optimizer records path counts and nonnegative inter-path transfer reduction, and that path endpoint reversal preserves vector-list and wire geometry consistency.
