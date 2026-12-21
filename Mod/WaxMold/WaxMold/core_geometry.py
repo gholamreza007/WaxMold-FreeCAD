@@ -1136,20 +1136,20 @@ def analyze_slider_hardware_interference(doc, component_groups,
                 bushing = first if first_role == "guide-bushing" else second
                 if (getattr(rod, "GuideLayout", None) == getattr(bushing, "GuideLayout", None)
                         and getattr(rod, "GuideLayout", None) is not None):
-                    pair_clearance = 2.0 * float(bushing.InnerRadialClearance.Value)
+                    pair_clearance = float(bushing.InnerRadialClearance.Value)
                     clearance_basis = "designed-rod-to-bushing-inner-fit"
             elif roles == {"guide-bushing", "slider-carriage"}:
                 bushing = first if first_role == "guide-bushing" else second
                 carriage = first if first_role == "slider-carriage" else second
                 if getattr(bushing, "CarriagePlate", None) == carriage:
-                    pair_clearance = 2.0 * float(bushing.OuterRadialClearance.Value)
+                    pair_clearance = float(bushing.OuterRadialClearance.Value)
                     clearance_basis = "designed-bushing-to-carriage-outer-fit"
             elif roles == {"guide-rod", "slider-carriage"}:
                 rod = first if first_role == "guide-rod" else second
                 carriage = first if first_role == "slider-carriage" else second
                 if (getattr(rod, "GuideLayout", None) == getattr(carriage, "GuideLayout", None)
                         and getattr(rod, "GuideLayout", None) is not None):
-                    pair_clearance = 2.0 * float(carriage.GuideBoreRadialClearance.Value)
+                    pair_clearance = float(carriage.GuideBoreRadialClearance.Value)
                     clearance_basis = "designed-rod-to-carriage-bore-fit"
             boolean_ok = True
             try:
