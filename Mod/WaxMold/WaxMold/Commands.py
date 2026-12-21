@@ -27,6 +27,8 @@ from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object)
+from .slider_plate_bending import (analyze_simply_supported_plate,
+                                   create_plate_bending_assessment_object)
 from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
 from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
@@ -4154,3 +4156,129 @@ class AnalyzeSliderBoltGroupCommand:
 
 Gui.addCommand("WaxMold_AnalyzeSliderBoltGroup",
                AnalyzeSliderBoltGroupCommand())
+
+
+class AssessSliderPlateBendingCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Assess Slider Support Plate Bending",
+            "ToolTip": "Navier-series thin-plate bending and surface-stress screening under a finite load patch",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") for obj in selected) and
+                any(obj is not None and hasattr(obj, "Shape") and
+                    not obj.Shape.isNull() for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected if hasattr(obj, "GuideAxis")), None)
+            plate = next((obj for obj in selected
+                          if obj is not guide and hasattr(obj, "Shape") and
+                          not obj.Shape.isNull()), None)
+            if guide is None or plate is None:
+                raise ValueError("Select a slider guide layout and the support/carriage plate.")
+            normal = App.Vector(guide.GuideAxis.x, guide.GuideAxis.y, guide.GuideAxis.z)
+            if normal.Length <= 1e-12:
+                raise ValueError("The guide axis cannot define the plate normal.")
+            normal.normalize()
+            trial = App.Vector(1, 0, 0) if abs(normal.x) < 0.8 else App.Vector(0, 1, 0)
+            axis_u = trial - normal * trial.dot(normal)
+            axis_u.normalize()
+            axis_v = normal.cross(axis_u)
+            box = plate.Shape.BoundBox
+            center = box.Center
+            vertices = list(plate.Shape.Vertexes)
+            if not vertices:
+                raise ValueError("The selected plate has no accessible vertices.")
+            local_u = [(vertex.Point - center).dot(axis_u) for vertex in vertices]
+            local_v = [(vertex.Point - center).dot(axis_v) for vertex in vertices]
+            local_n = [(vertex.Point - center).dot(normal) for vertex in vertices]
+            length_x = max(local_u) - min(local_u)
+            length_y = max(local_v) - min(local_v)
+            thickness = max(local_n) - min(local_n)
+            if min(length_x, length_y, thickness) <= 1e-6:
+                raise ValueError("Could not derive positive plate dimensions from its CAD vertices.")
+            specs = [
+                ("Effective plate X span (mm):", length_x, 0.001, 1e9, 3),
+                ("Effective plate Y span (mm):", length_y, 0.001, 1e9, 3),
+                ("Plate thickness (mm):", thickness, 0.001, 1e6, 3),
+                ("Elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+                ("Poisson ratio:", 0.30, 0.001, 0.499, 4),
+                ("Total transverse load (N; signed):", 500.0, -1e12, 1e12, 3),
+                ("Load patch X width (mm):", max(0.1, length_x * 0.2), 0.001, 1e9, 3),
+                ("Load patch Y width (mm):", max(0.1, length_y * 0.2), 0.001, 1e9, 3),
+                ("Load patch center X from plate edge (mm):", length_x * 0.5, 0.0, 1e9, 3),
+                ("Load patch center Y from plate edge (mm):", length_y * 0.5, 0.0, 1e9, 3),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Plate bending", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            terms_x, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Plate bending",
+                "Navier series terms along X:", 40, 1, 2147483647, 1)
+            if not ok:
+                return
+            terms_y, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Plate bending",
+                "Navier series terms along Y:", 40, 1, 2147483647, 1)
+            if not ok:
+                return
+            grid, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Plate bending",
+                "Evaluation grid points per axis:", 21, 3, 10001, 1)
+            if not ok:
+                return
+            result = analyze_simply_supported_plate(
+                values[0], values[1], values[2], values[3], values[4],
+                values[5], values[6], values[7], values[8], values[9],
+                terms_x, terms_y, grid)
+            obj = create_plate_bending_assessment_object(
+                App.ActiveDocument, guide, plate, result)
+            report = [
+                "SIMPLY SUPPORTED RECTANGULAR PLATE — NAVIER SERIES",
+                "CAD plate: {}".format(plate.Label),
+                "Effective dimensions X/Y/thickness: {:.3f} / {:.3f} / {:.3f} mm".format(
+                    values[0], values[1], values[2]),
+                "Material E / Poisson ratio: {:.3f} GPa / {:.4f}".format(
+                    values[3], values[4]),
+                "Applied load: {:.3f} N".format(values[5]),
+                "Finite patch: {:.3f} × {:.3f} mm at ({:.3f}, {:.3f}) mm".format(
+                    values[6], values[7], values[8], values[9]),
+                "Series terms X/Y: {} / {}; evaluation grid: {} × {}".format(
+                    terms_x, terms_y, grid, grid),
+                "",
+                "Maximum absolute deflection: {:.6f} mm".format(
+                    result["maximum_absolute_deflection_mm"]),
+                "Deflection location: X {:.3f}, Y {:.3f} mm".format(
+                    *result["maximum_deflection_location_mm"]),
+                "Maximum surface von Mises stress: {:.3f} MPa".format(
+                    result["maximum_von_mises_surface_stress_mpa"]),
+                "Stress location: X {:.3f}, Y {:.3f} mm".format(
+                    *result["maximum_stress_location_mm"]),
+                "Maximum |Mx| / |My| / |Mxy|: {:.3f} / {:.3f} / {:.3f} N·m/m".format(
+                    result["maximum_abs_moment_x_n_m_per_m"],
+                    result["maximum_abs_moment_y_n_m_per_m"],
+                    result["maximum_abs_twisting_moment_n_m_per_m"]),
+                "",
+                "Assessment object: {}".format(obj.Name),
+                result["limitations"],
+            ]
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Plate bending", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Plate bending", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderPlateBending",
+               AssessSliderPlateBendingCommand())
