@@ -564,11 +564,14 @@ try:
         curve_deflection=0.1)
     check(curved_feed_sweep.SegmentCount > 2 and
           curved_feed_sweep.DiscretizedPointCount > 4 and
-          curved_feed_sweep.CurveDeflection.Value == 0.1 and
+          curved_feed_sweep.CurvedEdgeCount == 1 and
+          abs(curved_feed_sweep.CurveDeflection.Value - 0.1) < 1e-9 and
+          abs(curved_feed_sweep.CurveApproximationMargin.Value - 0.1) < 1e-9 and
+          abs(curved_feed_sweep.EffectiveClearanceThreshold.Value - 0.1) < 1e-9 and
           curved_feed_sweep.PathLength.Value >
               (curved_finish - curved_start).Length and
           curved_feed_sweep.PathObject == curved_feed_path,
-          "Curved B-rep feed paths should be discretized within the configured chord deflection")
+          "Curved B-rep feed paths should be discretized and add their chord error to the clearance threshold")
     disconnected_path_rejected = False
     disconnected_path = doc.addObject("Part::Feature", "DisconnectedToolFeedPath")
     disconnected_path.Shape = Part.makeCompound([
