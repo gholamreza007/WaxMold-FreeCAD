@@ -236,7 +236,7 @@ class AnalyzeUndercutsCommand:
                       "Connected candidate regions: {}".format(len(region_objects))]
             for region in region_objects:
                 report.append("Region {}: faces [{}], area {:.3f} mm²".format(
-                    region.RegionId, region.CandidateFaceIndices, region.Area.Value))
+                    region.RegionId, region.CandidateFaceIndices, region.AreaMm2))
             report.extend(["", result["note"]])
             QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
