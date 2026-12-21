@@ -182,3 +182,14 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - Integrated machining suite smoke coverage: deterministic Fibonacci-sphere vectors must be unit length and cover both hemispheres; a simple block then runs the combined multi-direction, cylindrical-feature, narrow-gap and internal-radius screens and verifies all child reports are linked and a best sampled axis is recorded. The macro must be executed in FreeCAD 1.0.x; CI syntax compilation does not exercise Part/OpenCascade geometry.
+
+
+## CAM planner smoke coverage
+
+- Create a user-dimensioned flat-endmill tool record and verify its enumeration and dimensions.
+- Generate fixed-axis planar surface-finishing paths on a test block.
+- Create a nominal cutter sweep and separate cutter/shank/holder swept envelopes; verify that the collision report completes.
+- Generate a bounded-sample 2.5D raster roughing candidate from a larger stock block around the test part.
+- Run the remaining-stock Boolean estimate and verify nonnegative volume properties.
+
+The macro must be executed inside FreeCAD 1.0.x. GitHub Actions only compiles Python syntax; it does not exercise FreeCAD properties, B-rep booleans, surface sampling or geometric collision calculations. The CAM planner remains experimental until this runtime macro passes and the resulting paths are independently simulated.
