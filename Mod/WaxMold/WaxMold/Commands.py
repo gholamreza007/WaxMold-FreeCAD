@@ -22,6 +22,7 @@ from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
+from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
 from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
 from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
@@ -3847,3 +3848,105 @@ class AssessSliderAssemblyStiffnessCommand:
 
 Gui.addCommand("WaxMold_AssessSliderAssemblyStiffness",
                AssessSliderAssemblyStiffnessCommand())
+
+
+class AnalyzeSliderBushingSupportRigidityCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Slider Support Rigidity (6-DOF)",
+            "ToolTip": "Solve carriage translation and rotation from discrete bushing radial stiffness",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") and hasattr(obj, "GuideCenterlineSpacing")
+                    for obj in Gui.Selection.getSelection()))
+
+    def Activated(self):
+        try:
+            guide = next((obj for obj in Gui.Selection.getSelection()
+                          if hasattr(obj, "GuideAxis") and hasattr(obj, "GuideCenterlineSpacing")), None)
+            if guide is None:
+                raise ValueError("Select a slider guide layout.")
+            axis = guide.GuideAxis
+            axis_vector = App.Vector(axis.x, axis.y, axis.z)
+            if axis_vector.Length <= 1e-12:
+                raise ValueError("The selected guide axis is invalid.")
+            axis_vector.normalize()
+            trial = App.Vector(1, 0, 0) if abs(axis_vector.x) < 0.8 else App.Vector(0, 1, 0)
+            e1 = trial - axis_vector * trial.dot(axis_vector)
+            e1.normalize()
+            e2 = axis_vector.cross(e1)
+            lateral_spacing, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — 6-DOF support rigidity",
+                "Distance between guide centerlines (mm):",
+                float(guide.GuideCenterlineSpacing.Value), 0.001, 1e9, 3)
+            if not ok:
+                return
+            bearing_spacing, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — 6-DOF support rigidity",
+                "Distance between front and rear bushing centers along guide axis (mm):",
+                max(1.0, float(guide.GuideLength.Value) * 0.5), 0.001, 1e9, 3)
+            if not ok:
+                return
+            radial_k, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — 6-DOF support rigidity",
+                "Radial stiffness of EACH bushing (N/mm; use measured/catalog value):",
+                10000.0, 0.001, 1e12, 3)
+            if not ok:
+                return
+            labels = [
+                ("Applied force X (N):", 0.0),
+                ("Applied force Y (N):", 500.0),
+                ("Applied force Z (N):", 0.0),
+                ("Applied moment X (N·m):", 0.0),
+                ("Applied moment Y (N·m):", 0.0),
+                ("Applied moment Z (N·m):", 0.0),
+            ]
+            loads = []
+            for label, default in labels:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — 6-DOF support rigidity",
+                    label, default, -1e12, 1e12, 4)
+                if not ok:
+                    return
+                loads.append(value)
+            positions = []
+            for side in (-0.5, 0.5):
+                for end in (-0.5, 0.5):
+                    point = e1 * (side * lateral_spacing) + axis_vector * (end * bearing_spacing)
+                    positions.append((point.x, point.y, point.z))
+            result = analyze_bushing_support_rigidity(
+                positions,
+                (axis_vector.x, axis_vector.y, axis_vector.z),
+                radial_k, loads[:3], loads[3:])
+            obj = create_slider_support_rigidity_object(
+                App.ActiveDocument, guide, result)
+            report = [
+                "RIGID-CARRIAGE / RADIAL-BUSHING SUPPORT MODEL",
+                "Support count: {}".format(result["support_count"]),
+                "Radial stiffness per bushing: {:.3f} N/mm".format(
+                    result["radial_stiffness_each_n_mm"]),
+                "",
+                "Translation X/Y/Z: {:.6f}, {:.6f}, {:.6f} mm".format(
+                    *result["translation_mm"]),
+                "Translation magnitude: {:.6f} mm".format(
+                    result["translation_magnitude_mm"]),
+                "Rotation X/Y/Z: {:.6f}, {:.6f}, {:.6f} mrad".format(
+                    *result["rotation_mrad"]),
+                "Rotation magnitude: {:.6f} mrad".format(
+                    result["rotation_magnitude_mrad"]),
+                "",
+                "Assessment object: {}".format(obj.Name),
+                result["limitations"],
+            ]
+            QtGui.QMessageBox.information(
+                None, "WaxMold — 6-DOF support rigidity", "\\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — 6-DOF support rigidity", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeSliderBushingSupportRigidity",
+               AnalyzeSliderBushingSupportRigidityCommand())
