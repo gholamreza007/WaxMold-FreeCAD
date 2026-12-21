@@ -28,6 +28,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_conservative_tool_collision_envelope,
                             create_conservative_tool_assembly_envelope,
                             analyze_tool_assembly_approach_sweep,
+                            analyze_tool_assembly_polyline_sweep,
                             analyze_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
@@ -2029,6 +2030,53 @@ class AnalyzeToolAssemblyApproachSweepCommand:
 
 Gui.addCommand("WaxMold_AnalyzeToolAssemblyApproachSweep",
                AnalyzeToolAssemblyApproachSweepCommand())
+
+
+class AnalyzeToolAssemblyPolylineFeedCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Tool Assembly Polyline Feed",
+                "ToolTip": "Check cutter, shank, neck and holder along a selected straight-segment feed wire",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            envelope = next((item for item in selected
+                             if hasattr(item, "MachiningReport") and
+                             hasattr(item, "ComponentEnvelopeTypes")), None)
+            path = next((item for item in selected
+                         if item != envelope and hasattr(item, "Shape") and
+                         len(getattr(item.Shape, "Wires", [])) == 1), None)
+            if envelope is None or path is None:
+                raise ValueError("Select one conservative tool assembly envelope and one open Part wire. Other selected solids are treated as obstacles.")
+            obstacles = [item for item in selected if item not in (envelope, path)]
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Polyline feed sweep",
+                "Required clearance (mm):", 0.0, 0.0, 1000.0, 3)
+            if not ok:
+                return
+            result = analyze_tool_assembly_polyline_sweep(
+                App.ActiveDocument, envelope, path, obstacles, clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Polyline feed sweep",
+                "Status: {}\\n".format(result.AnalysisStatus) +
+                "Segments: {}\\n".format(result.SegmentCount) +
+                "Path length: {:.3f} mm\\n".format(result.PathLength.Value) +
+                "Collisions: {}\\n".format(result.CollisionCount) +
+                "Clearance violations: {}\\n".format(result.ClearanceViolationCount) +
+                "Incomplete checks: {}\\n\\n".format(result.UnavailableCheckCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Polyline feed sweep", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeToolAssemblyPolylineFeed",
+               AnalyzeToolAssemblyPolylineFeedCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
