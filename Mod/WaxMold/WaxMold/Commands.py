@@ -17,7 +17,9 @@ from .parting_optimizer import rank_planar_parting_candidates
 from .auto_pull_direction import (rank_pull_directions,
                                   create_pull_direction_ranking_object)
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
-from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)\nfrom .opening_sequence import plan_mold_opening_sequence
+from .motion_analysis import (analyze_translation_motion,
+                              analyze_polyline_motion)
+from .opening_sequence import plan_mold_opening_sequence
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
@@ -3914,9 +3916,12 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                 ("Applied force X (N):", 0.0),
                 ("Applied force Y (N):", 500.0),
                 ("Applied force Z (N):", 0.0),
-                ("Applied moment X (N·m):", 0.0),
-                ("Applied moment Y (N·m):", 0.0),
-                ("Applied moment Z (N·m):", 0.0),
+                ("Load application offset X from carriage reference (mm):", 0.0),
+                ("Load application offset Y from carriage reference (mm):", 0.0),
+                ("Load application offset Z from carriage reference (mm):", 0.0),
+                ("Additional applied couple X (N·m):", 0.0),
+                ("Additional applied couple Y (N·m):", 0.0),
+                ("Additional applied couple Z (N·m):", 0.0),
             ]
             loads = []
             for label, default in labels:
@@ -3926,6 +3931,13 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                 if not ok:
                     return
                 loads.append(value)
+            force_vector = App.Vector(loads[0], loads[1], loads[2])
+            offset_vector = App.Vector(loads[3], loads[4], loads[5]) / 1000.0
+            eccentric_moment = offset_vector.cross(force_vector)
+            applied_moment = (
+                eccentric_moment.x + loads[6],
+                eccentric_moment.y + loads[7],
+                eccentric_moment.z + loads[8])
             core = getattr(guide, "CoreInsert", None)
             if core is not None and hasattr(core, "Shape") and not core.Shape.isNull():
                 reference = core.Shape.BoundBox.Center
@@ -3940,7 +3952,7 @@ class AnalyzeSliderBushingSupportRigidityCommand:
             result = analyze_bushing_support_rigidity(
                 positions,
                 (axis_vector.x, axis_vector.y, axis_vector.z),
-                radial_k, loads[:3], loads[3:],
+                radial_k, loads[:3], applied_moment,
                 (reference.x, reference.y, reference.z))
             obj = create_slider_support_rigidity_object(
                 App.ActiveDocument, guide, result)
@@ -3949,6 +3961,10 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                 "Support count: {}".format(result["support_count"]),
                 "Radial stiffness per bushing: {:.3f} N/mm".format(
                     result["radial_stiffness_each_n_mm"]),
+                "Eccentric force moment X/Y/Z: {:.4f}, {:.4f}, {:.4f} N·m".format(
+                    eccentric_moment.x, eccentric_moment.y, eccentric_moment.z),
+                "Total applied moment X/Y/Z: {:.4f}, {:.4f}, {:.4f} N·m".format(
+                    *applied_moment),
                 "",
                 "Translation X/Y/Z: {:.6f}, {:.6f}, {:.6f} mm".format(
                     *result["translation_mm"]),
