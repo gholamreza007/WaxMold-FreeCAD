@@ -1025,3 +1025,170 @@ def create_core_mount_fasteners(doc, mount_carriage_obj, flange_obj,
         nuts.append(nut)
     doc.recompute()
     return group, bolts, nuts
+
+
+
+
+def _flatten_group_shapes(group_obj):
+    """Return unique leaf document objects in a group that expose a Shape."""
+    found = []
+    seen = set()
+    def visit(obj):
+        if obj is None or getattr(obj, "Name", None) in seen:
+            return
+        name = getattr(obj, "Name", None)
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                visit(child)
+        elif hasattr(obj, "Shape"):
+            shape = obj.Shape
+            if shape is not None and not shape.isNull():
+                found.append(obj)
+    for child in getattr(group_obj, "Group", []):
+        visit(child)
+    return found
+
+
+def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
+                                   sample_count=21, required_clearance=0.0,
+                                   volume_tolerance=1e-7):
+    """Sample a complete slider assembly translation against a fixed frame.
+
+    The moving group must contain a generated WaxMold core with Travel and
+    TravelDirection properties. Every shaped leaf in the moving group is
+    translated together from 0 through the core travel. Every moving/fixed
+    object pair is checked at every sample. This is discrete position sampling,
+    not a continuous swept-volume proof.
+    """
+    if moving_group is None or fixed_group is None or moving_group == fixed_group:
+        raise ValueError("Two distinct moving-assembly and fixed-frame groups are required.")
+    moving = _flatten_group_shapes(moving_group)
+    fixed = _flatten_group_shapes(fixed_group)
+    if not moving or not fixed:
+        raise ValueError("Both groups must contain at least one valid shape object.")
+    core = getattr(moving_group, "CoreInsert", None)
+    if core is None:
+        core = next((obj for obj in moving
+                     if hasattr(obj, "TravelDirection") and hasattr(obj, "Travel")), None)
+    if core is None:
+        raise ValueError("Moving group must link to or contain a generated WaxMold core.")
+    direction = normalized(core.TravelDirection)
+    stroke = float(core.Travel.Value)
+    count = int(sample_count)
+    clearance = float(required_clearance)
+    tolerance = float(volume_tolerance)
+    if stroke <= 0 or count < 2 or clearance < 0 or tolerance < 0:
+        raise ValueError("Stroke must be positive, sample count at least 2, and tolerances non-negative.")
+    if set(obj.Name for obj in moving).intersection(obj.Name for obj in fixed):
+        raise ValueError("An object cannot belong to both moving and fixed groups.")
+
+    minimum_distance = None
+    collision_count = 0
+    clearance_count = 0
+    tested_pairs = 0
+    first_issue_position = None
+    worst_pair = ""
+    report_lines = []
+    collision_shapes = []
+    step_records = []
+    for sample_index in range(count):
+        fraction = float(sample_index) / float(count - 1)
+        position = stroke * fraction
+        translation = direction * position
+        step_collisions = 0
+        step_clearances = 0
+        for moving_obj in moving:
+            moved_shape = moving_obj.Shape.copy()
+            moved_shape.translate(translation)
+            for fixed_obj in fixed:
+                tested_pairs += 1
+                fixed_shape = fixed_obj.Shape
+                common = moved_shape.common(fixed_shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+                try:
+                    distance = float(moved_shape.distToShape(fixed_shape)[0])
+                except Exception:
+                    distance = None
+                if overlap > tolerance:
+                    collision_count += 1
+                    step_collisions += 1
+                    if first_issue_position is None:
+                        first_issue_position = position
+                        worst_pair = "{} / {}".format(moving_obj.Label, fixed_obj.Label)
+                    if not common.isNull() and common.Volume > tolerance:
+                        collision_shapes.append(common)
+                elif distance is not None:
+                    if minimum_distance is None or distance < minimum_distance:
+                        minimum_distance = distance
+                    if distance + 1e-7 < clearance:
+                        clearance_count += 1
+                        step_clearances += 1
+                        if first_issue_position is None:
+                            first_issue_position = position
+                            worst_pair = "{} / {}".format(moving_obj.Label, fixed_obj.Label)
+                else:
+                    report_lines.append(
+                        "Distance unavailable at {:.4f} mm: {} / {}".format(
+                            position, moving_obj.Label, fixed_obj.Label))
+        step_records.append((position, step_collisions, step_clearances))
+    if collision_count:
+        status = "collision"
+    elif clearance_count:
+        status = "clearance-violation"
+    else:
+        status = "clear-at-sampled-positions"
+    report_lines.insert(0, "Motion analysis status: {}".format(status))
+    report_lines.insert(1, "Stroke: {:.4f} mm; samples: {}".format(stroke, count))
+    report_lines.insert(2, "Moving shapes: {}; fixed shapes: {}".format(len(moving), len(fixed)))
+    report_lines.insert(3, "Pair checks: {}; collision events: {}; clearance events: {}".format(
+        tested_pairs, collision_count, clearance_count))
+    report_lines.insert(4, "Minimum sampled clearance: {}".format(
+        "unavailable" if minimum_distance is None else "{:.6f} mm".format(minimum_distance)))
+    report_lines.insert(5, "First issue: {}".format(
+        "none" if first_issue_position is None else
+        "{:.4f} mm — {}".format(first_issue_position, worst_pair)))
+    for position, collisions, clearances in step_records:
+        if collisions or clearances:
+            report_lines.append("At {:.4f} mm: {} collision(s), {} clearance violation(s)".format(
+                position, collisions, clearances))
+
+    result_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderMotionAnalysis")
+    result_group.Label = "Slider motion analysis — {}".format(moving_group.Label)
+    properties = (
+        ("MovingAssembly", "App::PropertyLink", moving_group),
+        ("FixedFrame", "App::PropertyLink", fixed_group),
+        ("CoreInsert", "App::PropertyLink", core),
+        ("TravelDirection", "App::PropertyVector", direction),
+        ("StrokeLength", "App::PropertyLength", stroke),
+        ("SampleCount", "App::PropertyInteger", count),
+        ("RequiredClearance", "App::PropertyLength", clearance),
+        ("MovingShapeCount", "App::PropertyInteger", len(moving)),
+        ("FixedShapeCount", "App::PropertyInteger", len(fixed)),
+        ("PairCheckCount", "App::PropertyInteger", tested_pairs),
+        ("CollisionEventCount", "App::PropertyInteger", collision_count),
+        ("ClearanceViolationCount", "App::PropertyInteger", clearance_count),
+        ("MinimumSampledClearance", "App::PropertyLength",
+         -1.0 if minimum_distance is None else minimum_distance),
+        ("FirstIssuePosition", "App::PropertyLength",
+         -1.0 if first_issue_position is None else first_issue_position),
+        ("WorstPair", "App::PropertyString", worst_pair),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report_lines),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Discrete translation samples only; no continuous collision proof, deformation, dynamics or contact mechanics."),
+    )
+    for prop, typ, value in properties:
+        result_group.addProperty(typ, prop, "WaxMold")
+        setattr(result_group, prop, value)
+    if collision_shapes:
+        marker = doc.addObject("Part::Feature", "WaxMoldSliderCollisionMarkers")
+        marker.Label = "Slider collision markers"
+        marker.Shape = Part.makeCompound(collision_shapes)
+        marker.ViewObject.ShapeColor = (1.0, 0.05, 0.05)
+        marker.ViewObject.Transparency = 35
+        result_group.addObject(marker)
+    doc.recompute()
+    return result_group
