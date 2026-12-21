@@ -71,3 +71,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - The slider hardware interference checker recognizes linked guide-rod/bushing, bushing/carriage and rod/carriage interfaces. It uses each generated component's stored **radial** clearance as the required surface-to-surface gap for that interface; unrelated pairs use the user-entered global fallback. Pair reports identify which rule was applied. This remains a geometric fit-screening aid: it does not evaluate ISO fit classes, tolerance stacks, thermal expansion, lubrication, wear, loads or structural behavior.
+
+
+- `analyze_slider_guide_alignment`: checks the two generated guide rods for mutual angular alignment, deviation from the guide-layout axis, centerline spacing and consistency of their nominal cylindrical geometry. Stop collars and split stop collars now carry role and radial-clearance metadata; the pairwise interference checker recognizes their guide-rod fit. Core-mount flange and carriage roles are tagged so their intended mating contact is not assigned a nonzero minimum clearance.
