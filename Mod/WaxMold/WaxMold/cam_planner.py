@@ -1441,18 +1441,19 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("OperationRecommendations", "App::PropertyStringList", recommendations),
         ("OperationSequence", "App::PropertyStringList", [
             "1. Coarse 2.5D stock raster roughing when a stock solid and flat-endmill are supplied.",
-            "2. Geometric remaining-stock estimation from all generated cutter sweeps (not adaptive rest roughing).",
-            "3. Bore drilling / reaming candidates where recognized.",
-            "4. Greedy nearest-endpoint path ordering and path reversal within each tool/operation group.",
-            "5. Semi-finishing paths with user-specified stock allowance when enabled, followed by final surface finishing paths.",
-            "6. Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
+            "2. Bore drilling and then reaming centerline candidates where compatible tools and full cylindrical bores are recognized.",
+            "3. Optional semi-finishing with user-specified allowance.",
+            "4. Final surface finishing paths.",
+            "5. Greedy nearest-endpoint path ordering and path reversal within each tool/operation group.",
+            "6. Remaining-stock Boolean estimation and collision/accessibility reports.",
+            "Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
         ]),
         ("AnalysisStatus", "App::PropertyString", plan_status),
         ("ScopeLimitations", "App::PropertyStringList", [
             "Stock roughing is a coarse 2.5D sampled raster when a stock solid is supplied; pocket/adaptive offset strategies, linking moves, ramping and rest-material adaptive clearing are not generated.",
             "The integrated plan also includes full-sphere sampled planar access screening and best-direction face coverage; curved-face access remains dependent on the generated 5-axis surface path and is not fully proven.",
             "5-axis tool assembly sweeps subdivide axis changes and apply a conservative angular clearance margin; they are not an exact continuous simultaneous-axis proof or machine kinematic solution.",
-            "Cutter sweeps use nominal cylindrical cutting envelopes; actual flute geometry, tool runout and cutting-edge engagement are not modeled.",
+            "Cutter sweeps use nominal parametric cylinders, cones, frusta and spherical heads; actual flute geometry, tool runout and cutting-edge engagement are not modeled.",
             "Remaining stock is a Boolean estimate based on supplied stock, target and generated raster/finish/drill sweeps; it is not a full rest-machining optimizer.",
             "No feeds/speeds, cutting forces, deflection, chatter, thermal, tolerance, tool-life or surface-quality optimization is performed.",
             "No machine-specific NC/G-code or postprocessor output is generated."
