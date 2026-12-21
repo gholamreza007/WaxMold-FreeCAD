@@ -1,4 +1,5 @@
 """GUI commands for the WaxMold workbench."""
+import math
 import FreeCAD as App
 import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
@@ -2551,8 +2552,7 @@ class CreateCAMToolDefinitionCommand:
                     neck_max = cutting - head_dia * 0.5
                 elif kind == "dovetail":
                     taper = ((head_dia - neck_dia) * 0.5 /
-                             max(__import__("math").tan(
-                                 __import__("math").radians(included_angle * 0.5)), 1e-8))
+                             max(math.tan(math.radians(included_angle * 0.5)), 1e-8))
                     neck_max = cutting - taper
                 elif kind == "t-slot":
                     neck_max = cutting - 0.01
