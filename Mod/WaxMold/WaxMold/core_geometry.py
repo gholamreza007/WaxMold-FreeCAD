@@ -2851,8 +2851,9 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         holder_marker.Shape = Part.makeCompound(holder_markers)
         holder_marker.ViewObject.ShapeColor = (1.0, 0.25, 0.05)
         result.addObject(holder_marker)
-    status = ("machining-access-blocked" if blocked else
-              "machining-access-clear" if accessible else "no-qualifying-planar-faces")
+    status = ("machining-access-blocked" if blocked_samples else
+              "machining-access-clear" if accessible_samples else
+              "no-qualifying-planar-faces")
     values = (
         ("SourceObject", "App::PropertyLink", source_obj),
         ("ApproachDirection", "App::PropertyVector", direction),
