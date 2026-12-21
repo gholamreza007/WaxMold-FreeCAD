@@ -1615,16 +1615,32 @@ class AnalyzePlanarMachiningDirectionsCommand:
                     None, "WaxMold — Direction comparison", "Bullnose corner radius (mm):",
                     1.0, 0.01, diameter / 2.0 - 0.001, 2)
                 if not ok: return
+            neck_diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Neck diameter (mm; 0 disables):",
+                0.0, 0.0, 1000.0, 2)
+            if not ok: return
+            neck_length = neck_clearance = 0.0
+            if neck_diameter > 0:
+                neck_length, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison", "Neck length behind exposed cutter (mm):",
+                    20.0, 0.1, 5000.0, 2)
+                if not ok: return
+                neck_clearance, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison", "Neck radial clearance (mm):",
+                    0.5, 0.0, 50.0, 2)
+                if not ok: return
             result = analyze_planar_machining_directions(
                 App.ActiveDocument, source, axes, diameter, reach, obstacles,
                 angle, clearance, holder_diameter, holder_length,
-                holder_clearance, 1e-7, profile, corner_radius)
+                holder_clearance, 1e-7, profile, corner_radius,
+                neck_diameter, neck_length, neck_clearance)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
-                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nHolder-blocked results: {}\\n\\n".format(
+                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
                     result.AnalysisStatus, result.CandidateDirectionCount,
                     result.AccessibleFaceCountTotal, result.BlockedFaceCountTotal,
+                    result.NeckBlockedFaceCountTotal,
                     result.HolderBlockedFaceCountTotal) +
                 "\\n".join(result.Report))
         except Exception as exc:
