@@ -2924,6 +2924,138 @@ def create_conservative_tool_collision_envelope(doc, machining_report):
     doc.recompute()
     return result
 
+
+def create_conservative_tool_assembly_envelope(doc, machining_report):
+    """Build a conservative axial envelope for the modeled cutter, shank, neck and holder.
+
+    Flute valleys and neck reliefs are intentionally filled. The result is a
+    compound of coaxial solids at the selected preview sample; it is not a
+    swept toolpath and does not include an unmodeled spindle or machine head.
+    """
+    required = ("PreviewSampleAvailable", "PreviewTipPoint",
+                "PreviewDirection", "ToolDiameter", "ToolReach",
+                "ToolProfile", "RadialClearance", "FluteLength",
+                "ShankDiameter", "ShankLength", "ShankTransitionLength",
+                "ShankRadialClearance", "NeckDiameter", "NeckLength",
+                "NeckRadialClearance", "HolderDiameter", "HolderLength",
+                "HolderRadialClearance")
+    if machining_report is None or any(
+            not hasattr(machining_report, name) for name in required):
+        raise ValueError("Select a complete WaxMold planar machining-access report.")
+    if not machining_report.PreviewSampleAvailable:
+        raise ValueError("The machining report has no valid preview sample.")
+
+    direction = normalized(machining_report.PreviewDirection)
+    tip = machining_report.PreviewTipPoint
+    diameter = float(machining_report.ToolDiameter.Value)
+    reach = float(machining_report.ToolReach.Value)
+    flute_length = float(machining_report.FluteLength.Value)
+    cutter_clearance = float(machining_report.RadialClearance.Value)
+    shank_diameter = float(machining_report.ShankDiameter.Value)
+    shank_length = float(machining_report.ShankLength.Value)
+    transition_length = float(machining_report.ShankTransitionLength.Value)
+    shank_clearance = float(machining_report.ShankRadialClearance.Value)
+    neck_diameter = float(machining_report.NeckDiameter.Value)
+    neck_length = float(machining_report.NeckLength.Value)
+    neck_clearance = float(machining_report.NeckRadialClearance.Value)
+    holder_diameter = float(machining_report.HolderDiameter.Value)
+    holder_length = float(machining_report.HolderLength.Value)
+    holder_clearance = float(machining_report.HolderRadialClearance.Value)
+    values = (diameter, reach, flute_length, cutter_clearance, shank_diameter,
+              shank_length, transition_length, shank_clearance, neck_diameter,
+              neck_length, neck_clearance, holder_diameter, holder_length,
+              holder_clearance)
+    if (any(value < -1e-7 for value in values) or diameter <= 0 or
+            reach <= 0 or flute_length <= 0 or flute_length > reach + 1e-7 or
+            shank_length + flute_length + transition_length > reach + 1e-5 or
+            ((shank_length > 1e-7 or transition_length > 1e-7) and
+             shank_diameter <= 0) or
+            ((neck_diameter <= 1e-7) != (neck_length <= 1e-7)) or
+            ((holder_diameter <= 1e-7) != (holder_length <= 1e-7))):
+        raise ValueError("Machining report contains inconsistent axial tool dimensions.")
+
+    parts = []
+    cutter = _make_cutter_access_envelope(
+        direction, tip, flute_length,
+        0.5 * diameter + cutter_clearance,
+        str(machining_report.ToolProfile).strip().lower().replace("_", "-"),
+        float(machining_report.CornerRadius.Value)
+        if hasattr(machining_report, "CornerRadius") else 0.0)
+    if cutter.isNull() or not cutter.isValid() or not cutter.Solids:
+        raise ValueError("Conservative cutter envelope is invalid.")
+    parts.append(cutter)
+
+    flute_start = tip - direction * flute_length
+    shank_radius = (0.5 * shank_diameter + shank_clearance
+                    if shank_diameter > 0 else
+                    0.5 * diameter + cutter_clearance)
+    if transition_length > 1e-7:
+        transition = Part.makeCone(
+            0.5 * diameter + cutter_clearance, shank_radius,
+            transition_length, flute_start, -direction)
+        if transition.isNull() or not transition.isValid() or not transition.Solids:
+            raise ValueError("Conservative cutter-to-shank transition is invalid.")
+        parts.append(transition)
+
+    if shank_length > 1e-7:
+        shank_start = tip - direction * reach
+        shank = Part.makeCylinder(
+            shank_radius, shank_length, shank_start, direction)
+        if shank.isNull() or not shank.isValid() or not shank.Solids:
+            raise ValueError("Conservative shank envelope is invalid.")
+        parts.append(shank)
+
+    if neck_length > 1e-7:
+        neck_radius = 0.5 * neck_diameter + neck_clearance
+        neck_start = tip - direction * (reach + neck_length)
+        # Fill any modeled relief/taper reductions to avoid optimistic clearance.
+        neck = Part.makeCylinder(neck_radius, neck_length, neck_start, direction)
+        if neck.isNull() or not neck.isValid() or not neck.Solids:
+            raise ValueError("Conservative full-diameter neck envelope is invalid.")
+        parts.append(neck)
+
+    if holder_length > 1e-7:
+        rear_offset = reach + neck_length
+        holder_start = tip - direction * (rear_offset + holder_length)
+        holder = Part.makeCylinder(
+            0.5 * holder_diameter + holder_clearance,
+            holder_length, holder_start, direction)
+        if holder.isNull() or not holder.isValid() or not holder.Solids:
+            raise ValueError("Conservative holder envelope is invalid.")
+        parts.append(holder)
+
+    compound = Part.makeCompound(parts)
+    if compound.isNull() or not compound.isValid() or not compound.Solids:
+        raise ValueError("Composite conservative tool assembly envelope is invalid.")
+    result = doc.addObject("Part::Feature", "WaxMoldConservativeToolAssemblyEnvelope")
+    result.Label = "Conservative tool assembly envelope — {}".format(
+        machining_report.Label)
+    result.Shape = compound
+    properties = (
+        ("MachiningReport", "App::PropertyLink", machining_report),
+        ("ComponentEnvelopeCount", "App::PropertyInteger", len(parts)),
+        ("CutterDiameter", "App::PropertyLength", diameter),
+        ("FluteLength", "App::PropertyLength", flute_length),
+        ("ShankLength", "App::PropertyLength", shank_length),
+        ("ShankTransitionLength", "App::PropertyLength", transition_length),
+        ("NeckDiameter", "App::PropertyLength", neck_diameter),
+        ("NeckLength", "App::PropertyLength", neck_length),
+        ("HolderDiameter", "App::PropertyLength", holder_diameter),
+        ("HolderLength", "App::PropertyLength", holder_length),
+        ("ToolAxis", "App::PropertyVector", direction),
+        ("PreviewTipPoint", "App::PropertyVector", tip),
+        ("GeometryMeaning", "App::PropertyString",
+         "Conservative coaxial final-position compound: cutter, optional shank transition, shank, full-diameter neck and holder. Flute valleys and neck relief/tapers are filled. No spindle, machine head, rotary motion or swept toolpath is included."),
+    )
+    for name, kind, value in properties:
+        result.addProperty(kind, name, "WaxMold")
+        setattr(result, name, value)
+    result.ViewObject.ShapeColor = (0.95, 0.42, 0.12)
+    result.ViewObject.Transparency = 78
+    doc.recompute()
+    return result
+
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
