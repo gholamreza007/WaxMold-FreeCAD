@@ -708,7 +708,7 @@ class CreateCoreMountFlangeCommand:
                 ("Flange thickness (mm):", 8.0, 0.5, 500.0, 2),
                 ("Core aperture clearance (mm):", 0.5, 0.0, 50.0, 2),
                 ("Outer edge margin (mm):", 5.0, 0.1, 100.0, 2),
-                ("Minimum material web (mm):", 3.0, 0.1, 100.0, 2),
+                ("Minimum material web (mm):", 1.5, 0.1, 100.0, 2),
             ]
             values = []
             for label, default, minimum, maximum, decimals in specs:
