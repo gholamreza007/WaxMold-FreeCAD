@@ -1498,6 +1498,20 @@ class AnalyzePlanarMachiningAccessCommand:
             if not ok: return
             reach, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Effective cutting length / exposed cutter reach (mm):", 30.0, 0.1, 5000.0, 2)
             if not ok: return
+            flute_length, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Machining access",
+                "Flute / cutting-edge length (mm; must not exceed exposed reach):",
+                min(20.0, reach), 0.1, reach, 2)
+            if not ok: return
+            shank_diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Machining access",
+                "Shank diameter (mm; 0 only when flute length equals exposed reach):",
+                diameter, 0.0, 1000.0, 2)
+            if not ok: return
+            shank_clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Machining access", "Shank radial clearance (mm):",
+                0.5, 0.0, 50.0, 2)
+            if not ok: return
             angle, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Face-normal angular tolerance (degrees):", 5.0, 0.0, 89.0, 1)
             if not ok: return
             clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Radial tool-envelope clearance (mm):", 0.5, 0.0, 50.0, 2)
@@ -1541,7 +1555,7 @@ class AnalyzePlanarMachiningAccessCommand:
                 diameter, reach, obstacles, angle, clearance,
                 1e-7, holder_diameter, holder_length, holder_clearance,
                 profile, corner_radius, neck_diameter, neck_length,
-                neck_clearance)
+                neck_clearance, flute_length, shank_diameter, shank_clearance)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
@@ -1579,6 +1593,20 @@ class AnalyzePlanarMachiningDirectionsCommand:
             reach, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Direction comparison", "Effective cutting length / exposed cutter reach (mm):",
                 30.0, 0.1, 5000.0, 2)
+            if not ok: return
+            flute_length, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison",
+                "Flute / cutting-edge length (mm; must not exceed exposed reach):",
+                min(20.0, reach), 0.1, reach, 2)
+            if not ok: return
+            shank_diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison",
+                "Shank diameter (mm; 0 only when flute length equals exposed reach):",
+                diameter, 0.0, 1000.0, 2)
+            if not ok: return
+            shank_clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Shank radial clearance (mm):",
+                0.5, 0.0, 50.0, 2)
             if not ok: return
             angle, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Direction comparison", "Face-normal angular tolerance (degrees):",
@@ -1633,7 +1661,8 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 App.ActiveDocument, source, axes, diameter, reach, obstacles,
                 angle, clearance, holder_diameter, holder_length,
                 holder_clearance, 1e-7, profile, corner_radius,
-                neck_diameter, neck_length, neck_clearance)
+                neck_diameter, neck_length, neck_clearance,
+                flute_length, shank_diameter, shank_clearance)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
