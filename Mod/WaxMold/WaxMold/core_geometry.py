@@ -2738,6 +2738,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     radius = 0.5 * diameter + clearance
     holder_radius = 0.5 * holder_dia + holder_clearance if holder_dia > 0 else 0.0
     neck_radius = 0.5 * neck_dia + neck_clearance if neck_dia > 0 else 0.0
+    shank_radius = (0.5 * shank_dia + shank_clearance
+                    if shank_dia > 0 else radius)
     sample_divisions = 3
     for index, face in enumerate(shape.Faces, 1):
         surface = face.Surface
