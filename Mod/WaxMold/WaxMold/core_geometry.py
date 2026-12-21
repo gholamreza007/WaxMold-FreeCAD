@@ -326,3 +326,78 @@ def create_slider_rear_retainer_plate(doc, guide_group, thickness=10.0,
                           "bolt pattern, or mold-load verification.")
     doc.recompute()
     return plate
+
+
+def create_slider_carriage_plate(doc, guide_group, plate_thickness=12.0,
+                                 bore_clearance=0.1, side_margin=5.0,
+                                 vertical_margin=5.0, axial_offset=0.0):
+    """Create a conceptual two-bore carriage cross-plate around guide rods."""
+    if guide_group is None or not hasattr(guide_group, "GuideAxis"):
+        raise ValueError("Select a WaxMold slider guide-rod layout group.")
+    core_obj = getattr(guide_group, "CoreInsert", None)
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("Guide layout has no linked core insert.")
+    thickness, clearance = float(plate_thickness), float(bore_clearance)
+    side, vertical, offset = float(side_margin), float(vertical_margin), float(axial_offset)
+    if thickness <= 0 or clearance < 0 or side <= 0 or vertical <= 0 or offset < 0:
+        raise ValueError("Thickness and margins must be positive; clearances and offset cannot be negative.")
+    shape = core_obj.Shape
+    if shape.isNull() or not shape.isValid() or not shape.Solids or not shape.Vertexes:
+        raise ValueError("Linked core must be a valid solid with vertices.")
+
+    axis = normalized(guide_group.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    points = [vertex.Point for vertex in shape.Vertexes]
+    u_values = [point.dot(u_axis) for point in points]
+    v_values = [point.dot(v_axis) for point in points]
+    a_values = [point.dot(axis) for point in points]
+    u_min, u_max = min(u_values), max(u_values)
+    v_min, v_max = min(v_values), max(v_values)
+    v_mid = 0.5 * (v_min + v_max)
+    rod_radius = 0.5 * float(guide_group.GuideDiameter.Value)
+    rod_offset = rod_radius + float(guide_group.LateralMargin.Value)
+    centres = (u_min - rod_offset, u_max + rod_offset)
+    bore_radius = rod_radius + clearance
+    u0, u1 = centres[0] - bore_radius - side, centres[1] + bore_radius + side
+    v0, v1 = v_min - vertical, v_max + vertical
+    axial_start = max(a_values) + offset
+    corners = [u_axis*u0 + v_axis*v0 + axis*axial_start,
+               u_axis*u1 + v_axis*v0 + axis*axial_start,
+               u_axis*u1 + v_axis*v1 + axis*axial_start,
+               u_axis*u0 + v_axis*v1 + axis*axial_start]
+    wire = Part.makePolygon(corners + [corners[0]])
+    result = Part.Face(Part.Wire(wire.Edges)).extrude(axis * thickness)
+    for centre in centres:
+        base = u_axis*centre + v_axis*v_mid + axis*(axial_start - 1e-3)
+        bore = Part.makeCylinder(bore_radius, thickness + 2e-3, base, axis)
+        result = result.cut(bore)
+    result = result.removeSplitter()
+    if result.isNull() or not result.isValid() or len(result.Solids) != 1:
+        raise RuntimeError("Slider carriage plate did not produce one valid solid.")
+
+    obj = doc.addObject("Part::Feature", "WaxMoldSliderCarriage")
+    obj.Label = "Slider carriage plate — {}".format(core_obj.Label)
+    obj.Shape = result
+    obj.ViewObject.ShapeColor = (0.58, 0.68, 0.78)
+    for prop, typ, value in (
+        ("GuideLayout", "App::PropertyLink", guide_group),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("PlateThickness", "App::PropertyLength", thickness),
+        ("BoreClearance", "App::PropertyLength", clearance),
+        ("BoreDiameter", "App::PropertyLength", 2.0*bore_radius),
+        ("SideMargin", "App::PropertyLength", side),
+        ("VerticalMargin", "App::PropertyLength", vertical),
+        ("AxialOffset", "App::PropertyLength", offset),
+        ("GuideBoreCount", "App::PropertyInteger", 2),
+        ("DesignStatus", "App::PropertyString",
+         "Conceptual perforated carriage; no core fasteners, bushings or structural verification."),
+    ):
+        obj.addProperty(typ, prop, "WaxMold")
+        setattr(obj, prop, value)
+    doc.recompute()
+    return obj
