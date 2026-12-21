@@ -16,6 +16,7 @@ The macro checks:
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
 - Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate, two plain guide bushings, two adjustable stop-collar layout solids and swept-envelope collision/clearance checks.
+- Live slider motion preview geometry: moving and fixed display copies start at the configured home position; changing a preview copy does not modify source geometry. GUI timer playback, Qt binding compatibility and frame-rate behavior require manual verification in FreeCAD 1.0.x.
 - Slider STEP component collection, including nested group expansion, duplicate removal and source-geometry preservation.
 - Cylindrical feed primitive creation.
 
