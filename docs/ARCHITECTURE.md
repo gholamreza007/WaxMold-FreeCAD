@@ -65,3 +65,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - `Export Slider Assembly as STEP`: exports selected solids and/or nested groups as separate STEP components. This is a neutral-format geometry handoff, not a validated manufacturing assembly; colors, constraints, metadata and all downstream CAD semantics depend on the receiving application and STEP exporter.
+
+
+- `analyze_slider_hardware_interference`: expands selected nested component groups, deduplicates leaf solids and checks every unique pair for volumetric overlap and minimum separation. It creates a report group and red collision markers for positive-volume intersections. The check is geometric screening only; it does not classify intended contact fits or validate tolerance stacks, preload, material strength, deflection, wear or operating loads.
