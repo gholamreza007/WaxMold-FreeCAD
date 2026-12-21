@@ -129,3 +129,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Conical flute-to-shank transition
 - Optional `ShankTransitionLength` reserves part of the total exposed `ToolReach` for a conical transition from the cutter's effective envelope radius to the shank's effective radius. The remaining cylindrical shank length is `ToolReach - FluteLength - ShankTransitionLength`. The transition is checked separately against surrounding obstacles and the source part, with independent collision markers and blocked counts. It is a simple frustum, not a manufacturer-specific neck relief, flute runout, fillet or grinding geometry.
+
+
+- The multi-direction parent report exposes both the configured transition length and aggregate transition-blocked face/sample counts. Its `ShankLength` property excludes both flute and transition lengths. Counts are sums across direction reports, not unique faces.
