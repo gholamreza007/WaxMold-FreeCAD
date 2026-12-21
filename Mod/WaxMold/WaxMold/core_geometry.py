@@ -244,3 +244,85 @@ def create_slider_guide_rods(doc, core_obj, guide_diameter=6.0,
 
     doc.recompute()
     return group, rods
+
+
+
+def create_slider_rear_retainer_plate(doc, guide_group, thickness=10.0,
+                                      side_margin=5.0, vertical_margin=5.0):
+    """Create a rear cross-plate joining the two guide-rod end planes.
+
+    The plate is a conceptual layout solid. It is not a rated pressure plate,
+    and its thickness/margins must be engineered for the actual mold loads.
+    """
+    if guide_group is None or not hasattr(guide_group, "GuideAxis"):
+        raise ValueError("Select a WaxMold slider guide-rod layout group.")
+    core_obj = getattr(guide_group, "CoreInsert", None)
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("Guide layout has no linked core insert.")
+    thickness = float(thickness)
+    side_margin = float(side_margin)
+    vertical_margin = float(vertical_margin)
+    if thickness <= 0 or side_margin <= 0 or vertical_margin <= 0:
+        raise ValueError("Plate thickness and both margins must be positive.")
+    shape = core_obj.Shape
+    if shape.isNull() or not shape.isValid() or not shape.Vertexes:
+        raise ValueError("Linked core must contain a valid solid with vertices.")
+
+    axis = normalized(guide_group.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0),
+                     App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    lateral_u = axis.cross(reference)
+    lateral_u.normalize()
+    lateral_v = axis.cross(lateral_u)
+    lateral_v.normalize()
+
+    points = [vertex.Point for vertex in shape.Vertexes]
+    u_values = [point.dot(lateral_u) for point in points]
+    v_values = [point.dot(lateral_v) for point in points]
+    a_values = [point.dot(axis) for point in points]
+    radius = 0.5 * float(guide_group.GuideDiameter.Value)
+    rod_offset = radius + float(guide_group.LateralMargin.Value)
+    u_min, u_max = min(u_values), max(u_values)
+    v_min, v_max = min(v_values), max(v_values)
+    rear_axis = min(a_values) - float(guide_group.EngagementLength.Value) - thickness
+
+    u0 = u_min - rod_offset - side_margin
+    u1 = u_max + rod_offset + side_margin
+    v0 = v_min - vertical_margin
+    v1 = v_max + vertical_margin
+    corners = [
+        lateral_u * u0 + lateral_v * v0 + axis * rear_axis,
+        lateral_u * u1 + lateral_v * v0 + axis * rear_axis,
+        lateral_u * u1 + lateral_v * v1 + axis * rear_axis,
+        lateral_u * u0 + lateral_v * v1 + axis * rear_axis,
+    ]
+    wire = Part.makePolygon(corners + [corners[0]])
+    face = Part.Face(Part.Wire(wire.Edges))
+    plate_shape = face.extrude(axis * thickness)
+    if plate_shape.isNull() or not plate_shape.isValid() or len(plate_shape.Solids) != 1:
+        raise RuntimeError("Rear retainer plate did not produce one valid solid.")
+
+    plate = doc.addObject("Part::Feature", "WaxMoldSliderRearRetainer")
+    plate.Label = "Slider rear retainer plate — {}".format(core_obj.Label)
+    plate.Shape = plate_shape
+    plate.ViewObject.ShapeColor = (0.68, 0.70, 0.74)
+    plate.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
+    plate.GuideLayout = guide_group
+    plate.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+    plate.CoreInsert = core_obj
+    plate.addProperty("App::PropertyLength", "PlateThickness", "WaxMold")
+    plate.PlateThickness = thickness
+    plate.addProperty("App::PropertyLength", "SideMargin", "WaxMold")
+    plate.SideMargin = side_margin
+    plate.addProperty("App::PropertyLength", "VerticalMargin", "WaxMold")
+    plate.VerticalMargin = vertical_margin
+    plate.addProperty("App::PropertyLength", "PlateWidth", "WaxMold")
+    plate.PlateWidth = u1 - u0
+    plate.addProperty("App::PropertyLength", "PlateHeight", "WaxMold")
+    plate.PlateHeight = v1 - v0
+    plate.addProperty("App::PropertyString", "DesignStatus", "WaxMold")
+    plate.DesignStatus = ("Conceptual rear cross-plate; no stress, deflection, "
+                          "bolt pattern, or mold-load verification.")
+    doc.recompute()
+    return plate
