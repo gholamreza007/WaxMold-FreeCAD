@@ -50,3 +50,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 - `create_core_mount_flange`: builds a separate rectangular frame flange around the projected core envelope. It uses the same four-hole centers as the derivative carriage plate and places its contact face against the carriage plate. The aperture is based on projected core vertices; it is not fused to the core and does not validate curved-surface clearance, bolt preload, material strength or fit.
 - The core-mount bolt-center axial coordinate is tied to the actual carriage plate mid-plane (`max(core projection) + axial offset + half plate thickness`), not the midpoint of the core depth.
+
+- `create_core_mount_fasteners`: creates four separate schematic hex-head bolt solids and four separate hex-nut solids. Shanks span the flange and carriage plate and protrude beyond the nuts. The geometry is linked to the selected carriage/flange pair; threads, washers, preload, torque, locking and structural capacity are not modelled.
