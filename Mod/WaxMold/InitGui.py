@@ -1,16 +1,11 @@
 """Register the WaxMold workbench in FreeCAD."""
-import os
 import FreeCADGui as Gui
-import WaxMold
 
 
 class WaxMoldWorkbench(Gui.Workbench):
     MenuText = "WaxMold"
     ToolTip = "Semi-automated wax injection mold design tools"
-    Icon = os.path.abspath(os.path.join(
-        os.path.dirname(WaxMold.__file__), os.pardir,
-        "Resources", "icons", "waxmold.svg"
-    ))
+    Icon = "/usr/share/freecad/Mod/WaxMold/Resources/icons/waxmold.svg"
 
     def Initialize(self):
         from WaxMold import Commands  # noqa: F401
