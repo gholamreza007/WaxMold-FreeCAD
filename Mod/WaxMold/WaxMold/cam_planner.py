@@ -538,14 +538,6 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
     max_angle = 0.0
     segment_count = 0
 
-    def add_swept(component, base, axis, delta):
-        length = delta.Length
-        if length <= 1e-8:
-            return
-        swept = _make_translation_swept_envelope(
-            component, delta / length, 0.0, length)
-        collected[component_kind].extend(swept.Solids)
-
     path_objects = []
     def walk(obj):
         for child in getattr(obj, "Group", []):
@@ -581,6 +573,8 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
                     axis = a0
                 axis.normalize()
                 delta = end - start
+                if delta.Length <= 1e-10:
+                    continue
                 components = []
                 component_kinds = []
                 components.append(Part.makeCylinder(cutter_radius, cutter_length, start, axis))
@@ -597,8 +591,7 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
                     component_kinds.append("holder")
                 for component, kind in zip(components, component_kinds):
                     swept = _make_translation_swept_envelope(
-                        component, delta / delta.Length if delta.Length > 1e-10 else axis,
-                        0.0, delta.Length)
+                        component, delta / delta.Length, 0.0, delta.Length)
                     collected[kind].extend(swept.Solids)
                 segment_count += 1
     result = doc.addObject("App::DocumentObjectGroup", "WaxMoldSweptToolAssembly")
@@ -893,6 +886,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         if tool.Name not in [item.Name for item in unique_tools]:
             unique_tools.append(tool)
     sweep_shapes = []
+    toolpath_tool_pairs = []
     total_paths = total_points = total_segments = 0
     roughing_group = None
     if stock_obj is not None and mode == "3-axis":
@@ -907,6 +901,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                     doc, roughing_group, rough_tool)
                 sweep_group.addObject(rough_sweep)
                 sweep_shapes.extend(rough_sweep.Shape.Solids)
+                toolpath_tool_pairs.append((roughing_group, rough_tool))
                 total_paths += int(roughing_group.PathCount)
                 total_points += int(roughing_group.PointCount)
                 total_segments += int(rough_sweep.SegmentCount)
@@ -928,6 +923,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             tool_sweep = create_swept_cutter_volume(doc, tool_paths, tool)
             sweep_group.addObject(tool_sweep)
             sweep_shapes.extend(tool_sweep.Shape.Solids)
+            toolpath_tool_pairs.append((tool_paths, tool))
             total_segments += int(tool_sweep.SegmentCount)
     drilling_group = generate_drilling_centerlines(doc, source_obj, bores, tool_list)
     if drilling_group.PathCount:
@@ -937,6 +933,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             drill_sweep = create_swept_cutter_volume(doc, drill_tool_group, drill_tool)
             sweep_group.addObject(drill_sweep)
             sweep_shapes.extend(drill_sweep.Shape.Solids)
+            toolpath_tool_pairs.append((drill_tool_group, drill_tool))
             total_segments += int(drill_sweep.SegmentCount)
         total_paths += int(drilling_group.PathCount)
         recommendations.extend(list(drilling_group.Report))
@@ -950,6 +947,19 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     sweep_group.addObject(combined_sweep)
     plan.addObject(path_group)
     plan.addObject(sweep_group)
+
+    assembly_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldCAMToolAssemblySweeps")
+    assembly_group.Label = "Swept cutter / shank / holder envelopes"
+    assembly_sweeps = []
+    for toolpath_item, tool_item in toolpath_tool_pairs:
+        assembly_sweep = create_swept_tool_assembly_volume(
+            doc, toolpath_item, tool_item, 2.0)
+        assembly_group.addObject(assembly_sweep)
+        assembly_sweeps.append(assembly_sweep)
+    plan.addObject(assembly_group)
+    assembly_collision_report = analyze_swept_tool_assembly_collisions(
+        doc, assembly_sweeps, source_obj, obstacles, 0.0, 1e-7)
+    plan.addObject(assembly_collision_report)
 
     rest_report = None
     if stock_obj is not None:
@@ -1001,6 +1011,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("ToolpathGroup", "App::PropertyLink", path_group),
         ("SweptCutterGroup", "App::PropertyLink", sweep_group),
         ("CollisionReport", "App::PropertyLink", collision_report),
+        ("ToolAssemblyCollisionReport", "App::PropertyLink", assembly_collision_report),
         ("OperationCount", "App::PropertyInteger", len(unique_tools) + (1 if drilling_group.PathCount else 0)),
         ("PlanarFaceCount", "App::PropertyInteger", len(planar)),
         ("CurvedFaceCount", "App::PropertyInteger", len(curved)),
@@ -1022,8 +1033,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
         ("ScopeLimitations", "App::PropertyStringList", [
             "Stock roughing is a coarse 2.5D sampled raster when a stock solid is supplied; pocket/adaptive offset strategies, linking moves, ramping and rest-material adaptive clearing are not generated.",
-            "5-axis paths store sampled face-normal orientations; continuous simultaneous-axis interpolation and machine kinematics are not solved.",
-            "Cutter sweeps use nominal cylindrical cutting envelopes and straight translation per segment; actual flute geometry and changing-axis interpolation are not modeled.",
+            "5-axis tool assembly sweeps subdivide axis changes and apply a conservative angular clearance margin; they are not an exact continuous simultaneous-axis proof or machine kinematic solution.",
+            "Cutter sweeps use nominal cylindrical cutting envelopes; actual flute geometry, tool runout and cutting-edge engagement are not modeled.",
             "Remaining stock is a Boolean estimate based on supplied stock, target and generated raster/finish/drill sweeps; it is not a full rest-machining optimizer.",
             "No feeds/speeds, cutting forces, deflection, chatter, thermal, tolerance, tool-life or surface-quality optimization is performed.",
             "No machine-specific NC/G-code or postprocessor output is generated."
