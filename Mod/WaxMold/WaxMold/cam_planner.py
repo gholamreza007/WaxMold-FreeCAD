@@ -1254,6 +1254,17 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     if roughing_group is not None and roughing_group.PathCount:
         operation_count += 1
 
+    if assembly_collision_report.CollisionCount:
+        plan_status = "cam-plan-generated-with-tool-collision"
+    elif assembly_collision_report.ClearanceViolationCount:
+        plan_status = "cam-plan-generated-with-potential-collision"
+    elif assembly_collision_report.UnavailableCheckCount:
+        plan_status = "cam-plan-generated-with-incomplete-collision-checks"
+    elif access_report is not None and access_report.AnalysisStatus == "direction-analysis-incomplete":
+        plan_status = "cam-plan-generated-with-incomplete-access-analysis"
+    else:
+        plan_status = "cam-candidate-plan-generated"
+
     props = (
         ("SourceObject", "App::PropertyLink", source_obj),
         ("StockObject", "App::PropertyLink", stock_obj),
@@ -1289,7 +1300,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             "5. Semi-finishing paths with user-specified stock allowance when enabled, followed by final surface finishing paths.",
             "6. Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
         ]),
-        ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
+        ("AnalysisStatus", "App::PropertyString", plan_status),
         ("ScopeLimitations", "App::PropertyStringList", [
             "Stock roughing is a coarse 2.5D sampled raster when a stock solid is supplied; pocket/adaptive offset strategies, linking moves, ramping and rest-material adaptive clearing are not generated.",
             "The integrated plan also includes full-sphere sampled planar access screening and best-direction face coverage; curved-face access remains dependent on the generated 5-axis surface path and is not fully proven.",
