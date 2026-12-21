@@ -17,7 +17,7 @@
 - `shrinkage.py`: explicit uniform linear scaling helper; no process defaults.
 - `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
 - `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
-- `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a swept prism travel envelope. Curved faces, shutoffs, retention, guides and validated collision-free motion remain future work.
+- `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a swept prism travel envelope. It records the source pattern and Boolean common-volume interference check; curved faces, shutoffs, retention, guides and full kinematic validation remain future work.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
 - `mold_blank.py`: oriented two-plate blank prototype; maps the chosen pull vector to local Z, splits at the local projected mid-plane, performs plate cuts in that frame, then returns geometry to world coordinates. It remains a proposal, not an optimized parting solution.
 - `Commands.py`: FreeCAD GUI command layer.
