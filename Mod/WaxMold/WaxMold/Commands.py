@@ -1512,6 +1512,13 @@ class AnalyzePlanarMachiningAccessCommand:
                 None, "WaxMold — Machining access", "Shank radial clearance (mm):",
                 0.5, 0.0, 50.0, 2)
             if not ok: return
+            shank_transition_length = 0.0
+            if flute_length < reach:
+                shank_transition_length, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Machining access",
+                    "Conical transition length between flute and shank (mm):",
+                    min(2.0, reach - flute_length), 0.0, reach - flute_length, 2)
+                if not ok: return
             angle, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Face-normal angular tolerance (degrees):", 5.0, 0.0, 89.0, 1)
             if not ok: return
             clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Radial tool-envelope clearance (mm):", 0.5, 0.0, 50.0, 2)
@@ -1555,15 +1562,17 @@ class AnalyzePlanarMachiningAccessCommand:
                 diameter, reach, obstacles, angle, clearance,
                 1e-7, holder_diameter, holder_length, holder_clearance,
                 profile, corner_radius, neck_diameter, neck_length,
-                neck_clearance, flute_length, shank_diameter, shank_clearance)
+                neck_clearance, flute_length, shank_diameter, shank_clearance,
+                shank_transition_length)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
-                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nShank-blocked faces: {}\\nNeck-blocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
+                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nShank-transition-blocked faces: {}\\nShank-blocked faces: {}\\nNeck-blocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
                     result.AnalysisStatus, result.AccessibleFaceCount,
                     result.PartiallyAccessibleFaceCount, result.BlockedFaceCount,
                     result.AccessibleSampleCount, result.TestedSampleCount,
-                    result.ShankBlockedFaceCount, result.NeckBlockedFaceCount,
+                    result.ShankTransitionBlockedFaceCount, result.ShankBlockedFaceCount,
+                    result.NeckBlockedFaceCount,
                     result.HolderBlockedFaceCount, result.SkippedFaceCount) +
                 "\\n".join(result.Report))
         except Exception as exc:
@@ -1608,6 +1617,13 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 None, "WaxMold — Direction comparison", "Shank radial clearance (mm):",
                 0.5, 0.0, 50.0, 2)
             if not ok: return
+            shank_transition_length = 0.0
+            if flute_length < reach:
+                shank_transition_length, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison",
+                    "Conical transition length between flute and shank (mm):",
+                    min(2.0, reach - flute_length), 0.0, reach - flute_length, 2)
+                if not ok: return
             angle, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Direction comparison", "Face-normal angular tolerance (degrees):",
                 5.0, 0.0, 89.0, 1)
@@ -1662,13 +1678,15 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 angle, clearance, holder_diameter, holder_length,
                 holder_clearance, 1e-7, profile, corner_radius,
                 neck_diameter, neck_length, neck_clearance,
-                flute_length, shank_diameter, shank_clearance)
+                flute_length, shank_diameter, shank_clearance,
+                shank_transition_length)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
-                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nShank-blocked results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
+                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nShank-transition-blocked results: {}\\nShank-blocked results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
                     result.AnalysisStatus, result.CandidateDirectionCount,
                     result.AccessibleFaceCountTotal, result.BlockedFaceCountTotal,
+                    result.ShankTransitionBlockedFaceCountTotal,
                     result.ShankBlockedFaceCountTotal,
                     result.NeckBlockedFaceCountTotal,
                     result.HolderBlockedFaceCountTotal) +
