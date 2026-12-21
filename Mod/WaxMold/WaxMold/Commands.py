@@ -23,6 +23,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_assembly_service_sequence,
                             analyze_core_removal_serviceability,
                             analyze_planar_machining_access,
+                            analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
                             analyze_narrow_machining_gaps,
                             analyze_internal_radius_candidates,
@@ -1509,6 +1510,76 @@ class AnalyzePlanarMachiningAccessCommand:
                 "\\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Machining access", str(exc))
+
+
+class AnalyzePlanarMachiningDirectionsCommand:
+    def GetResources(self):
+        return {"MenuText": "Compare Six Machining Directions",
+                "ToolTip": "Compare cutter and holder access from the six principal axes",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            source = next((item for item in selected if hasattr(item, "Shape")), None)
+            if source is None:
+                raise ValueError("Select a source solid and optional surrounding obstacle components/groups.")
+            obstacles = [item for item in selected if item != source]
+            diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Cutter diameter (mm):",
+                6.0, 0.1, 500.0, 2)
+            if not ok: return
+            reach, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Axial tool reach (mm):",
+                30.0, 0.1, 5000.0, 2)
+            if not ok: return
+            angle, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Face-normal angular tolerance (degrees):",
+                5.0, 0.0, 89.0, 1)
+            if not ok: return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Radial cutter clearance (mm):",
+                0.5, 0.0, 50.0, 2)
+            if not ok: return
+            holder_diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Direction comparison", "Holder diameter (mm; 0 disables):",
+                0.0, 0.0, 1000.0, 2)
+            if not ok: return
+            holder_length = holder_clearance = 0.0
+            if holder_diameter > 0:
+                holder_length, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison", "Holder length (mm):",
+                    20.0, 0.1, 5000.0, 2)
+                if not ok: return
+                holder_clearance, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison", "Holder radial clearance (mm):",
+                    0.5, 0.0, 50.0, 2)
+                if not ok: return
+            axes = [App.Vector(1, 0, 0), App.Vector(-1, 0, 0),
+                    App.Vector(0, 1, 0), App.Vector(0, -1, 0),
+                    App.Vector(0, 0, 1), App.Vector(0, 0, -1)]
+            result = analyze_planar_machining_directions(
+                App.ActiveDocument, source, axes, diameter, reach, obstacles,
+                angle, clearance, holder_diameter, holder_length,
+                holder_clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Direction comparison",
+                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nHolder-blocked results: {}\\n\\n".format(
+                    result.AnalysisStatus, result.CandidateDirectionCount,
+                    result.AccessibleFaceCountTotal, result.BlockedFaceCountTotal,
+                    result.HolderBlockedFaceCountTotal) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Direction comparison", str(exc))
+
+
+Gui.addCommand("WaxMold_CompareSixMachiningDirections",
+               AnalyzePlanarMachiningDirectionsCommand())
 
 
 Gui.addCommand("WaxMold_ScreenPlanarMachiningAccess",
