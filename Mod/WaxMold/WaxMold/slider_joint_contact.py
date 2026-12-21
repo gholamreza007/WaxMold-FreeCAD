@@ -36,8 +36,9 @@ def analyze_preloaded_bolt_joint(
     Bolt and member stiffness may be scalars or per-bolt sequences.
 
     Load distribution is solved with three rigid-plate DOFs: normal translation
-    and two rotations. Each bolt/member pair contributes the series stiffness
-    kb*km/(kb+km). Bolt load increment is C*P_i and member clamp reduction is
+    and two rotations. Bolt tension and compressed-member reaction act in
+    parallel against joint opening, so local tangent stiffness is kb+km.
+    Bolt load increment is C*P_i and member clamp reduction is
     (1-C)*P_i, where C=kb/(kb+km). This is a linear, pre-separation solution.
     """
     positions = []
