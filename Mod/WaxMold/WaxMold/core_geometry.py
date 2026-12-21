@@ -2958,7 +2958,8 @@ def analyze_planar_machining_directions(
         obstacles=None, angular_tolerance=5.0, radial_clearance=0.5,
         holder_diameter=0.0, holder_length=0.0,
         holder_radial_clearance=0.5, volume_tolerance=1e-7,
-        tool_profile="flat", corner_radius=0.0):
+        tool_profile="flat", corner_radius=0.0,
+        neck_diameter=0.0, neck_length=0.0, neck_radial_clearance=0.5):
     """Screen planar-face access from multiple independent tool directions.
 
     Each direction gets a full cutter/optional-holder corridor report. This
@@ -2975,6 +2976,7 @@ def analyze_planar_machining_directions(
     parent.Label = "Multi-direction machining access screening"
     reports, summary = [], []
     accessible_total = blocked_total = holder_blocked_total = 0
+    neck_blocked_total = 0
     failed = 0
     seen = set()
     for index, vector in enumerate(candidates, 1):
@@ -2990,7 +2992,8 @@ def analyze_planar_machining_directions(
                 doc, source_obj, direction, tool_diameter, tool_reach,
                 obstacles, angular_tolerance, radial_clearance,
                 volume_tolerance, holder_diameter, holder_length,
-                holder_radial_clearance, tool_profile, corner_radius)
+                holder_radial_clearance, tool_profile, corner_radius,
+                neck_diameter, neck_length, neck_radial_clearance)
             child.Label = "Machining access — direction {} ({:.3f}, {:.3f}, {:.3f})".format(
                 index, direction.x, direction.y, direction.z)
             parent.addObject(child)
@@ -2998,11 +3001,13 @@ def analyze_planar_machining_directions(
             accessible_total += int(child.AccessibleFaceCount)
             blocked_total += int(child.BlockedFaceCount)
             holder_blocked_total += int(child.HolderBlockedFaceCount)
+            neck_blocked_total += int(child.NeckBlockedFaceCount)
             summary.append(
-                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, holder-blocked={}.".format(
+                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, neck-blocked={}, holder-blocked={}.".format(
                     index, direction.x, direction.y, direction.z,
                     child.AnalysisStatus, child.AccessibleFaceCount,
-                    child.BlockedFaceCount, child.HolderBlockedFaceCount))
+                    child.BlockedFaceCount, child.NeckBlockedFaceCount,
+                    child.HolderBlockedFaceCount))
         except Exception as exc:
             failed += 1
             summary.append("Direction {}: analysis unavailable ({}).".format(
@@ -3018,10 +3023,14 @@ def analyze_planar_machining_directions(
         ("AccessibleFaceCountTotal", "App::PropertyInteger", accessible_total),
         ("BlockedFaceCountTotal", "App::PropertyInteger", blocked_total),
         ("HolderBlockedFaceCountTotal", "App::PropertyInteger", holder_blocked_total),
+        ("NeckBlockedFaceCountTotal", "App::PropertyInteger", neck_blocked_total),
+        ("NeckDiameter", "App::PropertyLength", float(neck_diameter)),
+        ("NeckLength", "App::PropertyLength", float(neck_length)),
+        ("NeckRadialClearance", "App::PropertyLength", float(neck_radial_clearance)),
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", summary),
         ("AnalysisLimitation", "App::PropertyString",
-         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation."),
+         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation. Neck and holder are simplified cylindrical envelopes."),
     )
     for name, typ, value in values:
         parent.addProperty(typ, name, "WaxMold")
