@@ -538,11 +538,12 @@ try:
     neck_transition_test = analyze_planar_machining_access(
         doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
         [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
-        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0, 2.0, 1.0)
+        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0, 2.0, 1.0, 0.2)
     check(neck_transition_test.NeckTransitionLength.Value == 1.0 and
           neck_transition_test.NeckCylindricalLength.Value == 2.0 and
           neck_transition_test.NeckReliefDiameter.Value == 2.0 and
           neck_transition_test.NeckReliefLength.Value == 1.0 and
+          neck_transition_test.NeckReliefBlendRadius.Value == 0.2 and
           neck_transition_test.AnalysisStatus == "machining-access-blocked",
           "Tapered neck transition must be modeled and screened against pocket walls")
 
@@ -582,7 +583,7 @@ try:
         [App.Vector(0, 0, -1), App.Vector(0, 0, 1)],
         2.0, 10.0, [machining_neck_obstacle], 5.0, 0.0,
         0.0, 0.0, 0.0, 1e-7, "flat", 0.0, 4.0, 3.0, 0.0,
-        5.0, 4.0, 0.0, 2.0, 0.0, 2.0, 0.5)
+        5.0, 4.0, 0.0, 2.0, 0.0, 2.0, 0.5, 0.2)
     check(machining_directions_with_neck.NeckDiameter == 4.0 and
           machining_directions_with_neck.NeckLength == 3.0 and
           abs(machining_directions_with_neck.FluteLength.Value - 5.0) < 1e-9 and
@@ -591,6 +592,7 @@ try:
           abs(machining_directions_with_neck.ShankDiameter.Value - 4.0) < 1e-9 and
           abs(machining_directions_with_neck.NeckReliefDiameter.Value - 2.0) < 1e-9 and
           abs(machining_directions_with_neck.NeckReliefLength.Value - 0.5) < 1e-9 and
+          abs(machining_directions_with_neck.NeckReliefBlendRadius.Value - 0.2) < 1e-9 and
           machining_directions_with_neck.NeckBlockedFaceCountTotal >= 1 and
           any(report.NeckBlockedFaceCount >= 1
               for report in machining_directions_with_neck.DirectionReports),
