@@ -17,6 +17,7 @@ from WaxMold.draft_analysis import analyze_draft
 from WaxMold.parting import create_parting_plane
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor
+from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.feed_system import make_cylindrical_feed
 
@@ -52,6 +53,13 @@ try:
 
     check(abs(linear_scale_factor(1.0) - (1.0 / 0.99)) < 1e-9,
           "Shrinkage scale factor calculation is incorrect")
+    factors = compensation_factors(1.0, 2.0)
+    expected = 100.0 / (0.99 * 0.98)
+    check(abs(required_tool_dimension(100.0, 1.0, 2.0) - expected) < 1e-8,
+          "Sequential wax/alloy compensation is incorrect")
+    check(factors["wax_tool_to_pattern"] > 1.0 and
+          factors["alloy_pattern_to_casting"] > 1.0,
+          "Stage-specific compensation factors should be greater than one")
 
     spec = validate_core_spec("Test side core", 15.0, App.Vector(1, 0, 0), 0.2)
     core = add_core_plan_object(doc, spec, "SideCore")
