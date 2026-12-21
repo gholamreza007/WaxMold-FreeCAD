@@ -155,12 +155,16 @@ class CreateMoldBlankCommand:
                 None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            create_two_plate_blank(App.ActiveDocument, obj, direction, margin, thickness)
+            split_fraction, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Split position fraction (0.01–0.99):", 0.5, 0.01, 0.99, 2)
+            if not ok:
+                return
+            create_two_plate_blank(App.ActiveDocument, obj, direction, margin, thickness, split_fraction)
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold",
-                "Oriented experimental plates created. The split is a midpoint in the chosen pull frame, not an optimized parting surface.\n"
+                "Two mold halves created with separate pattern-half cuts. Split position is a fraction of the projected pattern depth, not an optimized parting surface.\n"
                 "Review cavity continuity, clearances, Boolean faces and mold opening before use.")
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
