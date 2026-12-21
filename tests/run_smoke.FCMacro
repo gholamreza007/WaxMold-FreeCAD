@@ -41,6 +41,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_planar_machining_access,
                                    analyze_cylindrical_machining_features,
                                    analyze_narrow_machining_gaps,
+                                   analyze_internal_radius_candidates,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -495,6 +496,11 @@ try:
         doc, blind_source, 1.0, 5.0)
     check(blind_report.ProbableBlindHoleCount >= 1,
           "Cylindrical feature analysis should classify a simple blind bore")
+
+    internal_radius_report = analyze_internal_radius_candidates(
+        doc, bore_source, 6.0, 0.0)
+    check(internal_radius_report.CandidateCount == 0,
+          "A full cylindrical through-bore should not be misclassified as a partial internal corner radius")
 
     # Narrow-gap smoke: a side-open slot with opposing planar walls.
     slot_source = doc.addObject("Part::Feature", "NarrowSlotFeatureSource")
