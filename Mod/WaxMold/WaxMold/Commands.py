@@ -15,7 +15,8 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_core_mount_carriage,
                             create_core_mount_flange,
                             create_core_mount_fasteners,
-                            analyze_slider_assembly_motion)
+                            analyze_slider_assembly_motion,
+                            create_slider_motion_setup)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -834,3 +835,50 @@ class AnalyzeSliderAssemblyMotionCommand:
 
 Gui.addCommand("WaxMold_AnalyzeSliderAssemblyMotion",
                AnalyzeSliderAssemblyMotionCommand())
+
+
+class CreateSliderMotionSetupCommand:
+    def GetResources(self):
+        return {"MenuText": "Configure Slider Home / Working Positions",
+                "ToolTip": "Set mechanical travel limits and operating positions without moving the model",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) == 1 and hasattr(selected[0], "Travel")
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "Travel"):
+                raise ValueError("Select exactly one generated WaxMold core.")
+            core = selected[0]
+            stroke = float(core.Travel.Value)
+            specs = [
+                ("Mechanical minimum (mm):", 0.0, 0.0, stroke),
+                ("Mechanical maximum (mm):", stroke, 0.0, stroke),
+                ("Home position (mm):", 0.0, 0.0, stroke),
+                ("Working position (mm):", stroke, 0.0, stroke),
+            ]
+            values = []
+            for label, default, minimum, maximum in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Motion setup", label,
+                    default, minimum, maximum, 3)
+                if not ok:
+                    return
+                values.append(value)
+            setup = create_slider_motion_setup(
+                App.ActiveDocument, core, values[2], values[3], values[0], values[1])
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Motion setup",
+                "Motion range configured.\nHome: {:.3f} mm\nWorking: {:.3f} mm\nOperating travel: {:.3f} mm".format(
+                    setup.HomePosition.Value, setup.WorkingPosition.Value,
+                    setup.OperatingTravel.Value))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Motion setup", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderMotionSetup",
+               CreateSliderMotionSetupCommand())
