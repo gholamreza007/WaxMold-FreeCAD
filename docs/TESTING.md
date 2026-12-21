@@ -158,3 +158,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Approximate helical-fluted cutter**: from a flat-profile machining report, create a two-flute cutter and verify valid B-rep, exactly one solid, positive volume and groove metadata. Also verify that a ball-end report is rejected. This macro's syntax is checked in CI; actual `makeHelix`, `makePipeShell` and sequential Boolean behavior must still be exercised in FreeCAD 1.0.x on the target installation.
+
+
+- **Helical-fluted cutter integrity**: after generating the approximate cutter, create its integrity report. The smoke test checks source linking, one-solid validity, positive removed volume, and a removed-volume fraction strictly between zero and one. It does not validate cutting performance, minimum web thickness or tool strength; actual FreeCAD/OpenCascade execution is still required.
