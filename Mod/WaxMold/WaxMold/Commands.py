@@ -1111,10 +1111,14 @@ class AssessSliderClearanceToleranceCommand:
                           if hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")), None)
             thermal = next((obj for obj in selected
                             if hasattr(obj, "AssessmentJSON") and hasattr(obj, "HotDiametralClearance")), None)
+            structural = next((obj for obj in selected
+                               if hasattr(obj, "AssessmentJSON") and hasattr(obj, "GuideRodDeflection")), None)
             if guide is None:
-                raise ValueError("Select a slider guide layout and optionally one thermal assessment object.")
+                raise ValueError("Select a slider guide layout and optionally one thermal and one structural assessment object.")
             if sum(1 for obj in selected if hasattr(obj, "HotDiametralClearance")) > 1:
                 raise ValueError("Select at most one thermal assessment object.")
+            if sum(1 for obj in selected if hasattr(obj, "GuideRodDeflection")) > 1:
+                raise ValueError("Select at most one structural assessment object.")
             d = float(guide.GuideDiameter.Value)
             specs = [
                 ("Nominal bushing bore diameter (mm):", d + 0.05, 0.001, 1e9, 5),
@@ -1149,15 +1153,18 @@ class AssessSliderClearanceToleranceCommand:
                 shaft_form_error_mm=vals[8],
                 axis_offset_mm=vals[9],
                 angular_misalignment_deg=vals[10],
-                bushing_length_mm=vals[11])
+                bushing_length_mm=vals[11],
+                guide_elastic_deflection_mm=(
+                    float(structural.GuideRodDeflection.Value) if structural is not None else 0.0))
             obj = create_slider_tolerance_assessment_object(
-                App.ActiveDocument, guide, thermal, result)
+                App.ActiveDocument, guide, thermal, result, structural)
             limits = result["limits"]
             stats = result["statistical_model"]
             report = [
                 "SLIDER CLEARANCE TOLERANCE STACK",
                 "Guide layout: {}".format(guide.Label),
                 "Thermal assessment: {}".format(thermal.Label if thermal else "Not applied"),
+                "Structural assessment: {}".format(structural.Label if structural else "Not applied"),
                 "Assessment object: {}".format(obj.Name),
                 "",
                 "Nominal cold clearance: {:.6f} mm".format(
@@ -1175,6 +1182,8 @@ class AssessSliderClearanceToleranceCommand:
                     result["geometric_clearance_budget"]["shaft_form_error_allowance_mm"]),
                 "  Axis offset: {:.6f} mm".format(
                     result["geometric_clearance_budget"]["guide_axis_offset_mm"]),
+                "  Guide elastic deflection: {:.6f} mm".format(
+                    result["geometric_clearance_budget"]["guide_elastic_deflection_mm"]),
                 "  Angular offset across bushing: {:.6f} mm".format(
                     result["geometric_clearance_budget"]["angular_offset_over_bushing_mm"]),
                 "",
