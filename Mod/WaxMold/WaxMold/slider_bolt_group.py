@@ -183,15 +183,15 @@ def create_bolt_group_assessment_object(doc, guide_group, plate_obj, result):
 def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_normal,
                               minimum_radius_mm=1.0, maximum_radius_mm=50.0,
                               angular_tolerance_deg=1.0,
-                              position_tolerance_mm=0.02):
-    """Extract cylindrical hole-axis centers from a CAD plate shape.
+                              position_tolerance_mm=0.02,
+                              plate_thickness_mm=None,
+                              through_tolerance_mm=0.10):
+    """Extract cylindrical hole candidates and optionally classify through coverage.
 
-    The supplied local basis defines the plate plane. Only cylindrical faces
-    whose axes are parallel to the plate normal and whose radii fall inside
-    the requested interval are considered. Coincident split faces are merged.
-    Coordinates in the result are measured from plate_origin_mm along axis_u
-    and axis_v. This identifies candidate holes; it does not prove that a
-    cylinder is a complete through-hole or distinguish every counterbore.
+    If plate_thickness_mm is supplied, axial spans are sampled from each
+    cylindrical face's parametric V limits. Coaxial, same-radius face segments
+    are merged. through_candidate is a geometric screening result, not proof
+    of a valid fastener passage or absence of internal obstructions.
     """
     def vector3(value, name):
         if hasattr(value, "x") and hasattr(value, "y") and hasattr(value, "z"):
@@ -225,7 +225,8 @@ def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_norm
     u = tuple(value / u_norm for value in u)
     v = tuple(value / v_norm for value in v)
     normal = tuple(value / n_norm for value in normal)
-    if abs(dot(u, v)) > 1e-6 or abs(dot(u, normal)) > 1e-6 or abs(dot(v, normal)) > 1e-6:
+    if (abs(dot(u, v)) > 1e-6 or abs(dot(u, normal)) > 1e-6 or
+            abs(dot(v, normal)) > 1e-6):
         raise ValueError("Plate local axes must form an orthogonal basis.")
     rmin = _finite_positive(minimum_radius_mm, "Minimum hole radius")
     rmax = _finite_positive(maximum_radius_mm, "Maximum hole radius")
@@ -235,6 +236,9 @@ def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_norm
     if angle >= 90.0:
         raise ValueError("Angular tolerance must be below 90 degrees.")
     position_tol = _finite_positive(position_tolerance_mm, "Position tolerance")
+    thickness = (None if plate_thickness_mm is None else
+                 _finite_positive(plate_thickness_mm, "Plate thickness"))
+    through_tol = _finite_positive(through_tolerance_mm, "Through-hole tolerance")
     axis_limit = math.cos(math.radians(angle))
     found = []
     for face_index, face in enumerate(shape.Faces):
@@ -245,7 +249,7 @@ def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_norm
         try:
             radius = float(surface.Radius)
             axis = vector3(surface.Axis, "Cylinder axis")
-            center = vector3(surface.Center, "Cylinder center")
+            cylinder_center = vector3(surface.Center, "Cylinder center")
         except (TypeError, ValueError, AttributeError):
             continue
         if not math.isfinite(radius) or radius < rmin or radius > rmax:
@@ -256,9 +260,22 @@ def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_norm
         alignment = abs(dot(tuple(value / axis_length for value in axis), normal))
         if alignment < axis_limit:
             continue
-        offset = subtract(center, origin)
-        x = dot(offset, u)
-        y = dot(offset, v)
+        offset = subtract(cylinder_center, origin)
+        x, y = dot(offset, u), dot(offset, v)
+
+        axial_interval = None
+        if thickness is not None:
+            try:
+                u_min, u_max, v_min, v_max = face.ParameterRange
+                u_mid = 0.5 * (float(u_min) + float(u_max))
+                p0 = surface.value(u_mid, float(v_min))
+                p1 = surface.value(u_mid, float(v_max))
+                z0 = dot(subtract(vector3(p0, "Cylinder start"), origin), normal)
+                z1 = dot(subtract(vector3(p1, "Cylinder end"), origin), normal)
+                axial_interval = (min(z0, z1), max(z0, z1))
+            except (AttributeError, TypeError, ValueError):
+                axial_interval = None
+
         match = None
         for item in found:
             if (math.hypot(x - item["x_mm"], y - item["y_mm"]) <= position_tol and
@@ -266,16 +283,39 @@ def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_norm
                 match = item
                 break
         if match is None:
-            found.append({
-                "x_mm": x,
-                "y_mm": y,
-                "radius_mm": radius,
-                "face_indices": [face_index + 1],
-                "axis_alignment": alignment
-            })
-        else:
-            match["face_indices"].append(face_index + 1)
-            match["axis_alignment"] = max(match["axis_alignment"], alignment)
+            match = {
+                "x_mm": x, "y_mm": y, "radius_mm": radius,
+                "face_indices": [], "axis_alignment": alignment,
+                "axial_intervals_mm": []
+            }
+            found.append(match)
+        match["face_indices"].append(face_index + 1)
+        match["axis_alignment"] = max(match["axis_alignment"], alignment)
+        if axial_interval is not None:
+            match["axial_intervals_mm"].append(axial_interval)
+
+    for item in found:
+        intervals = sorted(item["axial_intervals_mm"])
+        merged = []
+        for lower, upper in intervals:
+            if not merged or lower > merged[-1][1] + position_tol:
+                merged.append([lower, upper])
+            else:
+                merged[-1][1] = max(merged[-1][1], upper)
+        item["axial_intervals_mm"] = [[pair[0], pair[1]] for pair in merged]
+        item["through_candidate"] = None
+        item["axial_coverage_mm"] = sum(pair[1] - pair[0] for pair in merged)
+        if thickness is not None and merged:
+            half = thickness * 0.5
+            reaches_lower = any(pair[0] <= -half + through_tol for pair in merged)
+            reaches_upper = any(pair[1] >= half - through_tol for pair in merged)
+            continuous_span = any(
+                pair[0] <= -half + through_tol and pair[1] >= half - through_tol
+                for pair in merged)
+            item["through_candidate"] = bool(
+                reaches_lower and reaches_upper and continuous_span)
+        elif thickness is not None:
+            item["through_candidate"] = False
     found.sort(key=lambda item: (item["y_mm"], item["x_mm"], item["radius_mm"]))
     return found
 
