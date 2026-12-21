@@ -16,6 +16,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_core_mount_flange,
                             create_core_mount_fasteners,
                             analyze_slider_assembly_motion,
+                            analyze_slider_hardware_interference,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1190,6 +1191,48 @@ class _SliderMotionDialog(QtGui.QDialog):
     def closeEvent(self, event):
         self.timer.stop()
         super(_SliderMotionDialog, self).closeEvent(event)
+
+
+class AnalyzeSliderHardwareInterferenceCommand:
+    def GetResources(self):
+        return {"MenuText": "Validate Slider Hardware Interference",
+                "ToolTip": "Check selected slider hardware groups for geometric overlap and minimum separation",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) < 2:
+                raise ValueError("Select at least two slider hardware groups or solid components.")
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Hardware interference",
+                "Required minimum pair separation (mm):", 0.0, 0.0, 1000.0, 3)
+            if not ok:
+                return
+            result = analyze_slider_hardware_interference(
+                App.ActiveDocument, selected, clearance)
+            message = "\\n".join(result.Report)
+            summary = ("Status: {}\\nComponents: {}\\nPairs: {}\\n"
+                       "Collisions: {}\\nClearance violations: {}\\n"
+                       "Unavailable checks: {}\\nMinimum separation: {} mm").format(
+                result.AnalysisStatus, result.ComponentCount, result.PairCount,
+                result.CollisionPairCount, result.ClearanceViolationPairCount,
+                result.UnavailablePairCount,
+                "unavailable" if result.MinimumPairSeparation.Value < 0 else
+                "{:.6f}".format(result.MinimumPairSeparation.Value))
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Hardware interference",
+                summary + "\\n\\n" + message)
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Hardware interference", str(exc))
+
+
+Gui.addCommand("WaxMold_ValidateSliderHardwareInterference",
+               AnalyzeSliderHardwareInterferenceCommand())
 
 
 Gui.addCommand("WaxMold_LiveSliderMotionPreview",
