@@ -30,7 +30,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_split_slider_stop_collars,
                                    create_core_mount_carriage,
                                    create_core_mount_flange,
-                                   create_core_mount_fasteners)
+                                   create_core_mount_fasteners,
+                                   analyze_slider_assembly_motion)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -365,6 +366,38 @@ try:
     check(violation_report[0]["status"] == "clearance-violation",
           "Required clearance should be checked independently of collision")
 
+    moving_group = doc.addObject("App::DocumentObjectGroup", "TestMovingSlider")
+    moving_group.Label = "Test moving slider assembly"
+    synthetic_core = doc.addObject("Part::Feature", "TestSliderCore")
+    synthetic_core.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))
+    synthetic_core.addProperty("App::PropertyVector", "TravelDirection", "WaxMold")
+    synthetic_core.TravelDirection = App.Vector(1, 0, 0)
+    synthetic_core.addProperty("App::PropertyLength", "Travel", "WaxMold")
+    synthetic_core.Travel = 10.0
+    moving_group.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+    moving_group.CoreInsert = synthetic_core
+    moving_group.addObject(synthetic_core)
+    fixed_group = doc.addObject("App::DocumentObjectGroup", "TestFixedSliderFrame")
+    fixed_obstacle = doc.addObject("Part::Feature", "TestSliderObstacle")
+    fixed_obstacle.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(5, 0, 0))
+    fixed_group.addObject(fixed_obstacle)
+    slider_motion_collision = analyze_slider_assembly_motion(
+        doc, moving_group, fixed_group, 11, 0.0)
+    check(slider_motion_collision.AnalysisStatus == "collision" and
+          slider_motion_collision.CollisionEventCount > 0 and
+          abs(slider_motion_collision.FirstIssuePosition.Value - 5.0) < 1e-6,
+          "Slider motion analysis should locate a known mid-stroke collision")
+    clear_group = doc.addObject("App::DocumentObjectGroup", "TestClearSliderFrame")
+    clear_fixed = doc.addObject("Part::Feature", "TestClearSliderObstacle")
+    clear_fixed.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
+    clear_group.addObject(clear_fixed)
+    slider_motion_clear = analyze_slider_assembly_motion(
+        doc, moving_group, clear_group, 11, 3.0)
+    check(slider_motion_clear.AnalysisStatus == "clear-at-sampled-positions" and
+          slider_motion_clear.CollisionEventCount == 0 and
+          slider_motion_clear.MinimumSampledClearance.Value >= 4.0,
+          "Slider motion analysis should report safe sampled clearance")
+
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
         App.Vector(0, 0, 1), "Sprue")
@@ -373,7 +406,9 @@ try:
     doc.recompute()
     Gui.activeDocument().activeView().viewAxonometric()
     Gui.activeDocument().activeView().fitAll()
-    App.Console.PrintMessage("WaxMold smoke test: PASS — initial geometry and planning modules.\\n")
+    App.Console.PrintMessage("WaxMold smoke test: PASS — initial geometry and planning modules.\
+")
 except Exception as exc:
-    App.Console.PrintError("WaxMold smoke test: FAIL — {}\\n".format(exc))
+    App.Console.PrintError("WaxMold smoke test: FAIL — {}\
+".format(exc))
     raise
