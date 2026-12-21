@@ -1296,8 +1296,19 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
                 if position is None:
                     report_lines.append(
                         "First issue position could not be refined for {}".format(label))
-                elif first_issue_category == "moving-fixed" and worst_pair == label:
-                    first_issue_position = position
+                elif position is not None:
+                    candidate_fraction = ((position - start_position) /
+                                           (end_position - start_position))
+                    current_fraction = (
+                        (first_issue_position - start_position) /
+                        (end_position - start_position)
+                        if first_issue_position is not None else None)
+                    if (current_fraction is None or
+                            (first_issue_category == "moving-fixed" and
+                             candidate_fraction < current_fraction)):
+                        first_issue_position = position
+                        first_issue_category = "moving-fixed"
+                        worst_pair = label
                 report_lines.append(
                     "Swept-path issue: {} at approximately {:.6f} mm".format(
                         label, position if position is not None else end_position))
