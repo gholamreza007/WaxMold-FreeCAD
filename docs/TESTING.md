@@ -11,7 +11,7 @@ The repository includes `tests/run_smoke.FCMacro`. It creates a temporary docume
 
 The macro checks:
 - Part shape analysis and basic validation.
-- Pull-direction draft screening and directional undercut candidate screening, including deterministic edge-connected region grouping and creation of one source-linked review compound per region.
+- Pull-direction draft screening and directional undercut candidate screening, including deterministic edge-connected region grouping, source-linked review compounds, and conservative lateral-direction screening. A pull-aligned box-bottom face is explicitly prevented from receiving a false lateral direction.
 - Parting-plane preview, source-pattern association, and B-rep silhouette edge candidate generation. It also passes a positioned plane into mold generation and checks the retained source link and valid halves.
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
@@ -35,7 +35,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 ## Known prototype limitations
 - Draft screening uses finite UV sampling and is not a complete release solver.
-- Undercut screening uses heuristic ray occlusion; its red face compound is only a visual review markers group faces by shared topological edges; they do not prove mold release, classify definitive side actions or generate slider geometry.
+- Undercut screening uses heuristic ray occlusion. Connected review regions and normal-derived lateral directions are review aids only; they do not prove mold release, establish collision-free travel, or generate slider geometry.
 - Parting-plane proposal is a user-positioned plane perpendicular to the selected pull direction; its coordinate is based on the pattern's bounding-box projection.
 - Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
 - Mold blank supports a user-selected pull direction and either a split fraction, an explicit distance from the minimum projected coordinate, or a validated WaxMold parting-plane proposal linked to the same source pattern. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
