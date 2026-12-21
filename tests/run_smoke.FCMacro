@@ -502,6 +502,20 @@ try:
           machining_neck_blocked.PartiallyAccessibleFaceCount >= 1,
           "Machining access should detect a neck collision behind the exposed cutter")
 
+    # Neck and holder must also clear the finished source geometry. A short
+    # flute places an oversized neck inside the walls of this blind pocket.
+    pocket_source = doc.addObject("Part::Feature", "MachiningPocketSource")
+    pocket_block = Part.makeBox(10.0, 10.0, 10.0, App.Vector(0, 0, 0))
+    pocket_tool = Part.makeBox(4.0, 4.0, 6.0, App.Vector(3.0, 3.0, 4.0))
+    pocket_source.Shape = pocket_block.cut(pocket_tool)
+    pocket_neck_report = analyze_planar_machining_access(
+        doc, pocket_source, App.Vector(0, 0, -1), 2.0, 2.0,
+        [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0,
+        "flat", 0.0, 6.0, 3.0, 0.0)
+    check(pocket_neck_report.NeckBlockedFaceCount >= 1 and
+          pocket_neck_report.NeckBlockedSampleCount >= 1,
+          "Tool neck must be checked against finished-part pocket walls")
+
     # Non-flat cutter profiles: ball-nose and bullnose envelopes must
     # construct valid B-reps and retain the same accessible top-face result.
     machining_ball = analyze_planar_machining_access(
