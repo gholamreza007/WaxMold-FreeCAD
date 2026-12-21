@@ -1,0 +1,72 @@
+# WaxMold single-run integration smoke test for FreeCAD 1.0.x
+# Run from FreeCAD: Macro -> Macros -> run_smoke.FCMacro
+import os
+import sys
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+
+repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+module_dir = os.path.join(repo_root, "Mod", "WaxMold")
+if module_dir not in sys.path:
+    sys.path.insert(0, module_dir)
+
+from WaxMold.analysis import analyze_shape
+from WaxMold.validation import validate_shape
+from WaxMold.draft_analysis import analyze_draft
+from WaxMold.parting import create_parting_plane
+from WaxMold.mold_blank import create_two_plate_blank
+from WaxMold.shrinkage import linear_scale_factor
+from WaxMold.cores import validate_core_spec, add_core_plan_object
+from WaxMold.feed_system import make_cylindrical_feed
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+doc = App.newDocument("WaxMold_SmokeTest")
+try:
+    pattern = doc.addObject("Part::Feature", "TestPattern")
+    pattern.Shape = Part.makeBox(20, 12, 8, App.Vector(-10, -6, 0))
+    doc.recompute()
+
+    report = analyze_shape(pattern.Shape)
+    check(report["is_valid"], "Box shape should be valid")
+    check(report["solids"] == 1, "Box should contain one solid")
+    check(report["faces"] == 6, "Box should have six faces")
+
+    validation = validate_shape(pattern.Shape)
+    check(not validation["issues"], "Basic validation should not report errors")
+
+    draft = analyze_draft(pattern.Shape, App.Vector(0, 0, 1), 1.0)
+    check(draft["face_count"] == 6, "Draft screening should visit every face")
+
+    plane, proposal = create_parting_plane(
+        doc, pattern.Shape, App.Vector(0, 0, 1))
+    check(not plane.Shape.isNull() and plane.Shape.isValid(),
+          "Parting preview should be a valid face")
+
+    group, lower, upper = create_two_plate_blank(doc, pattern, 5.0, 5.0)
+    check(lower.Shape.isValid() and upper.Shape.isValid(),
+          "Both prototype mold plates should be valid")
+
+    check(abs(linear_scale_factor(1.0) - (1.0 / 0.99)) < 1e-9,
+          "Shrinkage scale factor calculation is incorrect")
+
+    spec = validate_core_spec("Test side core", 15.0, App.Vector(1, 0, 0), 0.2)
+    core = add_core_plan_object(doc, spec, "SideCore")
+    check(core.Travel.Value > 0, "Core plan travel should be stored")
+
+    feed = make_cylindrical_feed(
+        doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
+        App.Vector(0, 0, 1), "Sprue")
+    check(feed.Shape.isValid(), "Feed cylinder should be valid")
+
+    doc.recompute()
+    Gui.activeDocument().activeView().viewAxonometric()
+    Gui.activeDocument().activeView().fitAll()
+    App.Console.PrintMessage(
+        "WaxMold smoke test: PASS — initial geometry and planning modules.\n")
+except Exception as exc:
+    App.Console.PrintError("WaxMold smoke test: FAIL — {}\n".format(exc))
+    raise
