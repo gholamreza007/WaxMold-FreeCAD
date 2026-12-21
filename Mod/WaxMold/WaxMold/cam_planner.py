@@ -349,6 +349,20 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                 axis_sequences.extend(tool_axes)
         if path_count >= int(max_paths):
             break
+    selected_tool_objects = list(unique_tools)
+    if roughing_group is not None and roughing_group.PathCount:
+        rough_tool_obj = roughing_group.ToolDefinition
+        if rough_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
+            selected_tool_objects.append(rough_tool_obj)
+    for drill_tool_group in drilling_group.Group:
+        drill_tool_obj = drill_tool_group.ToolDefinition
+        if drill_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
+            selected_tool_objects.append(drill_tool_obj)
+    primary_tool_obj = selected_tool_objects[0] if selected_tool_objects else None
+    operation_count = len(unique_tools) + len(drilling_group.Group)
+    if roughing_group is not None and roughing_group.PathCount:
+        operation_count += 1
+
     props = (
         ("SourceObject", "App::PropertyLink", source_obj),
         ("ToolDefinition", "App::PropertyLink", tool),
@@ -957,6 +971,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             toolpath_tool_pairs.append((drill_tool_group, drill_tool))
             total_segments += int(drill_sweep.SegmentCount)
         total_paths += int(drilling_group.PathCount)
+        total_points += 2 * int(drilling_group.PathCount)
         recommendations.extend(list(drilling_group.Report))
     if not total_paths:
         raise ValueError("No surface-finishing paths could be generated for this mode and tool library.")
@@ -1028,16 +1043,16 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("SourceObject", "App::PropertyLink", source_obj),
         ("StockObject", "App::PropertyLink", stock_obj),
         ("AxisMode", "App::PropertyString", mode),
-        ("PrimaryTool", "App::PropertyLink", unique_tools[0] if unique_tools else None),
+        ("PrimaryTool", "App::PropertyLink", primary_tool_obj),
         ("ToolpathGroup", "App::PropertyLink", path_group),
         ("SweptCutterGroup", "App::PropertyLink", sweep_group),
         ("CollisionReport", "App::PropertyLink", collision_report),
         ("ToolAssemblyCollisionReport", "App::PropertyLink", assembly_collision_report),
-        ("OperationCount", "App::PropertyInteger", len(unique_tools) + (1 if drilling_group.PathCount else 0)),
+        ("OperationCount", "App::PropertyInteger", operation_count),
         ("PlanarFaceCount", "App::PropertyInteger", len(planar)),
         ("CurvedFaceCount", "App::PropertyInteger", len(curved)),
         ("BoreCandidateCount", "App::PropertyInteger", len(bores)),
-        ("SelectedToolCount", "App::PropertyInteger", len(unique_tools)),
+        ("SelectedToolCount", "App::PropertyInteger", len(selected_tool_objects)),
         ("GeneratedPathCount", "App::PropertyInteger", total_paths),
         ("DrillingPathCount", "App::PropertyInteger", drilling_group.PathCount),
         ("GeneratedPointCount", "App::PropertyInteger", total_points),
@@ -1048,7 +1063,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             "1. Coarse 2.5D stock raster roughing when a stock solid and flat-endmill are supplied.",
             "2. Geometric remaining-stock estimation from all generated cutter sweeps (not adaptive rest roughing).",
             "3. Bore drilling / reaming candidates where recognized.",
-            "4. Surface semi-finishing and finishing paths generated from sampled faces.",
+            "4. Surface finishing paths generated from sampled faces; semi-finishing allowance paths are not yet generated.",
             "5. Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
         ]),
         ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
