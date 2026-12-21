@@ -28,7 +28,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                                    create_slider_guide_bushings, create_slider_stop_collars,
                                    create_split_slider_stop_collars,
-                                   create_core_mount_carriage)
+                                   create_core_mount_carriage,\n                                   create_core_mount_flange)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -268,6 +268,29 @@ try:
           "Core-mount derivative should preserve source links")
     check(mount_carriage.Shape.Volume < mount_base.Shape.Volume,
           "Core-mount bolt holes should remove material from the base carriage")
+    core_axis = guide_group.GuideAxis
+    core_max_axis = max(vertex.Point.dot(core_axis)
+                        for vertex in generated_core.Shape.Vertexes)
+    expected_mount_plane = (core_max_axis +
+                            mount_base.AxialOffset.Value +
+                            0.5*mount_base.PlateThickness.Value)
+    check(all(abs(point.dot(core_axis)-expected_mount_plane) < 1e-6
+              for point in mount_carriage.BoltHoleCenters),
+          "Core-mount bolt pattern should lie on the actual carriage plate mid-plane")
+    core_mount_flange = create_core_mount_flange(
+        doc, mount_carriage, 8.0, 0.5, 5.0, 1.5)
+    check(core_mount_flange.Shape.isValid() and
+          len(core_mount_flange.Shape.Solids) == 1,
+          "Matching core-mount flange should be one valid solid")
+    check(core_mount_flange.BoltHoleCount == 4 and
+          core_mount_flange.MountCarriage == mount_carriage and
+          core_mount_flange.CoreInsert == generated_core,
+          "Core-mount flange should preserve four-hole pattern and source links")
+    check(abs(core_mount_flange.ContactPlaneCoordinate.Value -
+              (core_max_axis + mount_base.AxialOffset.Value)) < 1e-6,
+          "Core-mount flange contact plane should abut the carriage plate")
+    check(core_mount_flange.Shape.Volume > 0,
+          "Core-mount flange should have positive material volume")
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
     check(len(bushings) == 2 and len(bushing_group.Group) == 2,
