@@ -377,7 +377,8 @@ class CreateSliderGuideRodsCommand:
 
 
 Gui.addCommand("WaxMold_CreateSliderGuideRods", CreateSliderGuideRodsCommand())
-\nGui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
+
+Gui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
 
 Gui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
 Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
