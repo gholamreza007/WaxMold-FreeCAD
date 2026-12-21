@@ -50,6 +50,10 @@ try:
     check(undercut["face_count"] == 6, "Undercut screening should visit every face")
     check(undercut["sample_count"] >= undercut["face_count"],
           "Undercut screening should record ray samples")
+    check(any(face["occluded_from_pull_fraction"] > 0.5 for face in undercut["faces"]),
+          "Box bottom should be occluded from the positive Z pull side")
+    check(any(face["occluded_from_pull_fraction"] < 0.5 for face in undercut["faces"]),
+          "Box top should remain accessible from the positive Z pull side")
 
     plane, proposal = create_parting_plane(
         doc, pattern.Shape, App.Vector(0, 0, 1))
