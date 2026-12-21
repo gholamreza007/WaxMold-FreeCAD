@@ -155,3 +155,92 @@ def create_planar_face_core(doc, source_obj, face, travel_direction,
 
     doc.recompute()
     return core_obj, envelope
+
+
+
+def create_slider_guide_rods(doc, core_obj, guide_diameter=6.0,
+                             lateral_margin=2.0, engagement_length=15.0):
+    """Create two parallel guide-rod envelope solids beside a generated core.
+
+    Rods are layout placeholders, not finished guide hardware: no bushings,
+    bores, fasteners, support plates or strength checks are generated.
+    """
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("A generated core object is required.")
+    shape = core_obj.Shape
+    if shape.isNull() or not shape.isValid() or not shape.Solids:
+        raise ValueError("The selected core must contain valid solid geometry.")
+    if not hasattr(core_obj, "TravelDirection") or not hasattr(core_obj, "Travel"):
+        raise ValueError("The selected object is not a WaxMold generated core.")
+    diameter = float(guide_diameter)
+    margin = float(lateral_margin)
+    engagement = float(engagement_length)
+    if diameter <= 0 or margin <= 0 or engagement <= 0:
+        raise ValueError("Guide diameter, lateral margin and engagement must be positive.")
+
+    axis = normalized(core_obj.TravelDirection)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0),
+                     App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    lateral_u = axis.cross(reference)
+    lateral_u.normalize()
+    lateral_v = axis.cross(lateral_u)
+    lateral_v.normalize()
+
+    points = [vertex.Point for vertex in shape.Vertexes]
+    if not points:
+        raise ValueError("Core shape has no vertices for guide layout.")
+    u_values = [point.dot(lateral_u) for point in points]
+    v_values = [point.dot(lateral_v) for point in points]
+    a_values = [point.dot(axis) for point in points]
+    u_min, u_max = min(u_values), max(u_values)
+    v_mid = 0.5 * (min(v_values) + max(v_values))
+    a_min, a_max = min(a_values), max(a_values)
+    radius = 0.5 * diameter
+    guide_length = (a_max - a_min) + float(core_obj.Travel.Value) + 2.0 * engagement
+    start_axis = a_min - engagement
+
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderGuideSet")
+    group.Label = "Slider guide-rod layout — {}".format(core_obj.Label)
+    group.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+    group.CoreInsert = core_obj
+    group.addProperty("App::PropertyLength", "GuideDiameter", "WaxMold")
+    group.GuideDiameter = diameter
+    group.addProperty("App::PropertyLength", "LateralMargin", "WaxMold")
+    group.LateralMargin = margin
+    group.addProperty("App::PropertyLength", "EngagementLength", "WaxMold")
+    group.EngagementLength = engagement
+    group.addProperty("App::PropertyLength", "GuideLength", "WaxMold")
+    group.GuideLength = guide_length
+    group.addProperty("App::PropertyVector", "GuideAxis", "WaxMold")
+    group.GuideAxis = axis
+    group.addProperty("App::PropertyString", "GuideStatus", "WaxMold")
+    group.GuideStatus = ("Conceptual solid guide-rod envelopes only; mating bores, "
+                         "bushings, supports and fasteners are not generated.")
+
+    rods = []
+    for index, u_position in enumerate(
+            (u_min - radius - margin, u_max + radius + margin), 1):
+        base = (lateral_u * u_position + lateral_v * v_mid +
+                axis * start_axis)
+        rod_shape = Part.makeCylinder(radius, guide_length, base, axis)
+        if rod_shape.isNull() or not rod_shape.isValid() or not rod_shape.Solids:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Could not create valid slider guide rod {}.".format(index))
+        separation = float(shape.distToShape(rod_shape)[0])
+        if separation + 1e-7 < margin:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Guide rod {} violates the requested lateral margin.".format(index))
+        rod = doc.addObject("Part::Feature", "WaxMoldSliderGuideRod")
+        rod.Label = "Slider guide rod {}".format(index)
+        rod.Shape = rod_shape
+        rod.ViewObject.ShapeColor = (0.35, 0.55, 0.78)
+        rod.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+        rod.CoreInsert = core_obj
+        rod.addProperty("App::PropertyLength", "CoreSeparation", "WaxMold")
+        rod.CoreSeparation = separation
+        group.addObject(rod)
+        rods.append(rod)
+
+    doc.recompute()
+    return group, rods
