@@ -4368,23 +4368,54 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 if not ok:
                     return
                 origin = center + axis_u * min(us) + axis_v * min(vs)
-                detected_holes = extract_bolt_hole_pattern(
+                raw_holes = extract_bolt_hole_pattern(
                     plate.Shape, origin, axis_u, axis_v, normal,
                     min_diameter * 0.5, max_diameter * 0.5,
                     plate_thickness_mm=values[2])
-                if not detected_holes:
+                if not raw_holes:
                     raise ValueError(
                         "No cylindrical hole candidates matched the diameter range and plate-normal direction.")
+                # Counterbores and stepped holes can expose multiple radii on
+                # one axis. Collapse them to one fastener center while keeping
+                # every radius band in the audit metadata.
+                detected_holes = []
+                for candidate in raw_holes:
+                    group = next((item for item in detected_holes
+                                  if math.hypot(candidate["x_mm"] - item["x_mm"],
+                                                candidate["y_mm"] - item["y_mm"]) <= 0.02),
+                                 None)
+                    if group is None:
+                        group = {
+                            "x_mm": candidate["x_mm"],
+                            "y_mm": candidate["y_mm"],
+                            "radius_candidates": []
+                        }
+                        detected_holes.append(group)
+                    group["radius_candidates"].append(candidate)
+                for group in detected_holes:
+                    group["radius_candidates"].sort(
+                        key=lambda item: (
+                            item["through_candidate"] is not True,
+                            -item["axial_coverage_mm"],
+                            item["radius_mm"]))
+                    preferred = group["radius_candidates"][0]
+                    group["selected_radius_mm"] = preferred["radius_mm"]
+                    group["selected_through_candidate"] = preferred["through_candidate"]
                 bolt_positions = [(item["x_mm"], item["y_mm"]) for item in detected_holes]
                 hole_lines = ["Detected cylindrical hole candidates:"]
                 for index, item in enumerate(detected_holes):
-                    state = ("through-coverage candidate" if item["through_candidate"] is True
-                             else "partial/blind candidate" if item["through_candidate"] is False
+                    state = ("through-coverage candidate"
+                             if item["selected_through_candidate"] is True
+                             else "partial/blind candidate"
+                             if item["selected_through_candidate"] is False
                              else "coverage unknown")
+                    diameters = ", ".join(
+                        "{:.3f}".format(candidate["radius_mm"] * 2.0)
+                        for candidate in item["radius_candidates"])
                     hole_lines.append(
-                        "{}. X={:.3f}, Y={:.3f} mm; diameter={:.3f} mm; {}".format(
-                            index + 1, item["x_mm"], item["y_mm"],
-                            item["radius_mm"] * 2.0, state))
+                        "{}. X={:.3f}, Y={:.3f} mm; diameters=[{}]; selected Ø{:.3f}; {}".format(
+                            index + 1, item["x_mm"], item["y_mm"], diameters,
+                            item["selected_radius_mm"] * 2.0, state))
                 hole_lines.append(
                     "Confirm that these are the intended fastener axes before continuing.")
                 QtGui.QMessageBox.information(
