@@ -10,7 +10,8 @@ from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
-                            create_slider_stop_collars,\n                            create_split_slider_stop_collars)
+                            create_slider_stop_collars,
+                            create_split_slider_stop_collars)
 from .pull_direction import project_bbox_corners
 
 try:
