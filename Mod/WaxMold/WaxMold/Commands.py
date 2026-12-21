@@ -40,6 +40,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
                             create_slider_motion_preview)
+from .machining_suite import analyze_comprehensive_machining
 from .pull_direction import project_bbox_corners
 from .step_export import export_step_components
 
@@ -2397,3 +2398,76 @@ Gui.addCommand("WaxMold_ValidateSliderHardwareInterference",
 
 Gui.addCommand("WaxMold_LiveSliderMotionPreview",
                SliderLiveMotionPreviewCommand())
+
+
+class RunComprehensiveMachiningAssessmentCommand:
+    def GetResources(self):
+        return {"MenuText": "Run Comprehensive Machining Assessment",
+                "ToolTip": "Screen the part from a full-sphere field of tool directions and summarize machining features",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            source = next((item for item in selected if hasattr(item, "Shape")), None)
+            if source is None:
+                raise ValueError("Select one valid source solid and optional obstacle solids/groups.")
+            obstacles = [item for item in selected if item != source]
+            diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Comprehensive machining",
+                "Cutter diameter (mm):", 6.0, 0.1, 500.0, 3)
+            if not ok: return
+            reach, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Comprehensive machining",
+                "Total exposed tool reach (mm):", 30.0, 0.1, 5000.0, 3)
+            if not ok: return
+            samples, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Comprehensive machining",
+                "Full-sphere direction samples (6–512):", 42, 6, 512, 1)
+            if not ok: return
+            angular, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Comprehensive machining",
+                "Face-normal tolerance (degrees):", 5.0, 0.0, 89.0, 1)
+            if not ok: return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Comprehensive machining",
+                "Radial cutter clearance (mm):", 0.5, 0.0, 100.0, 3)
+            if not ok: return
+            profile, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Comprehensive machining",
+                "Cutter profile:", ["flat", "ball", "bullnose"], 0, False)
+            if not ok: return
+            corner = 0.0
+            if profile == "bullnose":
+                corner, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Comprehensive machining",
+                    "Bullnose corner radius (mm):", 1.0, 0.01,
+                    diameter * 0.5 - 0.001, 3)
+                if not ok: return
+            result = analyze_comprehensive_machining(
+                App.ActiveDocument, source, diameter, reach, samples,
+                obstacles, angular, clearance, profile, corner)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Comprehensive machining",
+                "Status: {}\\n".format(result.AnalysisStatus) +
+                "Direction samples: {}\\n".format(result.DirectionSampleCount) +
+                "Successful directions: {}\\n".format(result.SuccessfulDirectionCount) +
+                "Best sampled axis: ({:.4f}, {:.4f}, {:.4f})\\n".format(
+                    result.BestSampledDirection.x, result.BestSampledDirection.y,
+                    result.BestSampledDirection.z) +
+                "Cylindrical features: {}\\n".format(result.CylindricalFeatureCount) +
+                "Narrow-gap candidates: {}\\n".format(result.NarrowGapCandidateCount) +
+                "Internal-radius candidates: {}\\n\\n".format(
+                    result.InternalRadiusCandidateCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Comprehensive machining", str(exc))
+
+
+Gui.addCommand("WaxMold_RunComprehensiveMachiningAssessment",
+               RunComprehensiveMachiningAssessmentCommand())
