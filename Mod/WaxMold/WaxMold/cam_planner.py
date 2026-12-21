@@ -79,7 +79,7 @@ def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
         if prop_type == "App::PropertyEnumeration":
             if not hasattr(obj, name):
                 obj.addProperty(prop_type, name, "WaxMold")
-            obj.addEnumeration(name, list(TOOL_KINDS))
+            setattr(obj, name, list(TOOL_KINDS))
             setattr(obj, name, kind)
         else:
             _add_property(obj, prop_type, name, value)
@@ -264,7 +264,7 @@ def _make_path_object(doc, label, points, axes, mode, face_index, tool):
 def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                                   fixed_axis=None, sample_density=24,
                                   angular_tolerance_degrees=5.0,
-                                  max_paths=5000):
+                                  max_paths=5000, face_indices=None):
     """Generate sampled face-following finishing paths for planar or 5-axis mode.
 
     3-axis mode accepts planar faces normal to a fixed axis. 5-axis mode follows
@@ -299,14 +299,17 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     group.Label = "{} surface finishing paths — {}".format(mode, source_obj.Label)
     path_count = point_count = skipped_faces = 0
     axis_sequences = []
+    selected_face_indices = None if face_indices is None else set(int(item) for item in face_indices)
     for face_index, face in enumerate(source_obj.Shape.Faces, 1):
+        if selected_face_indices is not None and face_index not in selected_face_indices:
+            continue
         if mode == "3-axis":
             if not _is_planar(face):
                 skipped_faces += 1
                 continue
             u0, u1, v0, v1 = face.ParameterRange
             normal = _face_normal(face, 0.5 * (u0 + u1), 0.5 * (v0 + v1))
-            if abs(normal.dot(axis)) < math.cos(math.radians(angular)):
+            if normal.dot(axis) < math.cos(math.radians(angular)):
                 skipped_faces += 1
                 continue
         elif _is_planar(face) and face.Area < 1e-8:
