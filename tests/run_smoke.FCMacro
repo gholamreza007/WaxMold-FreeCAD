@@ -1189,12 +1189,14 @@ try:
           "Remaining-stock Boolean report should contain nonnegative volumes")
     integrated_cam = build_integrated_cam_plan(
         doc, suite_source, [cam_tool], "3-axis",
-        App.Vector(0, 0, 1), 8, raw_stock, [])
+        App.Vector(0, 0, 1), 8, raw_stock, [],
+        semi_finish_allowance=0.2)
     check(integrated_cam.GeneratedPathCount > 0 and
           integrated_cam.DrillingPathCount >= 0 and
           integrated_cam.RemainingStockReport is not None and
           integrated_cam.ComprehensiveAccessReport is not None and
-          integrated_cam.ToolAssemblyCollisionReport is not None,
+          integrated_cam.ToolAssemblyCollisionReport is not None and
+          integrated_cam.SemiFinishingAllowance.Value > 0,
           "Integrated CAM plan should link roughing, finishing, access, stock and tool-assembly reports")
     ball_tool = create_tool_definition(
         doc, "Smoke ball endmill", "ball-endmill",
