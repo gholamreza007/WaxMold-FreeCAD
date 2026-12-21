@@ -98,3 +98,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `analyze_planar_machining_access` now supports simplified flat-end, ball-nose and bullnose cutter bodies. Ball-nose geometry uses a spherical nose joined to a cylindrical shank; bullnose geometry uses a cylindrical shank and toroidal corner transition. These are nominal simplified cutter solids, not flute/tooth geometry or swept CAM toolpaths. The optional holder remains a separate cylindrical envelope.
 
 - **Sampled planar-face access**: each qualifying trimmed planar face is sampled on a 3×3 UV grid. Cutter and optional holder envelopes are tested at each in-face sample against supplied obstacle solids. Results distinguish fully accessible, partially accessible and fully blocked faces, with sample-level counts. This is a discrete coverage estimate; it does not prove continuous access between samples, and the source part is intentionally not treated as an obstacle because the intended cutting/contact region needs a separate stock/removal model.
+
+
+## Cutter-profile-aware internal radius screening
+- `analyze_internal_radius_candidates` accepts flat, ball and bullnose profiles. Concave partial cylindrical candidates are compared against the local corner-contact radius: zero for a nominal sharp flat end mill, effective cutter radius for a ball end mill, and bullnose corner radius. Radial clearance is included for ball/bullnose contact. The report explicitly leaves shank/neck and holder interference unresolved; full cylindrical bores remain excluded.
