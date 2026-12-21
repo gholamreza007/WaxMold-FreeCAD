@@ -21,7 +21,9 @@ def assess_slider_guide_structure(
         guide_diameter_mm, elastic_modulus_gpa, yield_strength_mpa,
         bushing_length_mm, bushings_per_rod=2, guide_rod_count=2,
         bolt_diameter_mm=5.0, bolt_count=4, bolt_yield_strength_mpa=None,
-        design_factor=2.0, deflection_limit_mm=None):
+        design_factor=2.0, deflection_limit_mm=None,
+        bushing_allowable_pressure_mpa=None, sliding_speed_mm_s=0.0,
+        bushing_pv_limit_mpa_m_s=None):
     """Estimate rod bending/deflection, bushing projected pressure and bolt stress."""
     transverse = _positive(transverse_load_n, "Transverse load", True)
     axial = _positive(axial_load_n, "Axial load", True)
@@ -54,6 +56,15 @@ def assess_slider_guide_structure(
 
     bearing_pressure = transverse / (
         rods * bushings * (diameter * bushing_length))
+    sliding_speed = _positive(sliding_speed_mm_s, "Bushing sliding speed", True) / 1000.0
+    pv_value = (bearing_pressure / 1e6) * sliding_speed
+    pressure_limit = None if bushing_allowable_pressure_mpa is None else _positive(
+        bushing_allowable_pressure_mpa, "Bushing allowable pressure")
+    pv_limit = None if bushing_pv_limit_mpa_m_s is None else _positive(
+        bushing_pv_limit_mpa_m_s, "Bushing PV limit")
+    pressure_pass = True if pressure_limit is None else (
+        bearing_pressure / 1e6 <= pressure_limit)
+    pv_pass = True if pv_limit is None else pv_value <= pv_limit
     bolt_area = math.pi * bolt_diameter**2 / 4.0
     tension_per_bolt = axial / bolts
     shear_per_bolt = transverse / bolts
@@ -92,7 +103,15 @@ def assess_slider_guide_structure(
             "count_per_rod": bushings,
             "length_mm": bushing_length * 1000.0,
             "projected_bearing_pressure_mpa": bearing_pressure / 1e6,
-            "note": "Compare with the selected bushing material's temperature-, lubrication- and duty-specific allowable pressure."
+            "sliding_speed_m_s": sliding_speed,
+            "pv_value_mpa_m_s": pv_value,
+            "allowable_pressure_mpa": pressure_limit,
+            "pressure_check": "not_specified" if pressure_limit is None else (
+                "pass" if pressure_pass else "fail"),
+            "pv_limit_mpa_m_s": pv_limit,
+            "pv_check": "not_specified" if pv_limit is None else (
+                "pass" if pv_pass else "fail"),
+            "note": "Use supplier ratings at the actual temperature, lubrication, duty cycle and counterface finish."
         },
         "fasteners": {
             "count": bolts,
@@ -108,7 +127,8 @@ def assess_slider_guide_structure(
             "note": "Equal load sharing assumed; thread-root area, preload, prying, fatigue and joint slip are not included."
         },
         "overall_status": "preliminary_pass" if (
-            guide_pass and bolt_pass and deflection_pass) else "preliminary_fail",
+            guide_pass and bolt_pass and deflection_pass and
+            pressure_pass and pv_pass) else "preliminary_fail",
         "design_factor": factor,
         "assumptions": [
             "Each guide rod is a simply supported beam with a central point load.",
