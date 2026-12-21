@@ -42,3 +42,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TEST
 GPL-3.0-or-later. See [LICENSE](LICENSE).
 
 The slider concept now includes a derivative carriage plate with a four-hole core-mount pattern and a separate matching frame flange. These are layout/prototype solids only; mechanical strength and fastener design are not validated.
+
+The slider mounting prototype now includes a matching frame flange and a schematic four-bolt/four-nut set. Fastener threads, washers, locking, preload and structural sizing remain outside the current model.
