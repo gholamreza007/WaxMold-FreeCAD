@@ -1356,8 +1356,14 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         assembly_group.addObject(assembly_sweep)
         assembly_sweeps.append(assembly_sweep)
     plan.addObject(assembly_group)
+    collision_obstacles = list(obstacles or [])
+    if rest_report is not None:
+        collision_obstacles.extend([
+            child for child in getattr(rest_report, "Group", [])
+            if hasattr(child, "Shape") and not child.Shape.isNull()
+        ])
     assembly_collision_report = analyze_swept_tool_assembly_collisions(
-        doc, assembly_sweeps, source_obj, obstacles, 0.0, 1e-7)
+        doc, assembly_sweeps, source_obj, collision_obstacles, 0.0, 1e-7)
     plan.addObject(assembly_collision_report)
 
     rest_report = None
