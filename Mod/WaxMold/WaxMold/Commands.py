@@ -1314,6 +1314,66 @@ class AnalyzeCoreMountFastenerFitCommand:
 
 
 
+class AnalyzeCoreRemovalServiceabilityCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Core Removal / Serviceability",
+                "ToolTip": "Check a straight-line core extraction path after mount fasteners are removed",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            core = next((item for item in selected
+                         if hasattr(item, "TravelDirection") and
+                         hasattr(item, "Travel") and hasattr(item, "Shape")), None)
+            if core is None:
+                raise ValueError("Select a generated WaxMold core insert and any surrounding obstacles.")
+            fasteners = next((item for item in selected
+                              if hasattr(item, "NominalBoltDiameter") and
+                              hasattr(item, "NutClearance")), None)
+            obstacles = [item for item in selected if item not in (core, fasteners)]
+            x, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Core removal", "Removal direction X:", 0.0, -1e6, 1e6, 3)
+            if not ok:
+                return
+            y, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Core removal", "Removal direction Y:", 0.0, -1e6, 1e6, 3)
+            if not ok:
+                return
+            z, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Core removal", "Removal direction Z:", 1.0, -1e6, 1e6, 3)
+            if not ok:
+                return
+            distance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Core removal", "Extraction distance (mm):", 50.0, 0.1, 5000.0, 2)
+            if not ok:
+                return
+            engagement, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Core removal", "Initial seated zone excluded (mm):", 1.0, 0.0, 500.0, 2)
+            if not ok:
+                return
+            result = analyze_core_removal_serviceability(
+                App.ActiveDocument, core, App.Vector(x, y, z),
+                distance, obstacles, fasteners, engagement)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Core removal",
+                "Status: {}\\n".format(result.AnalysisStatus) +
+                "Blocked obstacles: {} / {}\\n\\n".format(
+                    result.BlockedObstacleCount, result.ObstacleCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Core removal", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeCoreRemovalServiceability",
+               AnalyzeCoreRemovalServiceabilityCommand())
+
+
+
 class AnalyzeAssemblyServiceSequenceCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Assembly / Service Sequence",
