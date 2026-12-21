@@ -52,3 +52,10 @@ Slider motion setup now separates available core stroke, mechanical limits, home
 The workbench can now create assembled and exploded visual snapshots of selected slider components. Snapshots use independent shape copies and do not move the source parts; they are not a constraint-based assembly or kinematic animation.
 
 The workbench can generate separate closed/home and open/working geometry snapshots for a slider. All moving parts translate together while fixed-frame parts remain stationary; source geometry is preserved. These are static states, not a live animation.
+
+
+## Machining analysis and tool-motion screening
+
+The workbench includes cutter/holder/neck access screening, cylindrical-bore and narrow-gap candidate detection, internal-radius checks, approximate helical cutter geometry, conservative tool-assembly envelopes, linear approach sweeps, fixed-axis polyline feed sweeps, discrete tool-pose sequences and a fixed-axis continuous rotary sweep. The **Run Comprehensive Machining Assessment** command combines full-sphere sampled direction screening with the cylindrical, narrow-gap and internal-radius reports, then ranks the sampled approach axes.
+
+The direction field is a finite Fibonacci-sphere sample (6–512 axes), not exhaustive optimization over the continuum. This is a geometry-analysis subsystem, not a complete CAM package: it does not generate production NC/G-code, provide simultaneous continuous five-axis collision proof, calculate feeds/speeds or cutting forces, or postprocess for a particular machine. No machine model is required; optional obstacle solids can be selected from the part/setup geometry.
