@@ -2,7 +2,7 @@
 
 A parametric, semi-automated mold-design workbench for wax injection tooling used in investment casting.
 
-> **Status: early development (0.2.0-dev).** The current baseline provides workbench registration, pattern inspection, basic B-rep validation, approximate face-normal draft screening, a reviewable parting-plane proposal, separate shrinkage utilities, core-action planning metadata, feed-component geometry helpers, and an experimental two-plate mold-blank generator. It is not yet a production mold-design or flow-simulation system.
+> **Status: early development (0.3.0-dev).** The current baseline provides workbench registration, pattern inspection, basic B-rep validation, approximate face-normal draft screening, a reviewable parting-plane proposal, separate wax/alloy compensation factors, core-action planning metadata, feed-component geometry helpers, and an experimental two-plate mold-blank generator. It is not yet a production mold-design or flow-simulation system.
 
 ## Target platform
 - FreeCAD 1.0.x
@@ -24,12 +24,12 @@ Typical locations:
 - **Create Experimental Mold Blank** — creates two touching mold plates around the selected pattern and subtracts the pattern from each plate. This remains a global-Z prototype and is not suitable for manufacturing without substantial review.
 
 ## Engineering notes
-Wax shrinkage and alloy casting shrinkage are separate parameters. They must be measured and calibrated for the actual wax, process, alloy, tooling temperature, and foundry practice. Do not treat defaults as validated process values.
+Wax shrinkage and alloy casting shrinkage are separate sequential stages. The compensation helper calculates the combined tooling factor from two independently entered percentages; no material defaults are assumed. Values must be calibrated for the actual wax, alloy, process and foundry.
 
 Core-action metadata and cylindrical feed-component helpers are currently planning utilities; they do not yet solve core geometry, feed sizing, wax flow, venting, or moving-part collision.
 
 ## Development
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TESTING.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TESTING.md). A one-run integration macro is provided at [tests/run_smoke.FCMacro](tests/run_smoke.FCMacro).
 
 ## License
 GPL-3.0-or-later. See [LICENSE](LICENSE).
