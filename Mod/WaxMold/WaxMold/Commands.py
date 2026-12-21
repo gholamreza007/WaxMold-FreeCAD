@@ -134,28 +134,31 @@ class CreatePartingPlaneCommand:
 class CreateMoldBlankCommand:
     def GetResources(self):
         return {"MenuText": "Create Experimental Mold Blank",
-                "ToolTip": "Create a simple two-plate blank by global Z split",
+                "ToolTip": "Create a two-plate prototype normal to a chosen pull direction",
                 "Pixmap": ""}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
         try:
             obj = _selected_part()
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
             margin, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold", "XY clearance / margin (mm):", 20.0, 0.1, 5000.0, 1)
+                None, "WaxMold", "Local X/Y clearance / margin (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
             thickness, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            create_two_plate_blank(App.ActiveDocument, obj, margin, thickness)
+            create_two_plate_blank(App.ActiveDocument, obj, direction, margin, thickness)
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold",
-                "Experimental plates created. This result is not a production-ready mold.\n"
-                "Review the split, cavity, clearances and all Boolean faces before use.")
+                "Oriented experimental plates created. The split is a midpoint in the chosen pull frame, not an optimized parting surface.\n"
+                "Review cavity continuity, clearances, Boolean faces and mold opening before use.")
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
 
