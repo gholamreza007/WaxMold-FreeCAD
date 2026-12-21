@@ -329,7 +329,7 @@ class AnalyzeCoreTravelCommand:
             lines.append("")
             lines.append("This check covers only the selected obstacle shapes and the stored swept envelope.")
             QtGui.QMessageBox.information(
-                None, "WaxMold — Core travel check", "\\n".join(lines))
+                None, "WaxMold — Core travel check", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core travel", str(exc))
 
