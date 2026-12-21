@@ -25,7 +25,9 @@ from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
-from .slider_joint_contact import (analyze_preloaded_bolt_joint,\n                                   create_preloaded_joint_assessment_object)\nfrom .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
+from .slider_joint_contact import (analyze_preloaded_bolt_joint,
+                                   create_preloaded_joint_assessment_object)
+from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
                                 group_bolt_hole_radius_bands)
