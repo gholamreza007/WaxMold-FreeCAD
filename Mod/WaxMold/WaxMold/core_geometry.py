@@ -3062,8 +3062,8 @@ def analyze_internal_radius_candidates(doc, source_obj, cutter_diameter,
                 continue
             u0, u1, v0, v1 = face.ParameterRange
             angular_span = abs(float(u1) - float(u0))
-            angular_span = min(angular_span, abs((2.0 * math.pi) -
-                                                 (angular_span % (2.0 * math.pi))))
+            if angular_span > 2.0 * math.pi + 1e-6:
+                angular_span = angular_span % (2.0 * math.pi)
             span_degrees = math.degrees(angular_span)
             if span_degrees >= 360.0 - full_tol:
                 continue
