@@ -220,6 +220,11 @@ def group_adjacent_candidate_faces(shape, result):
 def create_undercut_region_objects(doc, source_obj, result):
     """Create one source-linked review compound per edge-connected region."""
     regions = group_adjacent_candidate_faces(source_obj.Shape, result)
+    directions = {
+        item["region_id"]: item for item in
+        propose_side_action_directions(source_obj.Shape, regions,
+                                       result["pull_direction"])
+    }
     created = []
     for region in regions:
         indices = region["face_indices"]
@@ -249,8 +254,17 @@ def create_undercut_region_objects(doc, source_obj, result):
         obj.MeanOccludedFromPullFraction = region["mean_occluded_from_pull_fraction"]
         obj.addProperty("App::PropertyFloat", "MeanOccludedFromOppositeFraction", "WaxMold")
         obj.MeanOccludedFromOppositeFraction = region["mean_occluded_from_opposite_fraction"]
+        proposal = directions[region["region_id"]]
+        obj.addProperty("App::PropertyVector", "ProposedTravelDirection", "WaxMold")
+        obj.ProposedTravelDirection = App.Vector(*proposal["direction"])
+        obj.addProperty("App::PropertyString", "DirectionAssessment", "WaxMold")
+        obj.DirectionAssessment = proposal["status"]
+        obj.addProperty("App::PropertyFloat", "DirectionCoherence", "WaxMold")
+        obj.DirectionCoherence = proposal["coherence"]
+        obj.addProperty("App::PropertyFloat", "MeanLateralNormalComponent", "WaxMold")
+        obj.MeanLateralNormalComponent = proposal["mean_lateral_component"]
         obj.addProperty("App::PropertyString", "ReviewStatus", "WaxMold")
-        obj.ReviewStatus = "Edge-connected heuristic region; not a validated side action."
+        obj.ReviewStatus = "Normal-derived direction is preliminary; collision and release are not validated."
         created.append(obj)
     doc.recompute()
     return created
