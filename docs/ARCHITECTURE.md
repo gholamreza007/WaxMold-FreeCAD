@@ -19,8 +19,8 @@
 - `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
 - `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a swept prism travel envelope. It records the source pattern and Boolean common-volume interference check; curved faces, shutoffs, retention, guides and full kinematic validation remain future work.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
-- `mold_blank.py`: oriented two-half mold blank; maps the chosen pull vector to local Z, accepts either a split fraction or an explicit distance from the pull-side minimum, intersects the pattern with each half blank, cuts each half independently, checks for volumetric overlap and conservation of the pattern volume across the two cavity halves, then returns geometry to world coordinates. The split is a plane perpendicular to pull and remains a proposal, not an optimized parting solution.
-- `Commands.py`: FreeCAD GUI command layer.
+- `mold_blank.py`: oriented two-half mold blank; maps the chosen pull vector to local Z, accepts either a split fraction or an explicit distance from the pull-side minimum, intersects the pattern with each half blank, cuts each half independently, checks for volumetric overlap and conservation of the pattern volume across the two cavity halves, then returns geometry to world coordinates. The split is a plane perpendicular to pull and remains a proposal, not an optimized parting solution. A mold blank can now consume a parting-plane proposal only when its linked source pattern, pull direction and stored projection coordinate validate; the generated group retains a link to that proposal.
+- `Commands.py`: FreeCAD GUI command layer, including a command that builds the experimental blank from a selected pattern/parting-plane pair.
 
 ## Planned subsystem boundaries
 1. Pattern import, topology diagnostics and healing suggestions.
