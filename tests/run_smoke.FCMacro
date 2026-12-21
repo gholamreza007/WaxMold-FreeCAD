@@ -37,6 +37,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_core_mount_fastener_fit,
                                    analyze_core_mount_socket_access,
                                    analyze_assembly_service_sequence,\n                                   analyze_core_removal_serviceability,\n                                   analyze_planar_machining_access,
+                                   analyze_cylindrical_machining_features,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -467,6 +468,18 @@ try:
     check(machining_blocked.BlockedFaceCount >= 1 and
           machining_blocked.AnalysisStatus == "machining-access-blocked",
           "Planar machining access should detect an obstacle in the cutter corridor")
+
+    # Cylindrical machining feature smoke: a bored block should expose a
+    # cylindrical face that the geometric classifier can inspect.
+    bore_source = doc.addObject("Part::Feature", "BoreFeatureSource")
+    bore_block = Part.makeBox(20.0, 20.0, 12.0, App.Vector(0, 0, 0))
+    bore_tool = Part.makeCylinder(3.0, 12.0, App.Vector(10, 10, 0), App.Vector(0, 0, 1))
+    bore_source.Shape = bore_block.cut(bore_tool)
+    bore_report = analyze_cylindrical_machining_features(
+        doc, bore_source, 1.0, 5.0)
+    check(bore_report.CylindricalFaceCount >= 1 and
+          bore_report.ProbableBoreCount >= 1,
+          "Cylindrical machining feature analysis should identify a bored cylindrical face")
 
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
