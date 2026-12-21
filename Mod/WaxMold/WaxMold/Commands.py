@@ -3869,8 +3869,8 @@ Gui.addCommand("WaxMold_AssessSliderAssemblyStiffness",
 class AnalyzeSliderBushingSupportRigidityCommand:
     def GetResources(self):
         return {
-            "MenuText": "Analyze Slider Support Rigidity (6-DOF)",
-            "ToolTip": "Solve carriage translation and rotation from discrete bushing radial stiffness",
+            "MenuText": "Analyze Slider Support Rigidity (5 constrained DOF)",
+            "ToolTip": "Solve two transverse translations and three rotations; axial translation remains free",
             "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
         }
 
@@ -3895,7 +3895,7 @@ class AnalyzeSliderBushingSupportRigidityCommand:
             e1.normalize()
             e2 = axis_vector.cross(e1)
             lateral_spacing, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold — 6-DOF support rigidity",
+                None, "WaxMold — 5-DOF support rigidity",
                 "Distance between guide centerlines (mm):",
                 float(guide.GuideCenterlineSpacing.Value), 0.001, 1e9, 3)
             if not ok:
@@ -3966,7 +3966,7 @@ class AnalyzeSliderBushingSupportRigidityCommand:
             obj = create_slider_support_rigidity_object(
                 App.ActiveDocument, guide, result)
             report = [
-                "RIGID-CARRIAGE / RADIAL-BUSHING SUPPORT MODEL",
+                "RIGID-CARRIAGE / RADIAL-BUSHING SUPPORT MODEL — FIVE CONSTRAINED DOF",
                 "Support count: {}".format(result["support_count"]),
                 "Mean radial stiffness per bushing: {:.3f} N/mm".format(
                     result["radial_stiffness_each_n_mm"]),
