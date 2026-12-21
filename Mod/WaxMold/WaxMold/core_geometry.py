@@ -2452,3 +2452,151 @@ def create_slider_motion_preview(doc, moving_group, fixed_group, core_obj,
         preview.addObject(display)
     doc.recompute()
     return preview
+
+
+
+def analyze_core_removal_serviceability(doc, core_obj, removal_direction,
+                                        removal_distance, obstacles=None,
+                                        fastener_group=None,
+                                        engagement_zone=1.0,
+                                        volume_tolerance=1e-7):
+    """Screen whether a core can be translated out after its mount fasteners are removed.
+
+    The core's complete solid geometry is swept along one straight removal
+    vector. The initial engagement zone is excluded to avoid counting the
+    nominal seated/mating region as an obstruction. All supplied obstacle
+    geometry is treated as remaining in place.
+    """
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("Select a solid core insert.")
+    shape = core_obj.Shape
+    if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
+        raise ValueError("Core insert must contain valid solid geometry.")
+    direction = normalized(removal_direction)
+    distance = float(removal_distance)
+    engagement = float(engagement_zone)
+    tolerance = float(volume_tolerance)
+    if distance <= 0 or engagement < 0 or engagement >= distance or tolerance < 0:
+        raise ValueError("Removal distance must be positive; engagement must be non-negative and shorter than the distance.")
+    fasteners = []
+    if fastener_group is not None:
+        group_items = list(getattr(fastener_group, "Group", []))
+        bolts = [item for item in group_items
+                 if getattr(item, "ComponentRole", "") == "core-mount-bolt"]
+        nuts = [item for item in group_items
+                if getattr(item, "ComponentRole", "") == "core-mount-nut"]
+        if len(bolts) != 4 or len(nuts) != 4:
+            raise ValueError("Optional fastener group must contain four core-mount bolts and four nuts.")
+        fasteners = bolts + nuts
+        if any(item.Shape.isNull() or not item.Shape.isValid() or
+               not item.Shape.Solids for item in fasteners):
+            raise ValueError("Every core-mount fastener must have valid solid geometry.")
+
+    swept_solids = []
+    for solid in shape.Solids:
+        start = solid.copy()
+        start.translate(direction * engagement)
+        swept = start.extrude(direction * (distance - engagement))
+        if swept.isNull() or not swept.isValid() or not swept.Solids:
+            raise RuntimeError("Core removal swept envelope is invalid.")
+        swept_solids.append(swept)
+    envelope = Part.makeCompound(swept_solids)
+    if envelope.isNull() or not envelope.isValid():
+        raise RuntimeError("Core removal envelope compound is invalid.")
+
+    obstacle_objects, seen = [], set()
+    def collect(obj):
+        if obj is None or obj == core_obj or obj == fastener_group:
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        obstacle_shape = obj.Shape
+        if obstacle_shape is None or obstacle_shape.isNull():
+            return
+        if not obstacle_shape.isValid() or not obstacle_shape.Solids:
+            raise ValueError("Obstacle {} must contain valid solid geometry.".format(
+                getattr(obj, "Label", getattr(obj, "Name", "unknown"))))
+        obstacle_objects.append(obj)
+    for item in obstacles or []:
+        collect(item)
+
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldCoreRemovalServiceReport")
+    result.Label = "Core removal / serviceability analysis"
+    envelope_obj = doc.addObject("Part::Feature", "WaxMoldCoreRemovalEnvelope")
+    envelope_obj.Label = "Core removal swept envelope"
+    envelope_obj.Shape = envelope
+    envelope_obj.ViewObject.ShapeColor = (0.95, 0.62, 0.12)
+    envelope_obj.ViewObject.Transparency = 82
+    envelope_obj.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+    envelope_obj.CoreInsert = core_obj
+    envelope_obj.addProperty("App::PropertyVector", "RemovalDirection", "WaxMold")
+    envelope_obj.RemovalDirection = direction
+    envelope_obj.addProperty("App::PropertyLength", "RemovalDistance", "WaxMold")
+    envelope_obj.RemovalDistance = distance
+    result.addObject(envelope_obj)
+
+    report, markers = [], []
+    blocked, unavailable = 0, 0
+    for obstacle in obstacle_objects:
+        try:
+            common = envelope.common(obstacle.Shape)
+            overlap = float(common.Volume) if not common.isNull() else 0.0
+        except Exception as exc:
+            unavailable += 1
+            report.append("{}: Boolean check unavailable: {}".format(obstacle.Label, exc))
+            continue
+        if overlap > tolerance:
+            blocked += 1
+            report.append("{}: REMOVAL PATH BLOCKED (overlap {:.6f} mm^3).".format(
+                obstacle.Label, overlap))
+            if not common.isNull():
+                markers.append(common)
+        else:
+            report.append("{}: no volumetric obstruction detected.".format(obstacle.Label))
+    if markers:
+        marker = doc.addObject("Part::Feature", "WaxMoldCoreRemovalBlockers")
+        marker.Label = "Core removal obstruction markers"
+        marker.Shape = Part.makeCompound(markers)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 25
+        result.addObject(marker)
+    if blocked:
+        status = "core-removal-blocked"
+    elif unavailable:
+        status = "incomplete"
+    else:
+        status = "core-removal-clear"
+    if fastener_group is not None:
+        report.insert(0, "Precondition: all four mount bolts and four nuts are assumed removed; their extraction is not simulated.")
+    else:
+        report.insert(0, "Precondition: remove all core-mount fasteners before attempting extraction.")
+    report.append("Only the supplied obstacle objects were checked.")
+    for prop, typ, value in (
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("FastenerGroup", "App::PropertyLink", fastener_group),
+        ("RemovalDirection", "App::PropertyVector", direction),
+        ("RemovalDistance", "App::PropertyLength", distance),
+        ("EngagementZone", "App::PropertyLength", engagement),
+        ("ObstacleCount", "App::PropertyInteger", len(obstacle_objects)),
+        ("BlockedObstacleCount", "App::PropertyInteger", blocked),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable),
+        ("FastenerCountAssumedRemoved", "App::PropertyInteger", len(fasteners)),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Rigid straight-line translation only. Assumes mounting fasteners have already been removed. Does not simulate loosening, tool access, lifting, rotation, multi-axis extraction, flexible parts, temporary supports, operator handling or alternative service sequences."),
+    ):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    doc.recompute()
+    return result
