@@ -249,3 +249,30 @@ def analyze_bushing_support_rigidity(
             "for a singular or poorly conditioned support arrangement."
         )
     }
+
+
+def create_slider_support_rigidity_object(doc, guide_group, result):
+    if doc is None or guide_group is None:
+        raise ValueError("Document and guide layout are required.")
+    obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderSupportRigidity")
+    obj.Label = "Slider bushing support rigidity assessment"
+    obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold Support Rigidity")
+    obj.GuideLayout = guide_group
+    for name, typ, value in (
+        ("SupportCount", "App::PropertyInteger", result["support_count"]),
+        ("RadialStiffnessEach", "App::PropertyFloat", result["radial_stiffness_each_n_mm"]),
+        ("TranslationMagnitude", "App::PropertyLength", result["translation_magnitude_mm"]),
+        ("RotationMagnitude", "App::PropertyFloat", result["rotation_magnitude_mrad"]),
+        ("TranslationX", "App::PropertyLength", result["translation_mm"][0]),
+        ("TranslationY", "App::PropertyLength", result["translation_mm"][1]),
+        ("TranslationZ", "App::PropertyLength", result["translation_mm"][2]),
+        ("RotationX", "App::PropertyFloat", result["rotation_mrad"][0]),
+        ("RotationY", "App::PropertyFloat", result["rotation_mrad"][1]),
+        ("RotationZ", "App::PropertyFloat", result["rotation_mrad"][2]),
+        ("AssessmentJSON", "App::PropertyString", json.dumps(result, sort_keys=True)),
+        ("AssessmentLimitations", "App::PropertyString", result["limitations"]),
+    ):
+        obj.addProperty(typ, name, "WaxMold Support Rigidity")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj
