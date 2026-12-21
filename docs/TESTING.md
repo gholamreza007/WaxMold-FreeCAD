@@ -144,3 +144,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Rounded relief shoulders**: the neck smoke cases request a positive B-rep fillet radius and verify the radius metadata. Actual OpenCascade fillet success is only verified when the macro is run in FreeCAD; Python syntax CI does not exercise this geometry operation.
+
+
+- **Relief fillet execution counters**: the smoke macro now requires at least one successful B-rep shoulder fillet in both single-direction and multi-direction machining screening, and zero failed fillet attempts. This is intended to detect a case where metadata exists but the OpenCascade operation silently falls back or fails. CI still only syntax-compiles the macro; execute it in FreeCAD to validate the kernel operation.
