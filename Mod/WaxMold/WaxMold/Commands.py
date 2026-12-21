@@ -7,6 +7,7 @@ from .draft_analysis import analyze_draft
 from .parting import create_parting_plane
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts
+from .core_geometry import create_planar_face_core
 
 try:
     from PySide import QtGui
@@ -197,6 +198,54 @@ class AnalyzeUndercutsCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
+
+class CreatePlanarCoreCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Core from Selected Face",
+                "ToolTip": "Extrude a planar selected face into a core insert and travel envelope",
+                "Pixmap": ""}
+    def IsActive(self):
+        if App.ActiveDocument is None:
+            return False
+        return any(getattr(item, "SubObjects", None) for item in Gui.Selection.getSelectionEx())
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelectionEx()
+            if len(selected) != 1 or len(selected[0].SubObjects) != 1:
+                raise ValueError("Select exactly one face (not the whole solid) in the 3D view.")
+            entry = selected[0]
+            face = entry.SubObjects[0]
+            source = entry.Object
+            if not hasattr(face, "Surface"):
+                raise ValueError("The selected subelement is not a face.")
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            depth, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Core insert depth (mm):", 20.0, 0.1, 5000.0, 2)
+            if not ok:
+                return
+            travel, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Core retraction travel (mm):", 15.0, 0.1, 5000.0, 2)
+            if not ok:
+                return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Initial face clearance (mm):", 0.2, 0.0, 100.0, 3)
+            if not ok:
+                return
+            core, envelope = create_planar_face_core(
+                App.ActiveDocument, source, face, direction, depth, travel, clearance, source.Label)
+            Gui.Selection.clearSelection()
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold",
+                "Core insert and swept travel envelope created.\n"
+                "This is a planar-prism proposal; add shutoffs, guides, retainers and collision checks before manufacture.")
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Core", str(exc))
+
+Gui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
 Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
 Gui.addCommand("WaxMold_AnalyzePattern", AnalyzePatternCommand())
 Gui.addCommand("WaxMold_ValidateShape", ValidateShapeCommand())
