@@ -1282,7 +1282,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     recommendations.extend(list(getattr(radius_report, "Report", [])))
     for gap_line in getattr(gap_report, "Report", []):
         match = re.search(
-            r"Faces (\\d+) / (\\d+): opposing planar gap ([0-9.]+) mm; projected ([0-9.]+) mm",
+            r"Faces (\d+) / (\d+): opposing planar gap ([0-9.]+) mm; projected ([0-9.]+) mm",
             str(gap_line))
         if not match:
             continue
