@@ -941,11 +941,31 @@ class AssessSliderStructuralCapacityCommand:
                 0.1, 0.0, 1e6, 4)
             if not ok:
                 return
+            pressure_rating, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Structural assessment",
+                "Bushing allowable projected pressure (MPa; 0 disables check):",
+                0.0, 0.0, 1e9, 3)
+            if not ok:
+                return
+            sliding_speed, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Structural assessment",
+                "Bushing sliding speed (mm/s):", 0.0, 0.0, 1e9, 3)
+            if not ok:
+                return
+            pv_rating, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Structural assessment",
+                "Bushing PV limit (MPa·m/s; 0 disables check):",
+                0.0, 0.0, 1e9, 3)
+            if not ok:
+                return
             result = assess_slider_guide_structure(
                 values[0], values[1], values[2], values[3], values[4],
                 values[5], values[6], int(values[7]), int(values[8]),
                 values[9], int(values[10]), values[11], values[12],
-                None if limit == 0.0 else limit)
+                None if limit == 0.0 else limit,
+                None if pressure_rating == 0.0 else pressure_rating,
+                sliding_speed,
+                None if pv_rating == 0.0 else pv_rating)
             obj = create_slider_structural_assessment_object(
                 App.ActiveDocument, guide, carriage, result)
             rods = result["guide_rods"]
@@ -966,6 +986,9 @@ class AssessSliderStructuralCapacityCommand:
                 "BUSHINGS",
                 "Projected bearing pressure: {:.3f} MPa".format(
                     bushings["projected_bearing_pressure_mpa"]),
+                "Pressure rating check: {}".format(bushings["pressure_check"]),
+                "PV value: {:.5f} MPa·m/s".format(bushings["pv_value_mpa_m_s"]),
+                "PV rating check: {}".format(bushings["pv_check"]),
                 "",
                 "MOUNTING BOLTS",
                 "Von Mises stress: {:.3f} MPa".format(bolts["von_mises_stress_mpa"]),
