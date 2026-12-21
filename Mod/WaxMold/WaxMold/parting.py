@@ -1,4 +1,4 @@
-"""Parting-plane proposal and preview geometry."""
+"""Parting-plane and edge-based silhouette candidate geometry."""
 import FreeCAD as App
 import Part
 from .pull_direction import normalized, project_bbox_corners
@@ -11,7 +11,6 @@ def propose_midplane(shape, pull_direction):
     low, high = project_bbox_corners(shape.BoundBox, axis)
     offset = (low + high) * 0.5
     center = shape.BoundBox.Center
-    # Move the bounding-box centre onto the mid projection plane.
     center = center + axis * (offset - center.dot(axis))
     return {"point": center, "normal": axis, "projection_min": low,
             "projection_max": high, "offset": offset}
@@ -38,18 +37,107 @@ def _rectangular_face(center, normal, size):
 def create_parting_plane(doc, shape, pull_direction, label="Proposed parting plane"):
     proposal = propose_midplane(shape, pull_direction)
     size = max(shape.BoundBox.DiagonalLength * 1.5, 10.0)
-    normal = proposal["normal"]
-    plane_shape = _rectangular_face(proposal["point"], normal, size)
+    plane_shape = _rectangular_face(proposal["point"], proposal["normal"], size)
     obj = doc.addObject("Part::Feature", "WaxMoldPartingPlane")
     obj.Label = label
     obj.Shape = plane_shape
     obj.ViewObject.ShapeColor = (0.95, 0.65, 0.15)
     obj.ViewObject.Transparency = 65
     obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
-    obj.PullDirection = normal
+    obj.PullDirection = proposal["normal"]
     obj.addProperty("App::PropertyVector", "PlanePoint", "WaxMold")
     obj.PlanePoint = proposal["point"]
     obj.addProperty("App::PropertyString", "ProposalType", "WaxMold")
     obj.ProposalType = "Bounding-box mid-projection; review required"
     doc.recompute()
     return obj, proposal
+
+
+def _face_normal_at(face, point):
+    """Return an oriented face normal at a point, or None if evaluation fails."""
+    try:
+        u, v = face.Surface.parameter(point)
+        if not face.isInside(point, 1e-6, True):
+            return None
+        normal = face.normalAt(u, v)
+        if normal.Length <= 1e-12:
+            return None
+        normal.normalize()
+        return normal
+    except Exception:
+        return None
+
+
+def _same_edge(first, second):
+    try:
+        return first.isSame(second)
+    except Exception:
+        return first == second
+
+
+def find_silhouette_edge_candidates(shape, pull_direction,
+                                     tangent_tolerance=1e-5,
+                                     normal_tolerance=1e-4):
+    """Find B-rep edges separating faces facing opposite pull sides.
+
+    Edges adjacent to a nearly tangent face are retained as boundary candidates.
+    This is an edge-based screening method, not a continuous analytic silhouette
+    solver; curved-face silhouette curves and optimal parting topology are not
+    reconstructed.
+    """
+    if shape is None or shape.isNull() or not shape.isValid():
+        raise ValueError("A valid non-null shape is required.")
+    axis = normalized(pull_direction)
+    candidates = []
+    details = []
+    for edge_index, edge in enumerate(shape.Edges, 1):
+        point = edge.CenterOfMass
+        normals = []
+        for face in shape.Faces:
+            if any(_same_edge(edge, face_edge) for face_edge in face.Edges):
+                normal = _face_normal_at(face, point)
+                if normal is not None:
+                    normals.append(normal)
+        if len(normals) < 2:
+            continue
+        projections = [normal.dot(axis) for normal in normals]
+        has_opposed_sides = min(projections) < -normal_tolerance and max(projections) > normal_tolerance
+        has_tangent_boundary = any(abs(value) <= normal_tolerance for value in projections)
+        if has_opposed_sides or has_tangent_boundary:
+            candidates.append(edge.copy())
+            details.append({
+                "edge_index": edge_index,
+                "adjacent_face_count": len(normals),
+                "normal_pull_dots": projections,
+                "classification": ("opposed-face boundary" if has_opposed_sides
+                                   else "near-tangent boundary"),
+            })
+    if not candidates:
+        raise ValueError("No silhouette edge candidates were found for this pull direction.")
+    return Part.makeCompound(candidates), details
+
+
+def create_silhouette_candidates(doc, source_obj, pull_direction,
+                                 label="Silhouette edge candidates"):
+    """Create a reviewable compound of candidate parting/silhouette edges."""
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A source Part object is required.")
+    axis = normalized(pull_direction)
+    compound, details = find_silhouette_edge_candidates(source_obj.Shape, axis)
+    obj = doc.addObject("Part::Feature", "WaxMoldSilhouetteCandidates")
+    obj.Label = label
+    obj.Shape = compound
+    obj.ViewObject.LineColor = (0.95, 0.2, 0.1)
+    obj.ViewObject.LineWidth = 3.0
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_obj
+    obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+    obj.PullDirection = axis
+    obj.addProperty("App::PropertyInteger", "CandidateEdgeCount", "WaxMold")
+    obj.CandidateEdgeCount = len(details)
+    obj.addProperty("App::PropertyString", "Algorithm", "WaxMold")
+    obj.Algorithm = "Adjacent-face normal classification; screening only"
+    obj.addProperty("App::PropertyString", "ReviewNote", "WaxMold")
+    obj.ReviewNote = "Not a continuous curved-surface silhouette or an optimized parting line."
+    doc.recompute()
+    return obj, details
