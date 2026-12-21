@@ -180,3 +180,10 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `create_conservative_tool_collision_envelope` creates a separate final-position collision solid from a machining-access report. It uses the full nominal cutter radius plus the report's radial clearance and deliberately ignores flute valleys.
 - The envelope retains a link to its machining report and records profile, effective radius, clearance, reach, axis and preview tip point. It is displayed translucent to distinguish it from the approximate helical-fluted visual B-rep.
 - Scope is intentionally limited to the cutter body at one preview position. It does not include shank transitions, neck, holder, spindle or a swept toolpath. It must not be described as a complete machine collision model.
+
+
+## Conservative tool assembly collision envelope
+
+The **Create Conservative Tool Assembly Envelope** command builds a final-position compound from the selected planar machining-access report. It includes the full-radius cutter envelope, optional flute-to-shank transition, shank, neck and holder using the report's stored dimensions and radial clearances. It deliberately fills helical flute valleys and neck relief/taper reductions so those details cannot create optimistic collision clearance. The compound is coaxial and located at the report's preview sample.
+
+This is not a swept approach path, surface-following CAM toolpath, rotary simulation or machine-wide collision check. No spindle nose, collet, toolholder taper, spindle head, fixtures not supplied as obstacles, or machine axes are inferred. A missing or inconsistent dimension aborts envelope creation rather than silently inventing geometry.
