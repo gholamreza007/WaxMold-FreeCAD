@@ -11,6 +11,7 @@ from .validation import validate_shape
 from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
+from .multi_piece_mold import create_multi_piece_mold_body
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
@@ -2727,3 +2728,65 @@ class BuildIntegratedCAMPlanCommand:
 
 Gui.addCommand("WaxMold_BuildIntegratedCAMPlan",
                BuildIntegratedCAMPlanCommand())
+
+
+
+class CreateMultiPieceMoldBodyCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Create Multi-piece Main Mold Body",
+            "ToolTip": "Partition the main mold stock using one or more selected WaxMold parting-plane proposals",
+            "Pixmap": os.path.join(_ICON_DIR, "mold.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = list(Gui.Selection.getSelection())
+            planes = [item for item in selected
+                      if hasattr(item, "DistanceFromProjectionMinimum")
+                      and hasattr(item, "PlanePoint")
+                      and hasattr(item, "PullDirection")]
+            patterns = [item for item in selected
+                        if item not in planes and hasattr(item, "Shape")
+                        and item.Shape.Solids]
+            if len(patterns) != 1 or not planes:
+                raise ValueError(
+                    "Select exactly one pattern solid and one or more WaxMold parting-plane proposals."
+                )
+            pattern = patterns[0]
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            margin, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Multi-piece body",
+                "Stock margin around pattern (mm):", 20.0, 0.1, 5000.0, 1)
+            if not ok:
+                return
+            thickness, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Multi-piece body",
+                "Extra stock thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
+            if not ok:
+                return
+            group, pieces = create_multi_piece_mold_body(
+                App.ActiveDocument, pattern, planes, direction,
+                margin=margin, plate_extra=thickness)
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Multi-piece body",
+                "Generated main mold-body pieces: {}\\n"
+                "Selected parting planes: {}\\n"
+                "Effective stock splits: {}\\n\\n"
+                "This is a planar partition prototype. Inspect piece connectivity, "
+                "parting interfaces, cavity continuity, clearances and opening "
+                "sequence before manufacturing.".format(
+                    len(pieces), len(planes), group.EffectiveStockSplitCount))
+        except Exception as exc:
+            QtGui.QMessageBox.critical(None, "WaxMold — Multi-piece body", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateMultiPieceMoldBody",
+               CreateMultiPieceMoldBodyCommand())
