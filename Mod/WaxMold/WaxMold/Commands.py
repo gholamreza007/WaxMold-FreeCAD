@@ -24,6 +24,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_core_removal_serviceability,
                             analyze_planar_machining_access,
                             create_helical_flute_centerline_preview,
+                            create_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
                             analyze_narrow_machining_gaps,
@@ -1844,6 +1845,51 @@ class CreateHelicalFlutePreviewCommand:
 
 Gui.addCommand("WaxMold_CreateHelicalFlutePreview",
                CreateHelicalFlutePreviewCommand())
+
+
+class CreateHelicalFlutedCutterCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Approximate Helical-Fluted Cutter",
+                "ToolTip": "Create a flat-end cutter B-rep with swept helical groove cuts",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "PreviewSampleAvailable"):
+                raise ValueError("Select one planar machining-access report.")
+            report = selected[0]
+            count, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Helical cutter", "Number of helical flutes:", 2, 1, 8)
+            if not ok: return
+            pitch, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Helical cutter", "Helix pitch (mm per revolution):", 20.0, 0.1, 10000.0, 2)
+            if not ok: return
+            groove_radius, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Helical cutter", "Circular groove tool radius (mm):",
+                max(0.05, 0.12 * report.ToolDiameter.Value), 0.01, 0.49 * report.ToolDiameter.Value, 3)
+            if not ok: return
+            groove_depth, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Helical cutter", "Approximate radial groove depth (mm):",
+                max(0.05, 0.08 * report.ToolDiameter.Value), 0.01, 0.99 * report.ToolDiameter.Value, 3)
+            if not ok: return
+            cutter = create_helical_fluted_cutter(
+                App.ActiveDocument, report, count, pitch, groove_radius, groove_depth)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Helical cutter",
+                "Created an approximate single-solid cutter B-rep.\n"
+                "This is a geometric concept, not a production tool model.\n"
+                "Rake/relief faces, edge honing, runout and cutting loads are not modeled.")
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Helical cutter", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateHelicalFlutedCutter",
+               CreateHelicalFlutedCutterCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
