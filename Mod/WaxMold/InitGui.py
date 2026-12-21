@@ -18,7 +18,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeDraft",
             "WaxMold_AnalyzeUndercuts",
             "WaxMold_CreatePlanarCore",
-            "WaxMold_AnalyzeCoreTravel",
+            "WaxMold_AnalyzeCoreTravel",\n            "WaxMold_CreateSliderGuideRods",
             "WaxMold_CreatePartingPlane",
             "WaxMold_CreateSilhouetteCandidates",
             "WaxMold_CreateMoldBlank",
