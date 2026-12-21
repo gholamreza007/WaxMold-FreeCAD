@@ -17,15 +17,29 @@ def propose_midplane(shape, pull_direction):
             "projection_max": high, "offset": offset}
 
 
+def _rectangular_face(center, normal, size):
+    """Build a centred rectangular face using an explicit in-plane basis."""
+    reference = App.Vector(0, 0, 1)
+    if abs(normal.dot(reference)) > 0.95:
+        reference = App.Vector(1, 0, 0)
+    x_axis = normal.cross(reference)
+    x_axis.normalize()
+    y_axis = normal.cross(x_axis)
+    y_axis.normalize()
+    half = size * 0.5
+    p1 = center - x_axis * half - y_axis * half
+    p2 = center + x_axis * half - y_axis * half
+    p3 = center + x_axis * half + y_axis * half
+    p4 = center - x_axis * half + y_axis * half
+    wire = Part.makePolygon([p1, p2, p3, p4, p1])
+    return Part.Face(wire)
+
+
 def create_parting_plane(doc, shape, pull_direction, label="Proposed parting plane"):
     proposal = propose_midplane(shape, pull_direction)
-    bb = shape.BoundBox
-    size = max(bb.DiagonalLength * 1.5, 10.0)
+    size = max(shape.BoundBox.DiagonalLength * 1.5, 10.0)
     normal = proposal["normal"]
-    corner = proposal["point"] - App.Vector(size / 2.0, size / 2.0, size / 2.0)
-    # Part.makePlane expects a point on the plane; its local orientation is
-    # selected by OpenCascade from the supplied normal.
-    plane_shape = Part.makePlane(size, size, proposal["point"], normal)
+    plane_shape = _rectangular_face(proposal["point"], normal, size)
     obj = doc.addObject("Part::Feature", "WaxMoldPartingPlane")
     obj.Label = label
     obj.Shape = plane_shape
