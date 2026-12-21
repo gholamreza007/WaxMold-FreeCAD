@@ -10,10 +10,13 @@ import math
 import FreeCAD as App
 
 
-def _valid_solid(shape, label):
+def _valid_solid(shape, label, require_single=True):
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("{} must be a valid, non-null shape.".format(label))
-    if len(shape.Solids) != 1:
+    solid_count = len(shape.Solids)
+    if solid_count < 1:
+        raise ValueError("{} must contain at least one solid.".format(label))
+    if require_single and solid_count != 1:
         raise ValueError("{} must contain exactly one solid.".format(label))
 
 
@@ -43,7 +46,7 @@ def analyze_translation_motion(moving_shape, obstacle_shapes, direction,
     if not obstacles:
         raise ValueError("At least one fixed obstacle shape is required.")
     for index, obstacle in enumerate(obstacles, 1):
-        _valid_solid(obstacle, "Obstacle {}".format(index))
+        _valid_solid(obstacle, "Obstacle {}".format(index), require_single=False)
 
     axis = App.Vector(direction)
     if axis.Length <= 1e-12:
