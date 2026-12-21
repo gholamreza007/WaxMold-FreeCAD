@@ -24,7 +24,7 @@ from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
-from WaxMold.core_geometry import create_planar_face_core
+from WaxMold.core_geometry import create_planar_face_core, analyze_swept_envelope
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -209,6 +209,25 @@ try:
           "Core travel envelope should be a valid solid")
     check(generated_core.TravelInterferenceVolume.Value >= 0,
           "Core travel interference volume should be recorded")
+
+    sweep_test = Part.makeBox(2, 2, 10, App.Vector(0, 0, 0))
+    collision_obstacle = Part.makeBox(2, 2, 2, App.Vector(0, 0, 5))
+    collision_report = analyze_swept_envelope(
+        sweep_test, [("Collision block", collision_obstacle)], 0.5)
+    check(collision_report[0]["status"] == "collision" and
+          collision_report[0]["collision_volume"] > 0,
+          "Continuous swept-envelope analysis should detect volumetric collision")
+    clear_obstacle = Part.makeBox(2, 2, 2, App.Vector(5, 0, 0))
+    clearance_report = analyze_swept_envelope(
+        sweep_test, [("Nearby block", clear_obstacle)], 1.0)
+    check(clearance_report[0]["status"] == "clear" and
+          clearance_report[0]["distance"] is not None and
+          clearance_report[0]["distance"] >= 1.0,
+          "Swept-envelope analysis should report safe obstacle separation")
+    violation_report = analyze_swept_envelope(
+        sweep_test, [("Near block", clear_obstacle)], 4.0)
+    check(violation_report[0]["status"] == "clearance-violation",
+          "Required clearance should be checked independently of collision")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
