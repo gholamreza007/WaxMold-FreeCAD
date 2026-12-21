@@ -147,3 +147,121 @@ def analyze_translation_motion(moving_shape, obstacle_shapes, direction,
             "reduce interval spacing and validate swept motion and tolerances."
         ),
     }
+
+
+def analyze_polyline_motion(moving_shape, obstacle_shapes, segment_vectors,
+                            sample_count=100, clearance_tolerance=1e-5,
+                            volume_tolerance=1e-9):
+    """Analyze a piecewise-linear translation path against fixed obstacles.
+
+    segment_vectors are incremental displacement vectors, in order. Each
+    segment begins where the previous segment ended. Every segment is sampled
+    independently, including its endpoints. The moving solid is copied and
+    translated to each segment's start pose; the input shape is never mutated.
+
+    This remains a discrete collision screen. It does not certify the
+    continuous swept volume between samples.
+    """
+    _valid_solid(moving_shape, "Moving shape")
+    obstacles = list(obstacle_shapes or [])
+    if not obstacles:
+        raise ValueError("At least one fixed obstacle shape is required.")
+    for index, obstacle in enumerate(obstacles, 1):
+        _valid_solid(obstacle, "Obstacle {}".format(index), require_single=False)
+
+    vectors = []
+    for index, value in enumerate(segment_vectors or [], 1):
+        try:
+            vector = App.Vector(value)
+        except Exception:
+            try:
+                vector = App.Vector(float(value[0]), float(value[1]), float(value[2]))
+            except Exception:
+                raise ValueError("Path segment {} must be a 3D displacement vector.".format(index))
+        if not all(math.isfinite(component) for component in
+                   (vector.x, vector.y, vector.z)):
+            raise ValueError("Path segment {} contains a non-finite value.".format(index))
+        if vector.Length <= 1e-12:
+            raise ValueError("Path segment {} has zero length.".format(index))
+        vectors.append(vector)
+
+    if not vectors:
+        raise ValueError("At least one non-zero path segment is required.")
+
+    intervals = int(sample_count)
+    if intervals < 1:
+        raise ValueError("Sample count must be at least 1.")
+    clearance_tol = float(clearance_tolerance)
+    volume_tol = float(volume_tolerance)
+    if not math.isfinite(clearance_tol) or clearance_tol < 0.0:
+        raise ValueError("Clearance tolerance must be finite and non-negative.")
+    if not math.isfinite(volume_tol) or volume_tol < 0.0:
+        raise ValueError("Volume tolerance must be finite and non-negative.")
+
+    cumulative = App.Vector(0, 0, 0)
+    segment_results = []
+    path_collision = False
+    first_path_collision = None
+    path_minimum_clearance = [None] * len(obstacles)
+    total_length = 0.0
+    evaluated_positions = 0
+
+    for segment_index, displacement in enumerate(vectors, 1):
+        segment_length = displacement.Length
+        segment_shape = moving_shape.copy()
+        segment_shape.translate(cumulative)
+        result = analyze_translation_motion(
+            segment_shape, obstacles, displacement, segment_length,
+            intervals, clearance_tol, volume_tol)
+
+        for sample in result["samples"]:
+            evaluated_positions += 1
+            path_distance = total_length + sample["travel_distance"]
+            if sample["collision_with_any_obstacle"]:
+                path_collision = True
+                if first_path_collision is None:
+                    first_path_collision = {
+                        "segment_index": segment_index,
+                        "segment_travel_distance": sample["travel_distance"],
+                        "cumulative_path_length": path_distance,
+                        "sample_index": sample["sample_index"],
+                    }
+            for item in sample["obstacles"]:
+                idx = item["obstacle_index"] - 1
+                value = item["minimum_distance"]
+                if value is not None:
+                    old = path_minimum_clearance[idx]
+                    path_minimum_clearance[idx] = (
+                        value if old is None else min(old, value))
+
+        segment_results.append({
+            "segment_index": segment_index,
+            "start_offset": (cumulative.x, cumulative.y, cumulative.z),
+            "displacement": (displacement.x, displacement.y, displacement.z),
+            "length": segment_length,
+            "cumulative_start_length": total_length,
+            "analysis": result,
+        })
+        cumulative = cumulative + displacement
+        total_length += segment_length
+
+    return {
+        "motion_type": "piecewise_linear_translation",
+        "segment_count": len(segment_results),
+        "sample_interval_count_per_segment": intervals,
+        "evaluated_position_count_including_shared_segment_endpoints":
+            evaluated_positions,
+        "total_path_length": total_length,
+        "final_offset": (cumulative.x, cumulative.y, cumulative.z),
+        "obstacle_count": len(obstacles),
+        "path_collision_detected_at_sample": path_collision,
+        "first_path_collision": first_path_collision,
+        "minimum_sampled_clearance_by_obstacle": path_minimum_clearance,
+        "segments": segment_results,
+        "assessment": (
+            "Discrete piecewise-linear path sampling only. A clear result "
+            "does not prove continuous collision-free motion between samples "
+            "or account for machine tolerances, deflection, or alternate "
+            "kinematic constraints."
+        ),
+    }
