@@ -9,7 +9,7 @@ from .analysis import analyze_shape, format_report
 from .cam_planner import create_tool_definition, build_integrated_cam_plan, TOOL_KINDS
 from .validation import validate_shape
 from .draft_analysis import analyze_draft
-from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
+from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane, create_manual_parting_plane_from_face
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
@@ -2790,3 +2790,53 @@ class CreateMultiPieceMoldBodyCommand:
 
 Gui.addCommand("WaxMold_CreateMultiPieceMoldBody",
                CreateMultiPieceMoldBodyCommand())
+
+
+class CreateManualPartingPlaneFromFaceCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Create Manual Parting from Face",
+            "ToolTip": "Select one planar face on the pattern to define a manual mold-body split plane",
+            "Pixmap": os.path.join(_ICON_DIR, "mold.svg")
+        }
+
+    def IsActive(self):
+        if App.ActiveDocument is None:
+            return False
+        try:
+            selected = Gui.Selection.getSelectionEx()
+            return (len(selected) == 1 and len(selected[0].SubObjects) == 1
+                    and selected[0].SubObjects[0].ShapeType == "Face")
+        except Exception:
+            return False
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelectionEx()
+            if len(selected) != 1 or len(selected[0].SubObjects) != 1:
+                raise ValueError("Select exactly one planar face on the pattern.")
+            entry = selected[0]
+            face = entry.SubObjects[0]
+            if face.ShapeType != "Face":
+                raise ValueError("The selected sub-element is not a face.")
+            source = entry.Object
+            face_name = entry.SubElementNames[0] if entry.SubElementNames else "Face"
+            digits = "".join(ch for ch in face_name if ch.isdigit())
+            face_index = int(digits) if digits else 0
+            plane = create_manual_parting_plane_from_face(
+                App.ActiveDocument, source, face, face_index=face_index,
+                label="Manual parting — {}".format(face_name))
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Manual parting",
+                "Manual planar parting proposal created from {}.\\n"
+                "Select the pattern and this proposal (plus any other proposals) "
+                "to generate a multi-piece main mold body. The selected face "
+                "defines a plane; it does not yet create a curved split surface."
+                .format(face_name))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Manual parting", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateManualPartingPlaneFromFace",
+               CreateManualPartingPlaneFromFaceCommand())
