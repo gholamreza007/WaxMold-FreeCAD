@@ -193,7 +193,7 @@ class AnalyzeUndercutsCommand:
                 "",
                 result["note"],
             ]
-            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\\n".join(report))
+            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
