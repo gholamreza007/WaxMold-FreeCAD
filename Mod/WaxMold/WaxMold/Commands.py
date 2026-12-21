@@ -1496,10 +1496,21 @@ class AnalyzePlanarMachiningAccessCommand:
                 if not ok: return
                 holder_clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder radial clearance (mm):", 0.5, 0.0, 50.0, 2)
                 if not ok: return
+            profile, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Machining access", "Cutter profile:",
+                ["flat", "ball", "bullnose"], 0, False)
+            if not ok: return
+            corner_radius = 0.0
+            if profile == "bullnose":
+                corner_radius, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Machining access", "Bullnose corner radius (mm):",
+                    1.0, 0.01, diameter / 2.0 - 0.001, 2)
+                if not ok: return
             result = analyze_planar_machining_access(
                 App.ActiveDocument, source, App.Vector(x, y, z),
                 diameter, reach, obstacles, angle, clearance,
-                1e-7, holder_diameter, holder_length, holder_clearance)
+                1e-7, holder_diameter, holder_length, holder_clearance,
+                profile, corner_radius)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
@@ -1561,10 +1572,20 @@ class AnalyzePlanarMachiningDirectionsCommand:
             axes = [App.Vector(1, 0, 0), App.Vector(-1, 0, 0),
                     App.Vector(0, 1, 0), App.Vector(0, -1, 0),
                     App.Vector(0, 0, 1), App.Vector(0, 0, -1)]
+            profile, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Direction comparison", "Cutter profile:",
+                ["flat", "ball", "bullnose"], 0, False)
+            if not ok: return
+            corner_radius = 0.0
+            if profile == "bullnose":
+                corner_radius, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison", "Bullnose corner radius (mm):",
+                    1.0, 0.01, diameter / 2.0 - 0.001, 2)
+                if not ok: return
             result = analyze_planar_machining_directions(
                 App.ActiveDocument, source, axes, diameter, reach, obstacles,
                 angle, clearance, holder_diameter, holder_length,
-                holder_clearance)
+                holder_clearance, 1e-7, profile, corner_radius)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
