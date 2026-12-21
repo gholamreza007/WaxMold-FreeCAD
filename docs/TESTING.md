@@ -120,3 +120,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Effective cutting length metadata**: the planar access smoke test checks that the new `EffectiveCuttingLength` property matches the legacy `ToolReach` value and explicitly states that it is not a measured cavity depth. The GUI uses the clearer effective-cutting-length / exposed-reach wording. This is metadata and terminology clarification, not a new cavity-depth solver.
+
+
+- **Separate flute and shank screening**: a smoke case uses a short flute and a wider shank behind it; the shank must collide with the synthetic blind-pocket walls and block access. This test is authored for FreeCAD execution and has not been run in this environment.
