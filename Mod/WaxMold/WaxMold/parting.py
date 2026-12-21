@@ -4,16 +4,22 @@ import Part
 from .pull_direction import normalized, project_bbox_corners
 
 
-def propose_midplane(shape, pull_direction):
+def propose_midplane(shape, pull_direction, offset=None):
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid non-null shape is required.")
     axis = normalized(pull_direction)
     low, high = project_bbox_corners(shape.BoundBox, axis)
-    offset = (low + high) * 0.5
+    if offset is None:
+        offset = (low + high) * 0.5
+    else:
+        offset = float(offset)
+        if not low < offset < high:
+            raise ValueError("Parting-plane offset must lie inside the pattern projection range.")
     center = shape.BoundBox.Center
     center = center + axis * (offset - center.dot(axis))
     return {"point": center, "normal": axis, "projection_min": low,
-            "projection_max": high, "offset": offset}
+            "projection_max": high, "offset": offset,
+            "distance_from_minimum": offset - low}
 
 
 def _rectangular_face(center, normal, size):
@@ -34,8 +40,9 @@ def _rectangular_face(center, normal, size):
     return Part.Face(wire)
 
 
-def create_parting_plane(doc, shape, pull_direction, label="Proposed parting plane"):
-    proposal = propose_midplane(shape, pull_direction)
+def create_parting_plane(doc, shape, pull_direction, label="Proposed parting plane",
+                         offset=None):
+    proposal = propose_midplane(shape, pull_direction, offset)
     size = max(shape.BoundBox.DiagonalLength * 1.5, 10.0)
     plane_shape = _rectangular_face(proposal["point"], proposal["normal"], size)
     obj = doc.addObject("Part::Feature", "WaxMoldPartingPlane")
@@ -47,8 +54,12 @@ def create_parting_plane(doc, shape, pull_direction, label="Proposed parting pla
     obj.PullDirection = proposal["normal"]
     obj.addProperty("App::PropertyVector", "PlanePoint", "WaxMold")
     obj.PlanePoint = proposal["point"]
+    obj.addProperty("App::PropertyLength", "PlaneOffset", "WaxMold")
+    obj.PlaneOffset = proposal["offset"]
+    obj.addProperty("App::PropertyLength", "DistanceFromProjectionMinimum", "WaxMold")
+    obj.DistanceFromProjectionMinimum = proposal["distance_from_minimum"]
     obj.addProperty("App::PropertyString", "ProposalType", "WaxMold")
-    obj.ProposalType = "Bounding-box mid-projection; review required"
+    obj.ProposalType = "User-positioned plane perpendicular to pull; review required"
     doc.recompute()
     return obj, proposal
 
