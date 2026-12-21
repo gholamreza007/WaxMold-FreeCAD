@@ -19,6 +19,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeUndercuts",
             "WaxMold_AnalyzeSliderAssemblyMotion",
             "WaxMold_ValidateSliderHardwareInterference",
+            "WaxMold_AnalyzeSliderGuideAlignment",
             "WaxMold_CreateSliderMotionSetup",
             "WaxMold_CreateSliderAssemblySnapshot",
             "WaxMold_CreateSliderMotionStates",
