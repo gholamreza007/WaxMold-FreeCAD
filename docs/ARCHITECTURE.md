@@ -125,3 +125,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Flute and shank parameter semantics
 - `ToolReach` is the total exposed axial tool length from the sampled contact point to the neck/holder transition. `FluteLength` is the cutting-edge portion measured from the contact point back toward the approach side. The optional shank occupies the remaining segment `ToolReach - FluteLength`. A separate shank diameter and radial clearance are used for interference checks. The multi-direction parent report aggregates shank-blocked face counts from its child directions; aggregate counts are sums, not unique-face totals.
+
+
+## Conical flute-to-shank transition
+- Optional `ShankTransitionLength` reserves part of the total exposed `ToolReach` for a conical transition from the cutter's effective envelope radius to the shank's effective radius. The remaining cylindrical shank length is `ToolReach - FluteLength - ShankTransitionLength`. The transition is checked separately against surrounding obstacles and the source part, with independent collision markers and blocked counts. It is a simple frustum, not a manufacturer-specific neck relief, flute runout, fillet or grinding geometry.
