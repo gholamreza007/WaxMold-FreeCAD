@@ -3906,12 +3906,21 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                 max(1.0, float(guide.GuideLength.Value) * 0.5), 0.001, 1e9, 3)
             if not ok:
                 return
-            radial_k, ok = QtGui.QInputDialog.getDouble(
+            radial_k_default, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — 6-DOF support rigidity",
-                "Radial stiffness of EACH bushing (N/mm; use measured/catalog value):",
+                "Default radial stiffness per bushing (N/mm; use measured/catalog value):",
                 10000.0, 0.001, 1e12, 3)
             if not ok:
                 return
+            radial_stiffnesses = []
+            for support_index in range(4):
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — 6-DOF support rigidity",
+                    "Radial stiffness of bushing {} (N/mm):".format(support_index + 1),
+                    radial_k_default, 0.001, 1e12, 3)
+                if not ok:
+                    return
+                radial_stiffnesses.append(value)
             labels = [
                 ("Applied force X (N):", 0.0),
                 ("Applied force Y (N):", 500.0),
@@ -3952,15 +3961,18 @@ class AnalyzeSliderBushingSupportRigidityCommand:
             result = analyze_bushing_support_rigidity(
                 positions,
                 (axis_vector.x, axis_vector.y, axis_vector.z),
-                radial_k, loads[:3], applied_moment,
+                radial_stiffnesses, loads[:3], applied_moment,
                 (reference.x, reference.y, reference.z))
             obj = create_slider_support_rigidity_object(
                 App.ActiveDocument, guide, result)
             report = [
                 "RIGID-CARRIAGE / RADIAL-BUSHING SUPPORT MODEL",
                 "Support count: {}".format(result["support_count"]),
-                "Radial stiffness per bushing: {:.3f} N/mm".format(
+                "Mean radial stiffness per bushing: {:.3f} N/mm".format(
                     result["radial_stiffness_each_n_mm"]),
+                "Individual bushing stiffnesses: {}".format(
+                    ", ".join("{:.3f}".format(v)
+                              for v in result["radial_stiffness_by_support_n_mm"])),
                 "Eccentric force moment X/Y/Z: {:.4f}, {:.4f}, {:.4f} N·m".format(
                     eccentric_moment.x, eccentric_moment.y, eccentric_moment.z),
                 "Total applied moment X/Y/Z: {:.4f}, {:.4f}, {:.4f} N·m".format(
