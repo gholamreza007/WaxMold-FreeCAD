@@ -20,7 +20,7 @@
 - `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a continuous prism travel envelope. `analyze_swept_envelope` checks that envelope against supplied obstacle shapes using Boolean common volume and shape-to-shape minimum distance, separating collision from clearance violation. This is geometric interference screening, not full kinematic or manufacturing validation; curved faces, shutoffs, retention and guides remain future work.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
 - `mold_blank.py`: oriented two-half mold blank; maps the chosen pull vector to local Z, accepts either a split fraction or an explicit distance from the pull-side minimum, intersects the pattern with each half blank, cuts each half independently, checks for volumetric overlap and conservation of the pattern volume across the two cavity halves, then returns geometry to world coordinates. The split is a plane perpendicular to pull and remains a proposal, not an optimized parting solution. A mold blank can now consume a parting-plane proposal only when its linked source pattern, pull direction and stored projection coordinate validate; the generated group retains a link to that proposal.
-- `Commands.py`: FreeCAD GUI command layer, including a command that builds the experimental blank from a selected pattern/parting-plane pair.
+- `Commands.py`: FreeCAD GUI command layer for pattern review, parting proposals, mold blank generation, planar core creation and swept-envelope obstacle checks.
 
 ## Planned subsystem boundaries
 1. Pattern import, topology diagnostics and healing suggestions.
