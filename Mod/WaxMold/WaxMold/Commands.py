@@ -4350,6 +4350,7 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 if not ok:
                     return
                 values.append(value)
+            detected_holes = None
             use_detected = QtGui.QMessageBox.question(
                 None, "WaxMold — Bolt locations",
                 "Detect bolt-hole centers from cylindrical faces in the selected CAD plate?",
@@ -4367,13 +4368,27 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 if not ok:
                     return
                 origin = center + axis_u * min(us) + axis_v * min(vs)
-                detected = extract_bolt_hole_pattern(
+                detected_holes = extract_bolt_hole_pattern(
                     plate.Shape, origin, axis_u, axis_v, normal,
-                    min_diameter * 0.5, max_diameter * 0.5)
-                if not detected:
+                    min_diameter * 0.5, max_diameter * 0.5,
+                    plate_thickness_mm=values[2])
+                if not detected_holes:
                     raise ValueError(
                         "No cylindrical hole candidates matched the diameter range and plate-normal direction.")
-                bolt_positions = [(item["x_mm"], item["y_mm"]) for item in detected]
+                bolt_positions = [(item["x_mm"], item["y_mm"]) for item in detected_holes]
+                hole_lines = ["Detected cylindrical hole candidates:"]
+                for index, item in enumerate(detected_holes):
+                    state = ("through-coverage candidate" if item["through_candidate"] is True
+                             else "partial/blind candidate" if item["through_candidate"] is False
+                             else "coverage unknown")
+                    hole_lines.append(
+                        "{}. X={:.3f}, Y={:.3f} mm; diameter={:.3f} mm; {}".format(
+                            index + 1, item["x_mm"], item["y_mm"],
+                            item["radius_mm"] * 2.0, state))
+                hole_lines.append(
+                    "Confirm that these are the intended fastener axes before continuing.")
+                QtGui.QMessageBox.information(
+                    None, "WaxMold — Hole detection review", "\n".join(hole_lines))
             else:
                 pattern_width, ok = QtGui.QInputDialog.getDouble(
                     None, "WaxMold — Bolt pattern",
@@ -4418,6 +4433,16 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 values[0], values[1], values[2], values[3], values[4],
                 values[5], values[6], values[7], bolt_positions, values[10],
                 values[8], values[9], terms_x, terms_y, grid)
+            if detected_holes is not None:
+                result["cad_hole_detection"] = {
+                    "method": "cylindrical face axis and axial coverage screening",
+                    "candidate_count": len(detected_holes),
+                    "candidates": detected_holes,
+                    "warning": (
+                        "Candidates require visual confirmation. Axial surface coverage "
+                        "does not prove a clear through passage, thread condition, or bolt fit."
+                    )
+                }
             obj = create_coupled_plate_bolt_assessment_object(
                 App.ActiveDocument, guide, plate, result)
             report = [
