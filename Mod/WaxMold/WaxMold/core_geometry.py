@@ -2607,7 +2607,10 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
                                     radial_clearance=0.5,
-                                    volume_tolerance=1e-7):
+                                    volume_tolerance=1e-7,
+                                    holder_diameter=0.0,
+                                    holder_length=0.0,
+                                    holder_radial_clearance=0.5):
     """Screen planar face centres for straight axial cutter access.
 
     This is a preliminary 3-axis-style accessibility screen, not CAM
@@ -2619,12 +2622,15 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
         raise ValueError("Source must contain valid solid geometry.")
     direction = normalized(approach_direction)
-    diameter, reach, angle, clearance, tolerance = map(
+    diameter, reach, angle, clearance, tolerance, holder_dia, holder_len, holder_clearance = map(
         float, (tool_diameter, tool_reach, angular_tolerance,
-                radial_clearance, volume_tolerance))
+                radial_clearance, volume_tolerance, holder_diameter,
+                holder_length, holder_radial_clearance))
     if (diameter <= 0 or reach <= 0 or angle < 0 or angle >= 90 or
-            clearance < 0 or tolerance < 0):
-        raise ValueError("Tool diameter/reach must be positive; angle must be 0–less than 90; clearances cannot be negative.")
+            clearance < 0 or tolerance < 0 or holder_dia < 0 or
+            holder_len < 0 or holder_clearance < 0 or
+            ((holder_dia == 0) != (holder_len == 0))):
+        raise ValueError("Tool diameter/reach must be positive; holder diameter and length must both be zero or both positive; clearances cannot be negative.")
     obstacles_list, seen = [], set()
     def collect(obj):
         if obj is None or obj == source_obj:
@@ -2653,8 +2659,10 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     result = doc.addObject("App::DocumentObjectGroup", "WaxMoldMachiningAccessReport")
     result.Label = "Planar machining access screening"
     report, accessible, blocked, skipped, markers, cutters = [], 0, 0, 0, [], []
-    max_angle = math.radians(angle)
+    holder_markers, holder_envelopes = [], []
+    holder_blocked = 0
     radius = 0.5 * diameter + clearance
+    holder_radius = 0.5 * holder_dia + holder_clearance if holder_dia > 0 else 0.0
     for index, face in enumerate(shape.Faces, 1):
         surface = face.Surface
         if not hasattr(surface, "Axis"):
@@ -2679,6 +2687,18 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             continue
         cutters.append(cutter)
         face_blockers = []
+        holder_blockers = []
+        holder_envelope = None
+        if holder_dia > 0 and holder_len > 0:
+            holder_start = start - direction * holder_len
+            try:
+                holder_envelope = Part.makeCylinder(
+                    holder_radius, holder_len, holder_start, direction)
+                if holder_envelope.isNull() or not holder_envelope.isValid():
+                    raise ValueError("invalid holder envelope")
+                holder_envelopes.append(holder_envelope)
+            except Exception as exc:
+                holder_blockers.append(("holder-envelope-unavailable: {}".format(exc), None, None))
         for obstacle in obstacles_list:
             try:
                 common = cutter.common(obstacle.Shape)
@@ -2690,15 +2710,33 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 continue
             if overlap > tolerance:
                 face_blockers.append((obstacle.Label, overlap, common))
-        if face_blockers:
+            if holder_envelope is not None:
+                try:
+                    holder_common = holder_envelope.common(obstacle.Shape)
+                    holder_overlap = (float(holder_common.Volume)
+                                      if not holder_common.isNull() else 0.0)
+                    if holder_overlap > tolerance:
+                        holder_blockers.append((obstacle.Label, holder_overlap,
+                                                holder_common))
+                except Exception as exc:
+                    holder_blockers.append(("{} (holder check unavailable: {})".format(
+                        obstacle.Label, exc), None, None))
+        if holder_blockers:
+            holder_blocked += 1
+            report.append("Face {}: holder collision/uncertain clearance with {}.".format(
+                index, ", ".join(item[0] for item in holder_blockers)))
+            holder_markers.extend(item[2] for item in holder_blockers
+                                  if item[2] is not None and not item[2].isNull())
+        if face_blockers or holder_blockers:
             blocked += 1
-            report.append("Face {}: blocked by {}.".format(
-                index, ", ".join(item[0] for item in face_blockers)))
+            reasons = [item[0] for item in face_blockers + holder_blockers]
+            report.append("Face {}: access blocked by {}.".format(
+                index, ", ".join(reasons)))
             markers.extend(item[2] for item in face_blockers
                            if item[2] is not None and not item[2].isNull())
         else:
             accessible += 1
-            report.append("Face {}: axial cutter corridor clear.".format(index))
+            report.append("Face {}: cutter and holder corridors clear.".format(index))
     if cutters:
         cutter_obj = doc.addObject("Part::Feature", "WaxMoldMachiningToolEnvelopes")
         cutter_obj.Label = "Machining tool access envelopes"
@@ -2706,12 +2744,25 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         cutter_obj.ViewObject.ShapeColor = (0.2, 0.65, 0.95)
         cutter_obj.ViewObject.Transparency = 88
         result.addObject(cutter_obj)
+    if holder_envelopes:
+        holder_obj = doc.addObject("Part::Feature", "WaxMoldHolderEnvelopes")
+        holder_obj.Label = "Tool holder clearance envelopes"
+        holder_obj.Shape = Part.makeCompound(holder_envelopes)
+        holder_obj.ViewObject.ShapeColor = (0.95, 0.65, 0.15)
+        holder_obj.ViewObject.Transparency = 82
+        result.addObject(holder_obj)
     if markers:
         marker = doc.addObject("Part::Feature", "WaxMoldMachiningAccessBlockers")
         marker.Label = "Machining access obstruction markers"
         marker.Shape = Part.makeCompound(markers)
         marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
         result.addObject(marker)
+    if holder_markers:
+        holder_marker = doc.addObject("Part::Feature", "WaxMoldHolderCollisionMarkers")
+        holder_marker.Label = "Tool holder collision markers"
+        holder_marker.Shape = Part.makeCompound(holder_markers)
+        holder_marker.ViewObject.ShapeColor = (1.0, 0.25, 0.05)
+        result.addObject(holder_marker)
     status = ("machining-access-blocked" if blocked else
               "machining-access-clear" if accessible else "no-qualifying-planar-faces")
     values = (
@@ -2721,6 +2772,10 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("ToolReach", "App::PropertyLength", reach),
         ("AngularTolerance", "App::PropertyAngle", angle),
         ("RadialClearance", "App::PropertyLength", clearance),
+        ("HolderDiameter", "App::PropertyLength", holder_dia),
+        ("HolderLength", "App::PropertyLength", holder_len),
+        ("HolderRadialClearance", "App::PropertyLength", holder_clearance),
+        ("HolderBlockedFaceCount", "App::PropertyInteger", holder_blocked),
         ("AccessibleFaceCount", "App::PropertyInteger", accessible),
         ("BlockedFaceCount", "App::PropertyInteger", blocked),
         ("SkippedFaceCount", "App::PropertyInteger", skipped),
@@ -2728,7 +2783,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Planar-face centre screening with straight cylindrical cutter envelopes only. Does not assess full face coverage, pockets/slots, flute geometry, holder collisions, spindle limits, cutting forces, material, fixturing, toolpath strategy, rotary axes or actual CAM feasibility."),
+         "Planar-face centre screening with straight cylindrical cutter and optional cylindrical holder envelopes. Holder collision is checked only against supplied obstacle solids; holder geometry is a simplified cylinder and does not model spindle nose, taper, collet, tool length gauge, flute geometry, full face coverage, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
     )
     for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
