@@ -140,3 +140,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Reduced-diameter neck relief section
 - Optional `NeckReliefDiameter` and `NeckReliefLength` describe a short reduced-diameter axial section at the cutting-side end of the cylindrical neck, immediately before the neck-to-shank transition. The section uses the neck radial clearance and is included in the compound neck envelope, so collision checks cover the reduced segment and adjacent neck portions. The relief diameter must be positive and smaller than the nominal neck diameter; its length must fit within the cylindrical neck portion. This is a simplified stepped relief section, not a fully modeled annular groove with radiused roots, manufacturing runout, or toolmaker-specific profile.
+
+
+- Relief diameter and relief length are an all-or-nothing pair. The multi-direction parent report carries the relief dimensions and radial clearance; child direction reports retain the same values. The relief is part of the neck's overall compound envelope, so it does not receive an independent collision count.
