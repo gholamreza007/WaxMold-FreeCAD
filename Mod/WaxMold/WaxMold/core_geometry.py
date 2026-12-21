@@ -1418,3 +1418,73 @@ def create_slider_motion_state_snapshots(doc, moving_group, fixed_group,
     root.WorkingState = working_state
     doc.recompute()
     return root
+
+
+
+def create_slider_motion_preview(doc, moving_group, fixed_group, core_obj,
+                                 motion_setup=None):
+    """Create live-preview display copies without altering source components.
+
+    The GUI owns animation timing and updates only these display-copy Shapes.
+    This is visualization, not a solver, actuator model or collision interlock.
+    """
+    if moving_group is None or fixed_group is None or moving_group == fixed_group:
+        raise ValueError("Distinct moving and fixed groups are required.")
+    if core_obj is None or not hasattr(core_obj, "TravelDirection") or not hasattr(core_obj, "Travel"):
+        raise ValueError("Select a generated WaxMold core.")
+    moving = _flatten_group_shapes(moving_group)
+    fixed = _flatten_group_shapes(fixed_group)
+    if not moving or not fixed:
+        raise ValueError("Moving and fixed groups must both contain solid components.")
+    if core_obj not in moving and getattr(moving_group, "CoreInsert", None) != core_obj:
+        raise ValueError("The core must belong to the moving assembly.")
+    direction = normalized(core_obj.TravelDirection)
+    stroke = float(core_obj.Travel.Value)
+    home, working = 0.0, stroke
+    if motion_setup is not None:
+        if getattr(motion_setup, "CoreInsert", None) != core_obj:
+            raise ValueError("Motion setup belongs to a different core.")
+        home = float(motion_setup.HomePosition.Value)
+        working = float(motion_setup.WorkingPosition.Value)
+        lower = float(motion_setup.MechanicalMinimum.Value)
+        upper = float(motion_setup.MechanicalMaximum.Value)
+        if not (lower <= home <= upper and lower <= working <= upper):
+            raise ValueError("Configured positions exceed mechanical limits.")
+    if stroke <= 0 or home == working or min(home, working) < 0 or max(home, working) > stroke:
+        raise ValueError("Home and working positions must be distinct and within core travel.")
+
+    preview = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderLivePreview")
+    preview.Label = "Slider live motion preview"
+    metadata = (
+        ("MovingAssembly", "App::PropertyLink", moving_group),
+        ("FixedFrame", "App::PropertyLink", fixed_group),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("MotionSetup", "App::PropertyLink", motion_setup),
+        ("TravelDirection", "App::PropertyVector", direction),
+        ("HomePosition", "App::PropertyLength", home),
+        ("WorkingPosition", "App::PropertyLength", working),
+        ("CurrentPosition", "App::PropertyLength", home),
+        ("PreviewStatus", "App::PropertyString",
+         "Display copies only. No continuous collision detection, dynamics or safety interlock."),
+    )
+    for prop, typ, value in metadata:
+        preview.addProperty(typ, prop, "WaxMold")
+        setattr(preview, prop, value)
+
+    for source, is_moving in ([(obj, True) for obj in moving] +
+                              [(obj, False) for obj in fixed]):
+        display = doc.addObject("Part::Feature", "WaxMoldLivePreviewPart")
+        display.Label = "{} [motion preview]".format(source.Label)
+        display.Shape = source.Shape.copy()
+        display.addProperty("App::PropertyLink", "SourceComponent", "WaxMold")
+        display.SourceComponent = source
+        display.addProperty("App::PropertyBool", "MovesWithSlider", "WaxMold")
+        display.MovesWithSlider = is_moving
+        try:
+            display.ViewObject.ShapeColor = source.ViewObject.ShapeColor
+            display.ViewObject.LineColor = source.ViewObject.LineColor
+        except Exception:
+            pass
+        preview.addObject(display)
+    doc.recompute()
+    return preview
