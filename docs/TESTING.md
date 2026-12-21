@@ -13,7 +13,7 @@ The macro checks:
 - Part shape analysis and basic validation.
 - Pull-direction draft screening and directional undercut candidate screening.
 - Parting-plane preview and B-rep silhouette edge candidate generation.
-- Two-plate blank Boolean operations, split-volume conservation and non-overlap.
+- Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
 - Core-action planning metadata and a planar core/travel-envelope proposal.
 - Cylindrical feed primitive creation.
@@ -38,7 +38,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Undercut screening uses heuristic ray occlusion; it does not prove mold release or fully classify side actions.
 - Parting-plane proposal is based on a bounding-box projection midpoint.
 - Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
-- Mold blank supports a user-selected pull direction and planar split fraction, but does not yet derive the split from the silhouette candidates.
+- Mold blank supports a user-selected pull direction and either a split fraction or an explicit distance from the minimum projected coordinate. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
 - Mold blank requires exactly one valid solid.
 - Core geometry currently supports a selected planar face; guides, retainers, shutoffs and full motion/collision validation are not implemented.
 - Feed components are geometric primitives without validated sizing or flow simulation.
