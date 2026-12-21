@@ -2698,6 +2698,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
              (neck_dia <= 0 or neck_relief_dia <= 0 or
               neck_relief_dia >= neck_dia or
               neck_relief_len > neck_len - neck_transition_len)) or
+            ((neck_relief_dia <= 1e-7) != (neck_relief_len <= 1e-7)) or
             (neck_transition_len > 1e-7 and neck_dia <= 0) or
             flute_len <= 0 or flute_len > reach or
             shank_dia < 0 or shank_clearance < 0 or transition_len < 0 or
@@ -3152,7 +3153,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter envelopes are checked against supplied obstacles; the source part is excluded from cutter checks because stock intersection is expected. Neck and holder envelopes are checked against both supplied obstacles and the source part to detect interference with finished-part walls. Neck and holder are simplified coaxial cylinders. No spindle nose, taper, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
+         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter envelopes are checked against supplied obstacles; the source part is excluded from cutter checks because stock intersection is expected. Neck and holder envelopes are checked against both supplied obstacles and the source part to detect interference with finished-part walls. Neck geometry is a simplified compound of coaxial cylinders, an optional reduced-diameter relief section and an optional conical transition; it is not a manufacturer-specific ground tool profile. No spindle nose, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
     )
     for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
@@ -3277,7 +3278,7 @@ def analyze_planar_machining_directions(
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", summary),
         ("AnalysisLimitation", "App::PropertyString",
-         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation. Neck and holder are simplified cylindrical envelopes."),
+         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation. Neck is a simplified compound envelope with optional reduced-diameter relief and conical transition; it is not a manufacturer-ground tool profile."),
     )
     for name, typ, value in values:
         parent.addProperty(typ, name, "WaxMold")
