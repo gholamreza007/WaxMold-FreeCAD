@@ -24,7 +24,8 @@ from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
-from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,\n                                   create_slider_guide_rods)
+from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,
+                                   create_slider_guide_rods)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
