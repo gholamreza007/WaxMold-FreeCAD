@@ -132,3 +132,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - The multi-direction parent report exposes both the configured transition length and aggregate transition-blocked face/sample counts. Its `ShankLength` property excludes both flute and transition lengths. Counts are sums across direction reports, not unique faces.
+
+
+## Tapered neck transition
+- Optional `NeckTransitionLength` reserves part of the overall neck length for a conical transition from the neck's effective radius to the shank's effective radius. The remaining cylindrical neck length is `NeckLength - NeckTransitionLength`; the full neck envelope is checked against the source part and external obstacles. The taper is a simple frustum and does not represent a manufacturer's relief groove, flute runout, blend radius, or grinding details.
