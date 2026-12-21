@@ -550,6 +550,25 @@ try:
               for line in feed_sweep.Report) and
           feed_sweep.PathObject == feed_path,
           "Polyline feed sweep should detect a known cutter collision across connected path segments")
+    curved_feed_path = doc.addObject("Part::Feature", "CurvedToolFeedPath")
+    curved_start = feed_tip
+    curved_mid = feed_tip + App.Vector(2.0, 0.0, 0.0)
+    curved_end = feed_tip + App.Vector(4.0, 2.0, 0.0)
+    curved_finish = feed_tip + App.Vector(4.0, 4.0, 0.0)
+    curved_edge = Part.Arc(
+        curved_start, curved_mid, curved_end).toShape()
+    curved_line = Part.makeLine(curved_end, curved_finish)
+    curved_feed_path.Shape = Part.Wire([curved_edge, curved_line])
+    curved_feed_sweep = analyze_tool_assembly_polyline_sweep(
+        doc, assembly_envelope, curved_feed_path, [], 0.0,
+        curve_deflection=0.1)
+    check(curved_feed_sweep.SegmentCount > 2 and
+          curved_feed_sweep.DiscretizedPointCount > 4 and
+          curved_feed_sweep.CurveDeflection.Value == 0.1 and
+          curved_feed_sweep.PathLength.Value >
+              (curved_finish - curved_start).Length and
+          curved_feed_sweep.PathObject == curved_feed_path,
+          "Curved B-rep feed paths should be discretized within the configured chord deflection")
     disconnected_path_rejected = False
     disconnected_path = doc.addObject("Part::Feature", "DisconnectedToolFeedPath")
     disconnected_path.Shape = Part.makeCompound([
