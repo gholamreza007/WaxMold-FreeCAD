@@ -17,3 +17,5 @@ jobs:
           python-version: "3.11"
       - name: Compile workbench Python files
         run: python -m compileall -q Mod/WaxMold
+      - name: Compile FreeCAD smoke macro syntax
+        run: python -m py_compile tests/run_smoke.FCMacro
