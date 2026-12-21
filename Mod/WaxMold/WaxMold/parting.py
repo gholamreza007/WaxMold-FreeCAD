@@ -41,7 +41,7 @@ def _rectangular_face(center, normal, size):
 
 
 def create_parting_plane(doc, shape, pull_direction, label="Proposed parting plane",
-                         offset=None):
+                         offset=None, source_pattern=None):
     proposal = propose_midplane(shape, pull_direction, offset)
     size = max(shape.BoundBox.DiagonalLength * 1.5, 10.0)
     plane_shape = _rectangular_face(proposal["point"], proposal["normal"], size)
@@ -50,6 +50,10 @@ def create_parting_plane(doc, shape, pull_direction, label="Proposed parting pla
     obj.Shape = plane_shape
     obj.ViewObject.ShapeColor = (0.95, 0.65, 0.15)
     obj.ViewObject.Transparency = 65
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = shape if hasattr(shape, "Shape") else None
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_pattern
     obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
     obj.PullDirection = proposal["normal"]
     obj.addProperty("App::PropertyVector", "PlanePoint", "WaxMold")
