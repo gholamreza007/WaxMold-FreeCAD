@@ -6,6 +6,7 @@ from .validation import validate_shape
 from .draft_analysis import analyze_draft
 from .parting import create_parting_plane
 from .mold_blank import create_two_plate_blank
+from .undercut_analysis import analyze_undercuts
 
 try:
     from PySide import QtGui
@@ -164,6 +165,39 @@ class CreateMoldBlankCommand:
             QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
 
 
+class AnalyzeUndercutsCommand:
+    def GetResources(self):
+        return {"MenuText": "Screen Potential Undercuts",
+                "ToolTip": "Run directional ray-occlusion screening on the selected pattern",
+                "Pixmap": ""}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        try:
+            obj = _selected_part()
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            divisions, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold", "Samples per face axis:", 5, 2, 12, 1)
+            if not ok:
+                return
+            result = analyze_undercuts(obj.Shape, direction, divisions)
+            faces = ", ".join(str(i) for i in result["potential_side_action_faces"]) or "None"
+            report = [
+                "WaxMold — Directional undercut screening",
+                "Object: {}".format(obj.Label),
+                "Faces checked: {}".format(result["face_count"]),
+                "Ray samples: {}".format(result["sample_count"]),
+                "Potential side-action faces: {}".format(faces),
+                "",
+                result["note"],
+            ]
+            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
+
+Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
 Gui.addCommand("WaxMold_AnalyzePattern", AnalyzePatternCommand())
 Gui.addCommand("WaxMold_ValidateShape", ValidateShapeCommand())
 Gui.addCommand("WaxMold_AnalyzeDraft", AnalyzeDraftCommand())
