@@ -108,3 +108,46 @@ def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
         "note": ("Directional ray-occlusion screening only. A flagged face is a review candidate, not a proven undercut; "
                  "unflagged faces are not guaranteed to release. Validate with parting topology and mold-motion analysis."),
     }
+
+
+def create_undercut_review_object(doc, source_obj, result,
+                                  label="Potential side-action face candidates"):
+    """Create a visible review compound from the flagged source faces.
+
+    The output is intentionally a review marker only; it is not a generated
+    slider/core solid and does not claim that a flagged face requires a side
+    action.
+    """
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A source Part object is required.")
+    if not isinstance(result, dict) or "potential_side_action_faces" not in result:
+        raise ValueError("A valid undercut analysis result is required.")
+    indices = sorted(set(int(index) for index in result["potential_side_action_faces"]))
+    if not indices:
+        raise ValueError("No potential side-action faces were flagged.")
+    faces = source_obj.Shape.Faces
+    if any(index < 1 or index > len(faces) for index in indices):
+        raise ValueError("Undercut result contains a face index outside the source shape.")
+    compound = Part.makeCompound([faces[index - 1].copy() for index in indices])
+    if compound.isNull() or not compound.isValid():
+        raise RuntimeError("Could not create a valid undercut review compound.")
+    obj = doc.addObject("Part::Feature", "WaxMoldUndercutCandidates")
+    obj.Label = label
+    obj.Shape = compound
+    obj.ViewObject.ShapeColor = (0.95, 0.18, 0.12)
+    obj.ViewObject.Transparency = 35
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_obj
+    obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+    obj.PullDirection = App.Vector(*result["pull_direction"])
+    obj.addProperty("App::PropertyString", "CandidateFaceIndices", "WaxMold")
+    obj.CandidateFaceIndices = ", ".join(str(index) for index in indices)
+    obj.addProperty("App::PropertyInteger", "CandidateFaceCount", "WaxMold")
+    obj.CandidateFaceCount = len(indices)
+    obj.addProperty("App::PropertyInteger", "SamplesPerFace", "WaxMold")
+    counts = [entry["sample_count"] for entry in result["faces"]]
+    obj.SamplesPerFace = int(round(sum(counts) / float(len(counts)))) if counts else 0
+    obj.addProperty("App::PropertyString", "ReviewStatus", "WaxMold")
+    obj.ReviewStatus = "Heuristic face markers only; side-action geometry and release validation are not generated."
+    doc.recompute()
+    return obj
