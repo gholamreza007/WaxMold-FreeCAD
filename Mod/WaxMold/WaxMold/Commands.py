@@ -7,7 +7,7 @@ from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
-from .core_geometry import create_planar_face_core, analyze_swept_envelope
+from .core_geometry import (create_planar_face_core, analyze_swept_envelope,\n                            create_slider_guide_rods)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -334,7 +334,49 @@ class AnalyzeCoreTravelCommand:
             QtGui.QMessageBox.warning(None, "WaxMold — Core travel", str(exc))
 
 
-Gui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
+
+
+class CreateSliderGuideRodsCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Slider Guide Rod Layout",
+                "ToolTip": "Create conceptual guide-rod envelopes for a generated slider core",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            core = _selected_part()
+            diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Guide rod diameter (mm):", 6.0, 0.1, 500.0, 2)
+            if not ok:
+                return
+            margin, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Lateral clearance from core envelope (mm):",
+                2.0, 0.01, 500.0, 2)
+            if not ok:
+                return
+            engagement, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Guide engagement beyond core length (mm):",
+                15.0, 0.1, 5000.0, 2)
+            if not ok:
+                return
+            group, rods = create_slider_guide_rods(
+                App.ActiveDocument, core, diameter, margin, engagement)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider guides",
+                "Created {} conceptual guide-rod envelopes.\n{}\n"
+                "These are layout references only; design mating bores, bushings, "
+                "support plates and fasteners separately.".format(
+                    len(rods), group.GuideStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Slider guides", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderGuideRods", CreateSliderGuideRodsCommand())
+\nGui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
 
 Gui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
 Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
