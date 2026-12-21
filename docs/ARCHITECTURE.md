@@ -88,3 +88,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - Cylindrical machining feature screening now attempts conservative blind/through classification from adjacent planar end faces and checks an optional cutter diameter against bore diameter minus radial clearance. Complex intersecting/counterbored features remain ambiguous.
 
 - `analyze_narrow_machining_gaps`: screens opposing planar face pairs for gaps smaller than a selected cutter diameter plus radial-clearance envelope. It reports narrow-gap candidates, not definitive slot features; thin walls and other opposing geometry may also qualify.
+
+- `analyze_internal_radius_candidates`: screens concave partial cylindrical faces as possible internal corner radii and compares their radius with the selected cutter's effective radius. Full cylindrical bores are excluded; partial grooves and other curved cavities may still be reported, so results are candidates rather than confirmed fillets.
