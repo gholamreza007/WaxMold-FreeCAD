@@ -132,3 +132,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Multi-direction transition propagation**: the multi-direction smoke case supplies a nonzero transition length and checks that the parent report preserves the transition and remaining shank dimensions. Transition blocked counts are aggregated across child directions; these totals are not unique-face counts.
+
+
+- **Tapered neck transition**: the smoke macro creates a neck with a cylindrical segment and a conical transition, then checks its dimensions and blocked status against a pocketed source solid. This test is authored but has not been executed in FreeCAD in this environment.
