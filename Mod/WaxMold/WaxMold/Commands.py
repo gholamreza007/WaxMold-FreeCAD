@@ -17,6 +17,7 @@ from .auto_pull_direction import (rank_pull_directions,
                                   create_pull_direction_ranking_object)
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)\nfrom .opening_sequence import plan_mold_opening_sequence
+from .slider_motion_profile import create_slider_motion_profile_object
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -882,6 +883,73 @@ class AnalyzeSliderAssemblyMotionCommand:
 
 Gui.addCommand("WaxMold_AnalyzeSliderAssemblyMotion",
                AnalyzeSliderAssemblyMotionCommand())
+
+
+class CreateSliderSCurveMotionProfileCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Create Jerk-Limited S-Curve Motion Profile",
+            "ToolTip": "Calculate and store a symmetric seven-phase jerk-limited motion profile for a selected slider core",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and len(selected) == 1 and
+                hasattr(selected[0], "Travel"))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "Travel"):
+                raise ValueError("Select exactly one generated WaxMold core.")
+            core = selected[0]
+            stroke = float(core.Travel.Value)
+            if stroke <= 0:
+                raise ValueError("The selected core must have a positive travel distance.")
+            velocity, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — S-curve profile",
+                "Maximum velocity (mm/s):", 50.0, 0.000001, 1000000000.0, 4)
+            if not ok:
+                return
+            acceleration, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — S-curve profile",
+                "Maximum acceleration (mm/s²):", 250.0, 0.000001, 1000000000.0, 4)
+            if not ok:
+                return
+            jerk, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — S-curve profile",
+                "Maximum jerk (mm/s³):", 2500.0, 0.000001, 1000000000.0, 4)
+            if not ok:
+                return
+            obj, profile = create_slider_motion_profile_object(
+                App.ActiveDocument, core, velocity, acceleration, jerk)
+            Gui.activeDocument().activeView().fitAll()
+            report = [
+                "Jerk-limited S-curve profile created.",
+                "Core: {}".format(core.Label),
+                "Stroke: {:.6f} mm".format(profile["stroke"]),
+                "Peak velocity: {:.6f} mm/s".format(profile["peak_velocity"]),
+                "Peak acceleration: {:.6f} mm/s²".format(profile["peak_acceleration"]),
+                "Peak jerk: {:.6f} mm/s³".format(profile["peak_jerk"]),
+                "Total motion time: {:.6f} s".format(profile["total_time"]),
+                "Acceleration ramp: {:.6f} s".format(profile["acceleration_ramp_time"]),
+                "Constant acceleration: {:.6f} s".format(profile["constant_acceleration_time"]),
+                "Constant velocity: {:.6f} s".format(profile["constant_velocity_time"]),
+                "Profile phases: {}".format(profile["phase_count"]),
+                "Stored object: {}".format(obj.Name),
+                "",
+                profile["limitations"],
+            ]
+            QtGui.QMessageBox.information(
+                None, "WaxMold — S-curve profile", "\\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — S-curve profile", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderSCurveMotionProfile",
+               CreateSliderSCurveMotionProfileCommand())
 
 
 class CreateSliderMotionSetupCommand:
