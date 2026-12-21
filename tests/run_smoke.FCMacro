@@ -585,7 +585,7 @@ try:
         [App.Vector(0, 0, -1), App.Vector(0, 0, 1)],
         2.0, 10.0, [machining_neck_obstacle], 5.0, 0.0,
         0.0, 0.0, 0.0, 1e-7, "flat", 0.0, 4.0, 3.0, 0.0,
-        5.0, 4.0, 0.0, 2.0, 0.0, 2.0, 0.5, 0.2)
+        5.0, 4.0, 0.0, 2.0, 0.0, 2.0, 0.5, 0.2, 0.5)
     check(machining_directions_with_neck.NeckDiameter == 4.0 and
           machining_directions_with_neck.NeckLength == 3.0 and
           abs(machining_directions_with_neck.FluteLength.Value - 5.0) < 1e-9 and
