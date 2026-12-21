@@ -20,6 +20,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_slider_guide_alignment,
                             analyze_core_mount_fastener_fit,
                             analyze_core_mount_socket_access,
+                            analyze_assembly_service_sequence,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1310,6 +1311,67 @@ class AnalyzeCoreMountFastenerFitCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Fastener fit", str(exc))
+
+
+
+class AnalyzeAssemblyServiceSequenceCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Assembly / Service Sequence",
+                "ToolTip": "Check a selected installation order and reverse disassembly path",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) < 2:
+                raise ValueError("Select at least two solid components in installation order.")
+            answer = QtGui.QMessageBox.question(
+                None, "WaxMold — Sequence order",
+                "Use the current selection order as the installation order?\n"
+                "Disassembly will be checked in reverse order.",
+                QtGui.QMessageBox.Yes | QtGui.QMessageBox.No,
+                QtGui.QMessageBox.Yes)
+            if answer != QtGui.QMessageBox.Yes:
+                return
+            x, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Assembly path", "Approach direction X:", 0.0, -1e6, 1e6, 3)
+            if not ok:
+                return
+            y, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Assembly path", "Approach direction Y:", 0.0, -1e6, 1e6, 3)
+            if not ok:
+                return
+            z, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Assembly path", "Approach direction Z:", 1.0, -1e6, 1e6, 3)
+            if not ok:
+                return
+            distance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Assembly path", "Approach distance (mm):", 50.0, 0.1, 5000.0, 2)
+            if not ok:
+                return
+            engagement, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Assembly path", "Final engagement zone excluded (mm):", 2.0, 0.0, 500.0, 2)
+            if not ok:
+                return
+            result = analyze_assembly_service_sequence(
+                App.ActiveDocument, selected, App.Vector(x, y, z),
+                distance, engagement)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Assembly / service sequence",
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Blocked steps: {} / {}\n\n".format(
+                    result.BlockedStepCount, result.ComponentCount) +
+                "\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Assembly / service sequence", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeAssemblyServiceSequence",
+               AnalyzeAssemblyServiceSequenceCommand())
 
 
 class AnalyzeCoreMountSocketAccessCommand:
