@@ -12,12 +12,13 @@ def _rotate_shape(shape, rotation):
 
 def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
                            margin=20.0, plate_extra=20.0,
-                           split_fraction=0.5):
+                           split_fraction=0.5, split_distance=None):
     """Create two mold halves cut by their respective pattern intersections.
 
     split_fraction is measured from the minimum to maximum projected
-    coordinate in the local pull frame. The planar split is a proposal,
-    not an automatically optimized parting surface.
+    coordinate in the local pull frame. If split_distance is supplied, it
+    overrides split_fraction and is measured from the local pull-side minimum.
+    The planar split is a proposal, not an automatically optimized parting surface.
     """
     if pattern_obj is None or not hasattr(pattern_obj, "Shape"):
         raise ValueError("Select a Part object with a Shape.")
@@ -42,7 +43,17 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
 
     x0, x1 = bb.XMin - margin, bb.XMax + margin
     y0, y1 = bb.YMin - margin, bb.YMax + margin
-    split_z = bb.ZMin + (bb.ZMax - bb.ZMin) * fraction
+    pattern_depth = bb.ZMax - bb.ZMin
+    if pattern_depth <= 1e-9:
+        raise ValueError("Pattern has no usable extent along the pull direction.")
+    if split_distance is not None:
+        distance = float(split_distance)
+        if not 0.0 < distance < pattern_depth:
+            raise ValueError("Split distance must be inside the pattern depth.")
+        fraction = distance / pattern_depth
+    else:
+        distance = pattern_depth * fraction
+    split_z = bb.ZMin + distance
     lower_z, upper_z = bb.ZMin - plate_extra, bb.ZMax + plate_extra
 
     lower_box = Part.makeBox(x1 - x0, y1 - y0, split_z - lower_z,
@@ -98,6 +109,8 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
         obj.ExtraThickness = plate_extra
         obj.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
         obj.SplitFraction = fraction
+        obj.addProperty("App::PropertyLength", "SplitDistanceFromMinimum", "WaxMold")
+        obj.SplitDistanceFromMinimum = distance
         obj.addProperty("App::PropertyLength", "SplitCoordinateLocal", "WaxMold")
         obj.SplitCoordinateLocal = split_z
         obj.addProperty("App::PropertyString", "GenerationNote", "WaxMold")
@@ -111,6 +124,10 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     group.PullDirection = axis
     group.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
     group.SplitFraction = fraction
+    group.addProperty("App::PropertyLength", "SplitDistanceFromMinimum", "WaxMold")
+    group.SplitDistanceFromMinimum = distance
+    group.addProperty("App::PropertyLength", "PatternDepthAlongPull", "WaxMold")
+    group.PatternDepthAlongPull = pattern_depth
     group.addProperty("App::PropertyVolume", "SplitOverlapVolume", "WaxMold")
     group.SplitOverlapVolume = overlap_volume
     group.addProperty("App::PropertyVolume", "LowerPatternCutVolume", "WaxMold")
