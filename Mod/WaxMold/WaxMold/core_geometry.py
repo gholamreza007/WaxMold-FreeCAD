@@ -3125,9 +3125,9 @@ def analyze_tool_assembly_pose_sequence(doc, assembly_envelope, poses,
         for component_index, (solid, kind) in enumerate(zip(solids, kinds), 1):
             moved = solid.copy()
             moved.translate(-tip)
-            moved = moved.copy()
-            moved.rotate(App.Vector(0, 0, 0), App.Vector(0, 0, 1), 0)
-            moved.Placement = App.Placement(pivot, rotation)
+            if rotation.Angle > 1e-9:
+                moved.rotate(App.Vector(0, 0, 0), rotation.Axis, rotation.Angle * 180.0 / math.pi)
+            moved.translate(pivot)
             if moved.isNull() or not moved.isValid() or not moved.Solids:
                 unavailable += 1
                 lines.append("Pose {} / {}: transformed geometry unavailable".format(
