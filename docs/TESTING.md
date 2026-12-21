@@ -82,3 +82,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Guide alignment test: generated guide rods must pass angular, centerline-spacing and nominal cylinder checks. Stop collar fit test: a 0.05 mm radial gap must override a larger global fallback. Flange contact test: the linked flange/carriage pair uses zero required separation and must not be flagged for clearance violation.
 
 - Core-mount fastener fit test: checks four bolt/nut pairs, actual cylindrical bolt-hole faces and axes in both plates, nominal shank-to-hole radial gap, and nut-bore radial gap. Expected smoke dimensions are 0.20 mm bolt-hole radial gap and 0.20 mm nut-bore radial gap.
+
+- Core-mount socket access smoke test: eight annular tool envelopes (four heads and four nuts) must clear the mounting plates. A synthetic obstacle copied from an envelope must be detected as a blocked access condition. The test does not validate handle swing or real tool standards.
