@@ -122,11 +122,6 @@ try:
         pattern.Shape, [side_face_index], App.Vector(1, 0, 0))
     check(measured_span["span"] > 0 and measured_span["vertex_count"] >= 4,
           "Region vertex-projected extent should measure the selected planar face")
-    side_region_object = next(
-        item for item in region_objects
-        if item.RegionId == 1 and item.DirectionAssessment == "review-direction-only"
-    ) if any(item.RegionId == 1 and item.DirectionAssessment == "review-direction-only"
-             for item in region_objects) else None
     check(all(hasattr(item, "VertexProjectedSpanMm") and
               hasattr(item, "ExtentAssessment") for item in region_objects),
           "Every region review object should state whether a vertex span was measured")
