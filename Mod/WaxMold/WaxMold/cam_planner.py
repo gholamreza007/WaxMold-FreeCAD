@@ -280,8 +280,8 @@ def _make_path_object(doc, label, points, axes, mode, face_index, tool,
 def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                                   fixed_axis=None, sample_density=24,
                                   angular_tolerance_degrees=5.0,
-                                  max_paths=5000, face_indices=None,
-                                  stock_allowance=0.0):
+                                  max_paths=1000, face_indices=None,
+                                  stock_allowance=0.0, max_points=10000):
     """Generate sampled face-following finishing paths for planar or 5-axis mode.
 
     3-axis mode accepts planar faces normal to a fixed axis. 5-axis mode follows
@@ -313,8 +313,9 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                    float(tool.StepoverFraction))
     radius = 0.5 * float(tool.Diameter.Value)
     allowance = float(stock_allowance)
-    if allowance < 0:
-        raise ValueError("Stock allowance cannot be negative.")
+    point_limit = int(max_points)
+    if allowance < 0 or point_limit < 100:
+        raise ValueError("Stock allowance must be nonnegative and max_points at least 100.")
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldGeneratedToolpaths")
     group.Label = "{} {} paths — {}".format(
         mode, "semi-finishing" if allowance > 0 else "finishing", source_obj.Label)
@@ -338,7 +339,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
             continue
         rows = _sample_face_rows(face, density, stepover)
         for row_index, row in enumerate(rows):
-            if path_count >= int(max_paths):
+            if path_count >= int(max_paths) or point_count + len(row) > point_limit:
                 break
             contact_points, tool_axes = [], []
             for point, normal, u, v in row:
@@ -359,7 +360,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                 path_count += 1
                 point_count += len(contact_points)
                 axis_sequences.extend(tool_axes)
-        if path_count >= int(max_paths):
+        if path_count >= int(max_paths) or point_count >= point_limit:
             break
     props = (
         ("SourceObject", "App::PropertyLink", source_obj),
@@ -770,7 +771,7 @@ def analyze_swept_tool_assembly_collisions(doc, swept_assemblies,
 
 
 def generate_raster_stock_roughing_paths(doc, stock_obj, part_obj, tool,
-                                         fixed_axis=None, maximum_samples=50000):
+                                         fixed_axis=None, maximum_samples=10000):
     """Generate coarse 2.5D raster roughing candidates from stock-minus-part.
 
     The tool axis remains fixed. Sampling is automatically coarsened to respect
@@ -832,7 +833,7 @@ def generate_raster_stock_roughing_paths(doc, stock_obj, part_obj, tool,
     radius = 0.5 * float(tool.Diameter.Value)
     tolerance = max(1e-5, pitch * 0.02)
     path_count = point_count = accepted_samples = rejected_samples = 0
-    max_paths = 5000
+    max_paths = 1000
     for layer in range(nw + 1):
         w = w_max - (w_max - w_min) * layer / max(1, nw)
         for row in range(nv + 1):
@@ -1046,7 +1047,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         if semi_allowance > 0:
             semi_paths = generate_surface_finish_paths(
                 doc, source_obj, tool, mode, fixed_axis, sample_density,
-                angular_tolerance_degrees, 5000, face_ids, semi_allowance)
+                angular_tolerance_degrees, 1000, face_ids, semi_allowance)
             path_group.addObject(semi_paths)
             total_paths += int(semi_paths.PathCount)
             total_points += int(semi_paths.PointCount)
@@ -1058,7 +1059,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                 total_segments += int(semi_sweep.SegmentCount)
         tool_paths = generate_surface_finish_paths(
             doc, source_obj, tool, mode, fixed_axis, sample_density,
-            angular_tolerance_degrees, 5000, face_ids, 0.0)
+            angular_tolerance_degrees, 1000, face_ids, 0.0)
         path_group.addObject(tool_paths)
         total_paths += int(tool_paths.PathCount)
         total_points += int(tool_paths.PointCount)
@@ -1084,7 +1085,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     assembly_sweeps = []
     for toolpath_item, tool_item in toolpath_tool_pairs:
         assembly_sweep = create_swept_tool_assembly_volume(
-            doc, toolpath_item, tool_item, 2.0)
+            doc, toolpath_item, tool_item, 5.0)
         assembly_group.addObject(assembly_sweep)
         assembly_sweeps.append(assembly_sweep)
     plan.addObject(assembly_group)
