@@ -17,7 +17,8 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_core_mount_fasteners,
                             analyze_slider_assembly_motion,
                             create_slider_motion_setup,
-                            create_slider_assembly_snapshot)
+                            create_slider_assembly_snapshot,
+                            create_slider_motion_state_snapshots)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -931,3 +932,51 @@ class CreateSliderAssemblySnapshotCommand:
 
 Gui.addCommand("WaxMold_CreateSliderAssemblySnapshot",
                CreateSliderAssemblySnapshotCommand())
+
+
+class CreateSliderMotionStateSnapshotsCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Closed / Open Slider States",
+                "ToolTip": "Create static geometry snapshots of the configured home and working positions",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        groups = [obj for obj in selected if hasattr(obj, "Group") and
+                  not hasattr(obj, "HomePosition")]
+        cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
+                 hasattr(obj, "Travel")]
+        return App.ActiveDocument is not None and len(groups) == 2 and len(cores) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            groups = [obj for obj in selected if hasattr(obj, "Group") and
+                      not hasattr(obj, "HomePosition")]
+            cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
+                     hasattr(obj, "Travel")]
+            setups = [obj for obj in selected if hasattr(obj, "HomePosition") and
+                      hasattr(obj, "WorkingPosition")]
+            if len(groups) != 2 or len(cores) != 1 or len(setups) > 1:
+                raise ValueError("Select two assembly groups, one core and optionally one motion setup.")
+            moving_label, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Motion states", "Choose moving assembly:",
+                [group.Label for group in groups], 0, False)
+            if not ok:
+                return
+            moving = next(group for group in groups if group.Label == moving_label)
+            fixed = groups[1] if groups[0] == moving else groups[0]
+            setup = setups[0] if setups else None
+            root = create_slider_motion_state_snapshots(
+                App.ActiveDocument, moving, fixed, cores[0], setup)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Motion states",
+                "Created closed and open state snapshots.\\nHome: {:.3f} mm\\nWorking: {:.3f} mm".format(
+                    root.HomePosition.Value, root.WorkingPosition.Value))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Motion states", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderMotionStates",
+               CreateSliderMotionStateSnapshotsCommand())
