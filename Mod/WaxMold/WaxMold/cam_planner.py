@@ -141,6 +141,9 @@ def validate_tool_definition(tool):
                 float(tool.HeadLength.Value) <= 0 or
                 float(tool.HeadLength.Value) + neck_length > float(tool.CuttingLength.Value) + 1e-7):
             raise ValueError("T-slot head/neck lengths exceed cutting length.")
+        if kind == "lollipop" and (
+                0.5 * head + neck_length > float(tool.CuttingLength.Value) + 1e-7):
+            raise ValueError("Lollipop head/neck lengths exceed cutting length.")
     return tool
 
 
@@ -229,7 +232,9 @@ def _tool_score(tool, feature_kind, feature):
             return None
         if kind == "bullnose-endmill" and radius > feature["radius"]:
             return None
-        if kind == "ball-endmill" and diameter * 0.5 > feature["radius"]:
+        contact_diameter = (float(tool.HeadDiameter.Value)
+                            if kind == "lollipop" else diameter)
+        if kind in ("ball-endmill", "lollipop") and contact_diameter * 0.5 > feature["radius"]:
             return None
         return 115.0 - diameter * 0.001
     if feature_kind == "slot":
