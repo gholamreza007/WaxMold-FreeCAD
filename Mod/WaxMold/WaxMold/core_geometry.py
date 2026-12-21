@@ -1088,6 +1088,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     minimum_distance = None
     collision_count = 0
     clearance_count = 0
+    distance_unavailable_count = 0
     tested_pairs = 0
     first_issue_position = None
     worst_pair = ""
@@ -1130,6 +1131,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
                             first_issue_position = position
                             worst_pair = "{} / {}".format(moving_obj.Label, fixed_obj.Label)
                 else:
+                    distance_unavailable_count += 1
                     report_lines.append(
                         "Distance unavailable at {:.4f} mm: {} / {}".format(
                             position, moving_obj.Label, fixed_obj.Label))
@@ -1138,13 +1140,15 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         status = "collision"
     elif clearance_count:
         status = "clearance-violation"
+    elif distance_unavailable_count:
+        status = "incomplete-distance-check"
     else:
         status = "clear-at-sampled-positions"
     report_lines.insert(0, "Motion analysis status: {}".format(status))
     report_lines.insert(1, "Stroke: {:.4f} mm; samples: {}".format(stroke, count))
     report_lines.insert(2, "Moving shapes: {}; fixed shapes: {}".format(len(moving), len(fixed)))
-    report_lines.insert(3, "Pair checks: {}; collision events: {}; clearance events: {}".format(
-        tested_pairs, collision_count, clearance_count))
+    report_lines.insert(3, "Pair checks: {}; collision events: {}; clearance events: {}; unavailable distances: {}".format(
+        tested_pairs, collision_count, clearance_count, distance_unavailable_count))
     report_lines.insert(4, "Minimum sampled clearance: {}".format(
         "unavailable" if minimum_distance is None else "{:.6f} mm".format(minimum_distance)))
     report_lines.insert(5, "First issue: {}".format(
@@ -1170,6 +1174,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         ("PairCheckCount", "App::PropertyInteger", tested_pairs),
         ("CollisionEventCount", "App::PropertyInteger", collision_count),
         ("ClearanceViolationCount", "App::PropertyInteger", clearance_count),
+        ("DistanceUnavailableCount", "App::PropertyInteger", distance_unavailable_count),
         ("MinimumSampledClearance", "App::PropertyLength",
          -1.0 if minimum_distance is None else minimum_distance),
         ("FirstIssuePosition", "App::PropertyLength",
