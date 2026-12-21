@@ -238,6 +238,12 @@ def create_slider_guide_rods(doc, core_obj, guide_diameter=6.0,
         rod.ViewObject.ShapeColor = (0.35, 0.55, 0.78)
         rod.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
         rod.CoreInsert = core_obj
+        rod.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
+        rod.GuideLayout = group
+        rod.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+        rod.ComponentRole = "guide-rod"
+        rod.addProperty("App::PropertyLength", "GuideDiameter", "WaxMold")
+        rod.GuideDiameter = diameter
         rod.addProperty("App::PropertyLength", "CoreSeparation", "WaxMold")
         rod.CoreSeparation = separation
         group.addObject(rod)
@@ -385,6 +391,10 @@ def create_slider_carriage_plate(doc, guide_group, plate_thickness=12.0,
     obj.Label = "Slider carriage plate — {}".format(core_obj.Label)
     obj.Shape = result
     obj.ViewObject.ShapeColor = (0.58, 0.68, 0.78)
+    obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+    obj.ComponentRole = "slider-carriage"
+    obj.addProperty("App::PropertyLength", "GuideBoreRadialClearance", "WaxMold")
+    obj.GuideBoreRadialClearance = clearance
     for prop, typ, value in (
         ("GuideLayout", "App::PropertyLink", guide_group),
         ("CoreInsert", "App::PropertyLink", core_obj),
@@ -485,6 +495,12 @@ def create_slider_guide_bushings(doc, carriage_obj, inner_radial_clearance=0.05,
         obj.ViewObject.ShapeColor = (0.78, 0.62, 0.32)
         obj.addProperty("App::PropertyLink", "CarriagePlate", "WaxMold")
         obj.CarriagePlate = carriage_obj
+        obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+        obj.ComponentRole = "guide-bushing"
+        obj.addProperty("App::PropertyLength", "InnerRadialClearance", "WaxMold")
+        obj.InnerRadialClearance = inner_clearance
+        obj.addProperty("App::PropertyLength", "OuterRadialClearance", "WaxMold")
+        obj.OuterRadialClearance = outer_clearance
         obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
         obj.GuideLayout = layout
         obj.addProperty("App::PropertyLength", "InnerDiameter", "WaxMold")
@@ -1110,6 +1126,24 @@ def analyze_slider_hardware_interference(doc, component_groups,
     for index, first in enumerate(components):
         for second in components[index + 1:]:
             label = "{} / {}".format(first.Label, second.Label)
+            pair_clearance = clearance
+            clearance_basis = "global-default"
+            first_role = getattr(first, "ComponentRole", "")
+            second_role = getattr(second, "ComponentRole", "")
+            roles = {str(first_role), str(second_role)}
+            if roles == {"guide-rod", "guide-bushing"}:
+                rod = first if first_role == "guide-rod" else second
+                bushing = first if first_role == "guide-bushing" else second
+                if (getattr(rod, "GuideLayout", None) == getattr(bushing, "GuideLayout", None)
+                        and getattr(rod, "GuideLayout", None) is not None):
+                    pair_clearance = 2.0 * float(bushing.InnerRadialClearance.Value)
+                    clearance_basis = "designed-rod-to-bushing-inner-fit"
+            elif roles == {"guide-bushing", "slider-carriage"}:
+                bushing = first if first_role == "guide-bushing" else second
+                carriage = first if first_role == "slider-carriage" else second
+                if getattr(bushing, "CarriagePlate", None) == carriage:
+                    pair_clearance = 2.0 * float(bushing.OuterRadialClearance.Value)
+                    clearance_basis = "designed-bushing-to-carriage-outer-fit"
             boolean_ok = True
             try:
                 common = first.Shape.common(second.Shape)
@@ -1133,14 +1167,15 @@ def analyze_slider_hardware_interference(doc, component_groups,
             elif distance is None or not boolean_ok:
                 status = "incomplete"
                 unavailable_count += 1
-            elif distance + 1e-7 < clearance:
+            elif distance + 1e-7 < pair_clearance:
                 status = "clearance-violation"
                 clearance_count += 1
             else:
                 status = "clear"
-            report.append("{}: {}; overlap={:.9g} mm^3; separation={}".format(
+            report.append("{}: {}; overlap={:.9g} mm^3; separation={}; required={:.6f} mm ({})".format(
                 label, status, overlap,
-                "unavailable" if distance is None else "{:.6f} mm".format(distance)))
+                "unavailable" if distance is None else "{:.6f} mm".format(distance),
+                pair_clearance, clearance_basis))
 
     if collision_count:
         status = "collision"
