@@ -1053,6 +1053,134 @@ def _flatten_group_shapes(group_obj):
 
 
 
+
+def analyze_slider_hardware_interference(doc, component_groups,
+                                         required_clearance=0.0,
+                                         volume_tolerance=1e-7):
+    """Check all unique solid components in selected groups for pair interference.
+
+    Nested groups are expanded and duplicate document objects are checked once.
+    The routine reports geometric overlap and minimum pair separation only; it
+    does not infer intended fits, preload, material behavior or load capacity.
+    """
+    if component_groups is None:
+        raise ValueError("Select at least two slider hardware groups or components.")
+    if not isinstance(component_groups, (list, tuple)):
+        component_groups = [component_groups]
+    clearance = float(required_clearance)
+    tolerance = float(volume_tolerance)
+    if clearance < 0 or tolerance < 0:
+        raise ValueError("Clearance and volume tolerance cannot be negative.")
+
+    components, seen = [], set()
+    def collect(obj):
+        if obj is None:
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        shape = obj.Shape
+        if shape is None or shape.isNull():
+            return
+        if not shape.isValid() or not shape.Solids:
+            raise ValueError("Selected component {} has invalid or non-solid geometry.".format(
+                getattr(obj, "Label", getattr(obj, "Name", "unknown"))))
+        components.append(obj)
+
+    for item in component_groups:
+        collect(item)
+    if len(components) < 2:
+        raise ValueError("At least two unique solid components are required.")
+
+    report = []
+    collision_shapes = []
+    minimum_separation = None
+    collision_count = 0
+    clearance_count = 0
+    unavailable_count = 0
+    for index, first in enumerate(components):
+        for second in components[index + 1:]:
+            label = "{} / {}".format(first.Label, second.Label)
+            boolean_ok = True
+            try:
+                common = first.Shape.common(second.Shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+            except Exception as exc:
+                common, overlap = None, 0.0
+                boolean_ok = False
+                report.append("{}: Boolean common failed: {}".format(label, exc))
+            try:
+                distance = float(first.Shape.distToShape(second.Shape)[0])
+            except Exception:
+                distance = None
+            if distance is not None:
+                if minimum_separation is None or distance < minimum_separation:
+                    minimum_separation = distance
+            if overlap > tolerance:
+                status = "collision"
+                collision_count += 1
+                if common is not None and not common.isNull():
+                    collision_shapes.append(common)
+            elif distance is None or not boolean_ok:
+                status = "incomplete"
+                unavailable_count += 1
+            elif distance + 1e-7 < clearance:
+                status = "clearance-violation"
+                clearance_count += 1
+            else:
+                status = "clear"
+            report.append("{}: {}; overlap={:.9g} mm^3; separation={}".format(
+                label, status, overlap,
+                "unavailable" if distance is None else "{:.6f} mm".format(distance)))
+
+    if collision_count:
+        status = "collision"
+    elif clearance_count:
+        status = "clearance-violation"
+    elif unavailable_count:
+        status = "incomplete"
+    else:
+        status = "no-geometric-interference-detected"
+
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldHardwareInterference")
+    result.Label = "Slider hardware interference report"
+    properties = (
+        ("ComponentCount", "App::PropertyInteger", len(components)),
+        ("PairCount", "App::PropertyInteger", len(components) * (len(components) - 1) // 2),
+        ("RequiredClearance", "App::PropertyLength", clearance),
+        ("VolumeTolerance", "App::PropertyFloat", tolerance),
+        ("CollisionPairCount", "App::PropertyInteger", collision_count),
+        ("ClearanceViolationPairCount", "App::PropertyInteger", clearance_count),
+        ("UnavailablePairCount", "App::PropertyInteger", unavailable_count),
+        ("MinimumPairSeparation", "App::PropertyLength",
+         -1.0 if minimum_separation is None else minimum_separation),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Geometric pair screening only; intended contact/fit classification, tolerances, preload, materials, strength, deflection, wear and operating loads are not evaluated."),
+    )
+    for prop, typ, value in properties:
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    if collision_shapes:
+        marker = doc.addObject("Part::Feature", "WaxMoldHardwareCollisionMarkers")
+        marker.Label = "Slider hardware collision markers"
+        marker.Shape = Part.makeCompound(collision_shapes)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 35
+        result.addObject(marker)
+    doc.recompute()
+    return result
+
 def create_slider_motion_setup(doc, core_obj, home_position=0.0,
                                working_position=None, mechanical_minimum=0.0,
                                mechanical_maximum=None):
