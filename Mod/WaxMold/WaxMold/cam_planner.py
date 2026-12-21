@@ -516,6 +516,134 @@ def analyze_remaining_stock(doc, stock_obj, part_obj, swept_cutter_obj,
     return result
 
 
+def generate_raster_stock_roughing_paths(doc, stock_obj, part_obj, tool,
+                                         fixed_axis=None, maximum_samples=50000):
+    """Generate coarse 2.5D raster roughing candidates from stock-minus-part.
+
+    The tool axis remains fixed. Sampling is automatically coarsened to respect
+    maximum_samples; the result is a planning path, not a validated CNC cycle.
+    """
+    validate_tool_definition(tool)
+    if str(tool.ToolKind) != "flat-endmill":
+        raise ValueError("Raster roughing requires a flat-endmill definition.")
+    if stock_obj is None or part_obj is None:
+        raise ValueError("Select stock and target part for roughing.")
+    stock, part = stock_obj.Shape, part_obj.Shape
+    if (stock.isNull() or not stock.isValid() or not stock.Solids or
+            part.isNull() or not part.isValid() or not part.Solids):
+        raise ValueError("Stock and target must be valid solids.")
+    common = stock.common(part)
+    if common.isNull() or common.Volume + 1e-6 < part.Volume:
+        raise ValueError("Target part must be fully contained in the stock solid.")
+    axis = App.Vector(0, 0, 1) if fixed_axis is None else App.Vector(fixed_axis)
+    if axis.Length <= 1e-10:
+        raise ValueError("Roughing tool axis cannot be zero.")
+    axis.normalize()
+    reference = App.Vector(0, 0, 1) if abs(axis.z) < 0.9 else App.Vector(1, 0, 0)
+    basis_u = axis.cross(reference)
+    basis_u.normalize()
+    basis_v = axis.cross(basis_u)
+    basis_v.normalize()
+    box = stock.BoundBox
+    corners = [
+        App.Vector(x, y, z)
+        for x in (box.XMin, box.XMax)
+        for y in (box.YMin, box.YMax)
+        for z in (box.ZMin, box.ZMax)
+    ]
+    pu = [point.dot(basis_u) for point in corners]
+    pv = [point.dot(basis_v) for point in corners]
+    pw = [point.dot(axis) for point in corners]
+    u_min, u_max = min(pu), max(pu)
+    v_min, v_max = min(pv), max(pv)
+    w_min, w_max = min(pw), max(pw)
+    pitch = max(0.05, float(tool.Diameter.Value) *
+                float(tool.StepoverFraction))
+    stepdown = max(0.05, float(tool.CuttingLength.Value) *
+                   float(tool.StepdownFraction))
+    nu = max(1, int(math.ceil((u_max - u_min) / pitch)))
+    nv = max(1, int(math.ceil((v_max - v_min) / pitch)))
+    nw = max(1, int(math.ceil((w_max - w_min) / stepdown)))
+    sample_count = (nu + 1) * (nv + 1) * (nw + 1)
+    limit = max(1000, int(maximum_samples))
+    if sample_count > limit:
+        scale = (float(sample_count) / limit) ** (1.0 / 3.0)
+        pitch *= scale
+        stepdown *= scale
+        nu = max(1, int(math.ceil((u_max - u_min) / pitch)))
+        nv = max(1, int(math.ceil((v_max - v_min) / pitch)))
+        nw = max(1, int(math.ceil((w_max - w_min) / stepdown)))
+        sample_count = (nu + 1) * (nv + 1) * (nw + 1)
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldRasterRoughingPaths")
+    group.Label = "Raster stock-roughing paths — {}".format(tool.Label)
+    radius = 0.5 * float(tool.Diameter.Value)
+    tolerance = max(1e-5, pitch * 0.02)
+    path_count = point_count = accepted_samples = rejected_samples = 0
+    max_paths = 5000
+    for layer in range(nw + 1):
+        w = w_max - (w_max - w_min) * layer / max(1, nw)
+        for row in range(nv + 1):
+            v = v_min + (v_max - v_min) * row / max(1, nv)
+            current = []
+            for column in range(nu + 1):
+                u = u_min + (u_max - u_min) * column / max(1, nu)
+                point = basis_u * u + basis_v * v + axis * w
+                try:
+                    in_stock = stock.isInside(point, tolerance, True)
+                    in_part = part.isInside(point, tolerance, True)
+                    clear = False
+                    if in_stock and not in_part:
+                        distance = Part.Vertex(point).distToShape(part)[0]
+                        clear = distance + tolerance >= radius
+                except Exception:
+                    clear = False
+                if clear:
+                    current.append(point)
+                    accepted_samples += 1
+                else:
+                    rejected_samples += 1
+                    if len(current) >= 2:
+                        path = _make_path_object(
+                            doc, "Rough layer {} — row {}".format(layer + 1, row + 1),
+                            current, [axis] * len(current), "3-axis", 0, tool,
+                            "stock-roughing")
+                        if path is not None:
+                            group.addObject(path)
+                            path_count += 1
+                            point_count += len(current)
+                    current = []
+            if len(current) >= 2 and path_count < max_paths:
+                path = _make_path_object(
+                    doc, "Rough layer {} — row {}".format(layer + 1, row + 1),
+                    current, [axis] * len(current), "3-axis", 0, tool,
+                    "stock-roughing")
+                if path is not None:
+                    group.addObject(path)
+                    path_count += 1
+                    point_count += len(current)
+            if path_count >= max_paths:
+                break
+        if path_count >= max_paths:
+            break
+    _add_property(group, "App::PropertyLink", "StockObject", stock_obj)
+    _add_property(group, "App::PropertyLink", "TargetPart", part_obj)
+    _add_property(group, "App::PropertyLink", "ToolDefinition", tool)
+    _add_property(group, "App::PropertyVector", "ToolAxis", axis)
+    _add_property(group, "App::PropertyLength", "ActualRasterPitch", pitch)
+    _add_property(group, "App::PropertyLength", "ActualStepdown", stepdown)
+    _add_property(group, "App::PropertyInteger", "EstimatedGridSamples", sample_count)
+    _add_property(group, "App::PropertyInteger", "AcceptedSampleCount", accepted_samples)
+    _add_property(group, "App::PropertyInteger", "RejectedSampleCount", rejected_samples)
+    _add_property(group, "App::PropertyInteger", "PathCount", path_count)
+    _add_property(group, "App::PropertyInteger", "PointCount", point_count)
+    _add_property(group, "App::PropertyString", "AnalysisStatus",
+                  "roughing-candidates-generated" if path_count else "no-roughing-paths-generated")
+    _add_property(group, "App::PropertyString", "Limitation",
+                  "Coarse 2.5D raster candidates from sampled stock-minus-part occupancy. It has no helical entry, ramping, linking, retract/safe-plane planning, rest-material adaptive offsets, exact flute engagement or continuous machine collision proof. Grid coarsening can leave uncut stock.")
+    doc.recompute()
+    return group
+
+
 def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                               fixed_axis=None, sample_density=24,
                               stock_obj=None, obstacles=None,
