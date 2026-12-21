@@ -22,7 +22,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeSliderGuideAlignment",
             "WaxMold_AnalyzeCoreMountFastenerFit",
             "WaxMold_AnalyzeCoreMountSocketAccess",
-            "WaxMold_AnalyzeAssemblyServiceSequence",
+            "WaxMold_AnalyzeAssemblyServiceSequence",\n            "WaxMold_AnalyzeCoreRemovalServiceability",
             "WaxMold_CreateSliderMotionSetup",
             "WaxMold_CreateSliderAssemblySnapshot",
             "WaxMold_CreateSliderMotionStates",
