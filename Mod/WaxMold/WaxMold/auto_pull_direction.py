@@ -5,7 +5,7 @@ heuristic, not a proof of demolding or a substitute for motion/collision checks.
 """
 import FreeCAD as App
 from .pull_direction import normalized, face_normal_at_center
-from .undercut_analysis import analyze_undercuts
+from .undercut_analysis import analyze_undercuts, _sample_face
 
 
 def _direction_key(vector, digits=9):
@@ -16,8 +16,12 @@ def _direction_key(vector, digits=9):
     return values
 
 
-def generate_pull_direction_candidates(shape):
-    """Build deterministic axes from world axes and every planar face normal."""
+def generate_pull_direction_candidates(shape, samples_per_axis=5):
+    """Build axes from world axes and sampled normals across every trimmed face.
+
+    Sampling the face parameter domain captures changing normals on curved
+    surfaces; center-only normals can miss useful opening directions.
+    """
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid pattern shape is required.")
     candidates = [
@@ -28,12 +32,15 @@ def generate_pull_direction_candidates(shape):
     face_normals = []
     for index, face in enumerate(shape.Faces, 1):
         try:
-            # Use every face, including curved faces, as a geometry-derived
-            # candidate source. Curved-face center normals are only samples.
-            normal = face_normal_at_center(face)
-            face_normals.append((float(face.Area), index, normal))
+            # Use all valid points over each trimmed face, not only its center.
+            for point, normal in _sample_face(face, int(samples_per_axis)):
+                face_normals.append((float(face.Area), index, normal))
         except Exception:
-            continue
+            try:
+                face_normals.append((
+                    float(face.Area), index, face_normal_at_center(face)))
+            except Exception:
+                continue
     face_normals.sort(key=lambda item: (-item[0], item[1]))
     for area, index, normal in face_normals:
         candidates.extend((normal, normal.negative()))
@@ -58,7 +65,7 @@ def rank_pull_directions(shape, samples_per_axis=3):
         raise ValueError("A valid pattern shape is required.")
     if len(shape.Solids) != 1:
         raise ValueError("Automatic pull-direction screening requires one solid.")
-    directions = generate_pull_direction_candidates(shape)
+    directions = generate_pull_direction_candidates(shape, samples_per_axis)
     face_areas = [float(face.Area) for face in shape.Faces]
     total_area = sum(face_areas)
     if total_area <= 1e-12:
@@ -96,4 +103,5 @@ def rank_pull_directions(shape, samples_per_axis=3):
         item["rank"] = rank
         item["candidate_direction_count"] = len(directions)
         item["face_count_used"] = face_count_used
+        item["normal_samples_per_face_axis"] = int(samples_per_axis)
     return results
