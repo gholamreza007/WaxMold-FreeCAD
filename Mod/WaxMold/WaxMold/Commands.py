@@ -2573,8 +2573,17 @@ class BuildIntegratedCAMPlanCommand:
             if not tools:
                 raise ValueError("Select at least one tool created by Create CAM Tool Definition.")
             others = [item for item in selected if item != source and item not in tools]
-            stock = others[0] if others else None
-            obstacles = others[1:] if len(others) > 1 else []
+            stock = None
+            obstacles = list(others)
+            if others and hasattr(others[0], "Shape") and others[0].Shape.Solids:
+                use_stock = QtGui.QMessageBox.question(
+                    None, "WaxMold — Integrated CAM",
+                    "Treat the first additional solid as raw stock? Remaining selected objects will be treated as obstacles.",
+                    QtGui.QMessageBox.Yes | QtGui.QMessageBox.No,
+                    QtGui.QMessageBox.No) == QtGui.QMessageBox.Yes
+                if use_stock:
+                    stock = others[0]
+                    obstacles = others[1:]
             mode, ok = QtGui.QInputDialog.getItem(
                 None, "WaxMold — Integrated CAM", "Axis strategy:",
                 ["3-axis", "5-axis"], 0, False)
