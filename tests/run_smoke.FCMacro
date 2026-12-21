@@ -65,7 +65,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_slider_motion_preview)
 from WaxMold.step_export import collect_step_components
 from WaxMold.feed_system import make_cylindrical_feed
-from WaxMold.slider_bolt_group import (extract_bolt_hole_pattern,\n                                          group_bolt_hole_radius_bands)
+from WaxMold.slider_bolt_group import (
+    extract_bolt_hole_pattern, group_bolt_hole_radius_bands)
 from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
 
 
