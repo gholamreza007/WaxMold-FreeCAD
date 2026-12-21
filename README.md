@@ -21,7 +21,7 @@ Typical locations:
 - **Validate Shape** — checks basic B-rep validity and reports common geometry conditions.
 - **Analyze Draft** — samples trimmed faces for a selected pull direction and flags low-draft candidates. It is a screening aid, not a complete release solver.
 - **Screen Potential Undercuts** — uses directional ray-occlusion samples to flag possible side-action faces. Results are heuristic candidates and require review.
-- **Create Parting Plane Proposal** — creates a visible plane at the midpoint of the shape's bounding-box projection along a user-selected direction.
+- **Create Parting Plane Proposal** — creates a visible plane at a user-entered distance from the minimum of the shape's projection along a user-selected pull direction.
 - **Find Silhouette Edge Candidates** — highlights existing B-rep edges whose adjacent face normals indicate opposed pull sides or a near-tangent boundary. This is useful for prismatic/polyhedral geometry, but it does not reconstruct continuous silhouette curves on curved faces or optimize a parting line.
 - **Create Core from Selected Face** — creates a prism insert and swept travel envelope from one selected planar face. Curved cores, shutoffs, retainers and full motion validation are not implemented.
 - **Create Experimental Mold Blank** — creates two oriented mold halves along a user-selected pull vector, with a user-entered distance from the pull-side minimum (or a programmatic split fraction) and separate pattern cuts. The split remains planar and perpendicular to the pull direction; it is not derived from the silhouette candidates.
