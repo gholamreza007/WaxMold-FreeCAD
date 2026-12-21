@@ -2649,7 +2649,10 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     holder_length=0.0,
                                     holder_radial_clearance=0.5,
                                     tool_profile="flat",
-                                    corner_radius=0.0):
+                                    corner_radius=0.0,
+                                    neck_diameter=0.0,
+                                    neck_length=0.0,
+                                    neck_radial_clearance=0.5):
     """Screen planar face centres for straight axial cutter access.
 
     This is a preliminary 3-axis-style accessibility screen, not CAM
@@ -2667,11 +2670,15 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 holder_length, holder_radial_clearance))
     profile = str(tool_profile).strip().lower().replace("_", "-")
     corner = float(corner_radius)
+    neck_dia, neck_len, neck_clearance = map(
+        float, (neck_diameter, neck_length, neck_radial_clearance))
     if profile not in ("flat", "ball", "bullnose"):
         raise ValueError("Cutter profile must be flat, ball or bullnose.")
     if (diameter <= 0 or reach <= 0 or angle < 0 or angle >= 90 or
             clearance < 0 or tolerance < 0 or holder_dia < 0 or corner < 0 or
             holder_len < 0 or holder_clearance < 0 or
+            neck_dia < 0 or neck_len < 0 or neck_clearance < 0 or
+            ((neck_dia == 0) != (neck_len == 0)) or
             ((holder_dia == 0) != (holder_len == 0)) or
             (profile == "ball" and reach < 0.5 * diameter) or
             (profile == "bullnose" and not (0 < corner < 0.5 * diameter)) or
@@ -2706,10 +2713,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     result.Label = "Planar machining access screening"
     report, accessible, blocked, partial, skipped, markers, cutters = [], 0, 0, 0, 0, [], []
     holder_markers, holder_envelopes = [], []
-    holder_blocked = 0
+    neck_markers, neck_envelopes = [], []
+    holder_blocked = neck_blocked = 0
+    neck_blocked_samples = 0
     tested_samples = accessible_samples = blocked_samples = holder_blocked_samples = 0
     radius = 0.5 * diameter + clearance
     holder_radius = 0.5 * holder_dia + holder_clearance if holder_dia > 0 else 0.0
+    neck_radius = 0.5 * neck_dia + neck_clearance if neck_dia > 0 else 0.0
     sample_divisions = 3
     for index, face in enumerate(shape.Faces, 1):
         surface = face.Surface
@@ -2744,7 +2754,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             except Exception:
                 skipped += 1
                 continue
-        face_clear = face_blocked = face_holder_blocked = 0
+        face_clear = face_blocked = face_holder_blocked = face_neck_blocked = 0
         face_reasons = set()
         for sample_index, point in enumerate(points, 1):
             tested_samples += 1
@@ -2760,10 +2770,25 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 face_blocked += 1
                 face_reasons.add("cutter-envelope-unavailable: {}".format(exc))
                 continue
+            neck_envelope = None
+            if neck_dia > 0 and neck_len > 0:
+                try:
+                    neck_start = start - direction * neck_len
+                    neck_envelope = Part.makeCylinder(
+                        neck_radius, neck_len, neck_start, direction)
+                    if neck_envelope.isNull() or not neck_envelope.isValid():
+                        raise ValueError("invalid neck envelope")
+                    neck_envelopes.append(neck_envelope)
+                except Exception as exc:
+                    neck_blocked_samples += 1
+                    face_neck_blocked += 1
+                    face_reasons.add("neck-envelope-unavailable: {}".format(exc))
             holder_envelope = None
             if holder_dia > 0 and holder_len > 0:
                 try:
-                    holder_start = start - direction * holder_len
+                    holder_start = (start - direction * neck_len
+                                    if neck_envelope is not None else start)
+                    holder_start = holder_start - direction * holder_len
                     holder_envelope = Part.makeCylinder(
                         holder_radius, holder_len, holder_start, direction)
                     if holder_envelope.isNull() or not holder_envelope.isValid():
@@ -2775,6 +2800,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                     face_reasons.add("holder-envelope-unavailable: {}".format(exc))
             sample_blocked = False
             sample_holder_blocked = False
+            sample_neck_blocked = False
             for obstacle in obstacles_list:
                 try:
                     common = cutter.common(obstacle.Shape)
@@ -2788,6 +2814,20 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                     sample_blocked = True
                     face_reasons.add("{} (cutter check unavailable: {})".format(
                         obstacle.Label, exc))
+                if neck_envelope is not None:
+                    try:
+                        neck_common = neck_envelope.common(obstacle.Shape)
+                        neck_overlap = (float(neck_common.Volume)
+                                        if not neck_common.isNull() else 0.0)
+                        if neck_overlap > tolerance:
+                            sample_neck_blocked = True
+                            face_reasons.add("{} (neck)".format(obstacle.Label))
+                            if not neck_common.isNull():
+                                neck_markers.append(neck_common)
+                    except Exception as exc:
+                        sample_neck_blocked = True
+                        face_reasons.add("{} (neck check unavailable: {})".format(
+                            obstacle.Label, exc))
                 if holder_envelope is not None:
                     try:
                         holder_common = holder_envelope.common(obstacle.Shape)
@@ -2802,10 +2842,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                         sample_holder_blocked = True
                         face_reasons.add("{} (holder check unavailable: {})".format(
                             obstacle.Label, exc))
+            if sample_neck_blocked:
+                neck_blocked_samples += 1
+                face_neck_blocked += 1
             if sample_holder_blocked:
                 holder_blocked_samples += 1
                 face_holder_blocked += 1
-            if sample_blocked or sample_holder_blocked:
+            if sample_blocked or sample_neck_blocked or sample_holder_blocked:
                 blocked_samples += 1
                 face_blocked += 1
             else:
@@ -2813,6 +2856,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 face_clear += 1
         if face_holder_blocked:
             holder_blocked += 1
+        if face_neck_blocked:
+            neck_blocked += 1
         if face_blocked == 0:
             accessible += 1
             report.append("Face {}: all {} sampled tool/holder corridors clear.".format(
@@ -2832,6 +2877,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         cutter_obj.ViewObject.ShapeColor = (0.2, 0.65, 0.95)
         cutter_obj.ViewObject.Transparency = 88
         result.addObject(cutter_obj)
+    if neck_envelopes:
+        neck_obj = doc.addObject("Part::Feature", "WaxMoldNeckEnvelopes")
+        neck_obj.Label = "Tool neck clearance envelopes"
+        neck_obj.Shape = Part.makeCompound(neck_envelopes)
+        neck_obj.ViewObject.ShapeColor = (0.75, 0.45, 0.95)
+        neck_obj.ViewObject.Transparency = 84
+        result.addObject(neck_obj)
     if holder_envelopes:
         holder_obj = doc.addObject("Part::Feature", "WaxMoldHolderEnvelopes")
         holder_obj.Label = "Tool holder clearance envelopes"
@@ -2845,6 +2897,12 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         marker.Shape = Part.makeCompound(markers)
         marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
         result.addObject(marker)
+    if neck_markers:
+        neck_marker = doc.addObject("Part::Feature", "WaxMoldNeckCollisionMarkers")
+        neck_marker.Label = "Tool neck collision markers"
+        neck_marker.Shape = Part.makeCompound(neck_markers)
+        neck_marker.ViewObject.ShapeColor = (0.8, 0.1, 0.8)
+        result.addObject(neck_marker)
     if holder_markers:
         holder_marker = doc.addObject("Part::Feature", "WaxMoldHolderCollisionMarkers")
         holder_marker.Label = "Tool holder collision markers"
@@ -2866,6 +2924,11 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("HolderDiameter", "App::PropertyLength", holder_dia),
         ("HolderLength", "App::PropertyLength", holder_len),
         ("HolderRadialClearance", "App::PropertyLength", holder_clearance),
+        ("NeckDiameter", "App::PropertyLength", neck_dia),
+        ("NeckLength", "App::PropertyLength", neck_len),
+        ("NeckRadialClearance", "App::PropertyLength", neck_clearance),
+        ("NeckBlockedFaceCount", "App::PropertyInteger", neck_blocked),
+        ("NeckBlockedSampleCount", "App::PropertyInteger", neck_blocked_samples),
         ("HolderBlockedFaceCount", "App::PropertyInteger", holder_blocked),
         ("AccessibleFaceCount", "App::PropertyInteger", accessible),
         ("PartiallyAccessibleFaceCount", "App::PropertyInteger", partial),
@@ -2880,7 +2943,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter and optional cylindrical holder envelopes are checked only against supplied obstacle solids; the source part itself is not checked as a collision obstacle. No spindle nose, taper, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
+         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter, optional cylindrical neck and optional holder envelopes are checked only against supplied obstacle solids; the source part itself is not checked as a collision obstacle. Neck and holder are simplified coaxial cylinders. No spindle nose, taper, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
     )
     for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
