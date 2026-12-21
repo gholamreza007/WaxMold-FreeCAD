@@ -1252,6 +1252,17 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                 path_group.addObject(roughing_group)
                 rough_sweep = create_swept_cutter_volume(
                     doc, roughing_group, rough_tool)
+                rough_overlap = rough_sweep.Shape.common(source_obj.Shape)
+                rough_overlap_volume = (float(rough_overlap.Volume)
+                                        if not rough_overlap.isNull() else 0.0)
+                _add_property(roughing_group, "App::PropertyVolume",
+                              "PotentialTargetOverlapVolume", rough_overlap_volume)
+                _add_property(roughing_group, "App::PropertyBool",
+                              "PotentialTargetEngagement", rough_overlap_volume > 1e-7)
+                if rough_overlap_volume > 1e-7:
+                    recommendations.append(
+                        "WARNING: raster roughing cutter envelope overlaps target by {:.6g} mm^3; inspect or reject this roughing path.".format(
+                            rough_overlap_volume))
                 sweep_group.addObject(rough_sweep)
                 sweep_shapes.extend(rough_sweep.Shape.Solids)
                 toolpath_tool_pairs.append((roughing_group, rough_tool))
