@@ -3958,6 +3958,8 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                     *result["rotation_mrad"]),
                 "Rotation magnitude: {:.6f} mrad".format(
                     result["rotation_magnitude_mrad"]),
+                "Maximum radial displacement at bushing centers: {:.6f} mm".format(
+                    result["max_support_radial_displacement_mm"]),
                 "",
                 "Assessment object: {}".format(obj.Name),
                 result["limitations"],
