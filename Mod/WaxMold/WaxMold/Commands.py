@@ -18,14 +18,16 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_slider_assembly_motion,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
-                            create_slider_motion_state_snapshots)
+                            create_slider_motion_state_snapshots,
+                            create_slider_motion_preview)
 from .pull_direction import project_bbox_corners
 from .step_export import export_step_components
 
 try:
-    from PySide import QtGui
+    from PySide import QtGui, QtCore
 except ImportError:
     from PySide6 import QtWidgets as QtGui
+    from PySide6 import QtCore
 
 
 def _selected_part():
@@ -1016,3 +1018,168 @@ class ExportSliderAssemblySTEPCommand:
 
 Gui.addCommand("WaxMold_ExportSliderAssemblySTEP",
                ExportSliderAssemblySTEPCommand())
+
+
+
+class SliderLiveMotionPreviewCommand:
+    def GetResources(self):
+        return {"MenuText": "Live Slider Motion Preview",
+                "ToolTip": "Animate display-only slider copies between configured home and working positions",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        groups = [obj for obj in selected if hasattr(obj, "Group") and
+                  not hasattr(obj, "HomePosition")]
+        cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
+                 hasattr(obj, "Travel")]
+        setups = [obj for obj in selected if hasattr(obj, "HomePosition") and
+                  hasattr(obj, "WorkingPosition")]
+        return (App.ActiveDocument is not None and len(groups) == 2 and
+                len(cores) == 1 and len(setups) <= 1)
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            groups = [obj for obj in selected if hasattr(obj, "Group") and
+                      not hasattr(obj, "HomePosition")]
+            cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
+                     hasattr(obj, "Travel")]
+            setups = [obj for obj in selected if hasattr(obj, "HomePosition") and
+                      hasattr(obj, "WorkingPosition")]
+            if len(groups) != 2 or len(cores) != 1 or len(setups) > 1:
+                raise ValueError("Select two assembly groups, one generated core and optionally one motion setup.")
+            moving_label, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Live motion", "Choose the moving assembly:",
+                [group.Label for group in groups], 0, False)
+            if not ok:
+                return
+            moving = next(group for group in groups if group.Label == moving_label)
+            fixed = groups[1] if groups[0] == moving else groups[0]
+            preview = create_slider_motion_preview(
+                App.ActiveDocument, moving, fixed, cores[0],
+                setups[0] if setups else None)
+            Gui.activeDocument().activeView().fitAll()
+            _SliderMotionDialog(preview).exec_()
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Live motion", str(exc))
+
+
+class _SliderMotionDialog(QtGui.QDialog):
+    """Qt timer-driven animation of isolated display-copy objects."""
+
+    def __init__(self, preview):
+        super(_SliderMotionDialog, self).__init__()
+        self.preview = preview
+        self.doc = App.ActiveDocument
+        self.home = float(preview.HomePosition.Value)
+        self.working = float(preview.WorkingPosition.Value)
+        self.position = self.home
+        self.direction_sign = 1.0
+        self.speed = 1.0
+        self.display_parts = list(preview.Group)
+        self.setWindowTitle("WaxMold — Slider motion preview")
+        self.setMinimumWidth(360)
+
+        layout = QtGui.QVBoxLayout(self)
+        self.status = QtGui.QLabel()
+        layout.addWidget(self.status)
+        self.position_slider = QtGui.QSlider(QtCore.Qt.Horizontal)
+        self.position_slider.setRange(0, 1000)
+        self.position_slider.valueChanged.connect(self._scrub)
+        layout.addWidget(self.position_slider)
+
+        speed_row = QtGui.QHBoxLayout()
+        speed_row.addWidget(QtGui.QLabel("Speed"))
+        self.speed_slider = QtGui.QSlider(QtCore.Qt.Horizontal)
+        self.speed_slider.setRange(1, 5)
+        self.speed_slider.setValue(1)
+        self.speed_slider.valueChanged.connect(self._set_speed)
+        speed_row.addWidget(self.speed_slider)
+        layout.addLayout(speed_row)
+
+        controls = QtGui.QHBoxLayout()
+        self.play_button = QtGui.QPushButton("Play")
+        self.pause_button = QtGui.QPushButton("Pause")
+        self.stop_button = QtGui.QPushButton("Stop / Home")
+        controls.addWidget(self.play_button)
+        controls.addWidget(self.pause_button)
+        controls.addWidget(self.stop_button)
+        layout.addLayout(controls)
+        self.play_button.clicked.connect(self.play)
+        self.pause_button.clicked.connect(self.pause)
+        self.stop_button.clicked.connect(self.stop)
+
+        self.timer = QtCore.QTimer(self)
+        self.timer.setInterval(30)
+        self.timer.timeout.connect(self._tick)
+        self._apply_position(self.home)
+
+    def _apply_position(self, position):
+        self.position = max(min(float(position), max(self.home, self.working)),
+                            min(self.home, self.working))
+        delta = self.position
+        direction = self.preview.TravelDirection
+        for part in self.display_parts:
+            source = part.SourceComponent
+            shape = source.Shape.copy()
+            if part.MovesWithSlider and abs(delta) > 1e-12:
+                shape.translate(direction * delta)
+            part.Shape = shape
+        self.preview.CurrentPosition = self.position
+        span = self.working - self.home
+        fraction = 0.0 if abs(span) < 1e-12 else (self.position - self.home) / span
+        self.position_slider.blockSignals(True)
+        self.position_slider.setValue(int(round(fraction * 1000.0)))
+        self.position_slider.blockSignals(False)
+        self.status.setText("Position: {:.3f} mm    Range: {:.3f} → {:.3f} mm".format(
+            self.position, self.home, self.working))
+        Gui.updateGui()
+
+    def _scrub(self, value):
+        self.pause()
+        fraction = float(value) / 1000.0
+        self._apply_position(self.home + (self.working - self.home) * fraction)
+
+    def _set_speed(self, value):
+        self.speed = float(value)
+
+    def play(self):
+        if not self.timer.isActive():
+            if abs(self.position - self.working) < 1e-9:
+                self.direction_sign = -1.0
+            elif abs(self.position - self.home) < 1e-9:
+                self.direction_sign = 1.0
+            self.timer.start()
+
+    def pause(self):
+        self.timer.stop()
+
+    def stop(self):
+        self.timer.stop()
+        self.direction_sign = 1.0
+        self._apply_position(self.home)
+
+    def _tick(self):
+        span = abs(self.working - self.home)
+        if span < 1e-9:
+            self.pause()
+            return
+        step = span / 500.0 * self.speed * self.direction_sign
+        next_position = self.position + step
+        low, high = min(self.home, self.working), max(self.home, self.working)
+        if next_position >= high:
+            next_position = high
+            self.direction_sign = -1.0
+        elif next_position <= low:
+            next_position = low
+            self.direction_sign = 1.0
+        self._apply_position(next_position)
+
+    def closeEvent(self, event):
+        self.timer.stop()
+        super(_SliderMotionDialog, self).closeEvent(event)
+
+
+Gui.addCommand("WaxMold_LiveSliderMotionPreview",
+               SliderLiveMotionPreviewCommand())
