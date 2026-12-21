@@ -50,3 +50,5 @@ The workbench now includes sampled full-slider motion analysis. It checks every 
 Slider motion setup now separates available core stroke, mechanical limits, home position and working position. Motion analysis can use the configured operating interval instead of assuming the full core travel.
 
 The workbench can now create assembled and exploded visual snapshots of selected slider components. Snapshots use independent shape copies and do not move the source parts; they are not a constraint-based assembly or kinematic animation.
+
+The workbench can generate separate closed/home and open/working geometry snapshots for a slider. All moving parts translate together while fixed-frame parts remain stationary; source geometry is preserved. These are static states, not a live animation.
