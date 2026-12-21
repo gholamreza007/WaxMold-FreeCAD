@@ -65,7 +65,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_slider_motion_preview)
 from WaxMold.step_export import collect_step_components
 from WaxMold.feed_system import make_cylindrical_feed
-from WaxMold.slider_bolt_group import extract_bolt_hole_pattern
+from WaxMold.slider_bolt_group import (extract_bolt_hole_pattern,\n                                          group_bolt_hole_radius_bands)
 from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
 
 
@@ -1287,6 +1287,11 @@ try:
                           if item["through_candidate"] is False]
     check(len(through_candidates) == 1 and len(partial_candidates) == 1,
           "Cylindrical axial coverage should distinguish through and partial counterbore bands")
+    grouped_holes = group_bolt_hole_radius_bands(detected_holes)
+    check(len(grouped_holes) == 1 and
+          len(grouped_holes[0]["radius_candidates"]) == 2 and
+          abs(grouped_holes[0]["selected_radius_mm"] - 4.0) < 1e-6,
+          "Stepped counterbore radius bands should collapse to one bolt axis and prefer the through bore")
     check(abs(through_candidates[0]["radius_mm"] - 4.0) < 1e-6 and
           abs(partial_candidates[0]["radius_mm"] - 6.0) < 1e-6,
           "Hole coverage classifier should preserve the two counterbore radii")
