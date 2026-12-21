@@ -3063,6 +3063,142 @@ def create_conservative_tool_assembly_envelope(doc, machining_report):
 
 
 
+
+def analyze_tool_assembly_pose_sequence(doc, assembly_envelope, poses,
+                                        obstacles=None, required_clearance=0.0,
+                                        volume_tolerance=1e-7):
+    """Check discrete rigid tool poses with changing orientation and position.
+
+    Each pose is (translation_offset_from_preview_tip, tool_axis, angle_degrees).
+    This checks the supplied poses only; it does not claim continuous 5-axis
+    swept-volume coverage between poses.
+    """
+    if (assembly_envelope is None or
+            not hasattr(assembly_envelope, "MachiningReport") or
+            not hasattr(assembly_envelope, "ComponentEnvelopeTypes")):
+        raise ValueError("Select a generated conservative tool assembly envelope.")
+    report = assembly_envelope.MachiningReport
+    source = getattr(report, "SourceObject", None)
+    if source is None or not hasattr(source, "Shape"):
+        raise ValueError("The machining report has no linked source part.")
+    clearance, tolerance = float(required_clearance), float(volume_tolerance)
+    if clearance < 0 or tolerance < 0:
+        raise ValueError("Clearance and volume tolerance cannot be negative.")
+    pose_list = list(poses or [])
+    if not pose_list:
+        raise ValueError("At least one tool pose is required.")
+    if len(pose_list) > 500:
+        raise ValueError("Pose sequence is limited to 500 poses.")
+    solids = list(assembly_envelope.Shape.Solids)
+    kinds = list(assembly_envelope.ComponentEnvelopeTypes)
+    if not solids or len(solids) != len(kinds):
+        raise ValueError("Tool assembly component metadata does not match its solids.")
+
+    obstacle_objects = []
+    seen = {source.Name}
+    for obj in obstacles or []:
+        if obj is None or not hasattr(obj, "Shape") or obj.Name in seen:
+            continue
+        seen.add(obj.Name)
+        if obj.Shape.isNull() or not obj.Shape.isValid() or not obj.Shape.Solids:
+            raise ValueError("Obstacle {} must be a valid solid.".format(obj.Label))
+        obstacle_objects.append(obj)
+
+    tip = assembly_envelope.PreviewTipPoint
+    base_axis = normalized(assembly_envelope.ToolAxis)
+    results, marker_shapes, lines = [], [], []
+    collisions = clearances = unavailable = tested = 0
+    minimum = None
+    for pose_index, pose in enumerate(pose_list, 1):
+        if len(pose) != 3:
+            raise ValueError("Each pose must contain offset vector, tool axis and angle.")
+        offset, axis_value, angle = pose
+        axis = normalized(axis_value)
+        angle = float(angle)
+        if abs(angle) > 3600:
+            raise ValueError("Pose rotation angle must be within ±3600 degrees.")
+        rotation = App.Rotation(base_axis, axis)
+        rotation = App.Rotation(App.Vector(0, 0, 1), 0) * rotation
+        if abs(angle) > 1e-9:
+            rotation = App.Rotation(axis, angle) * rotation
+        pivot = tip + offset
+        for component_index, (solid, kind) in enumerate(zip(solids, kinds), 1):
+            moved = solid.copy()
+            moved.translate(-tip)
+            moved = moved.copy()
+            moved.rotate(App.Vector(0, 0, 0), App.Vector(0, 0, 1), 0)
+            moved.Placement = App.Placement(pivot, rotation)
+            if moved.isNull() or not moved.isValid() or not moved.Solids:
+                unavailable += 1
+                lines.append("Pose {} / {}: transformed geometry unavailable".format(
+                    pose_index, kind))
+                continue
+            targets = [("SourcePart", source.Shape, True)]
+            targets.extend((obj.Label, obj.Shape, False) for obj in obstacle_objects)
+            for target_label, target_shape, is_source in targets:
+                if is_source and kind == "cutter":
+                    lines.append("Pose {} / {} / SourcePart: cutting engagement excluded".format(
+                        pose_index, kind))
+                    continue
+                tested += 1
+                try:
+                    common = moved.common(target_shape)
+                    overlap = float(common.Volume) if not common.isNull() else 0.0
+                    distance = float(moved.distToShape(target_shape)[0])
+                except Exception as exc:
+                    unavailable += 1
+                    lines.append("Pose {} / {} / {}: CHECK UNAVAILABLE ({})".format(
+                        pose_index, kind, target_label, exc))
+                    continue
+                minimum = distance if minimum is None else min(minimum, distance)
+                if overlap > tolerance:
+                    collisions += 1
+                    if not common.isNull() and common.Solids:
+                        marker_shapes.extend(common.Solids)
+                    status = "COLLISION"
+                elif distance + 1e-7 < clearance:
+                    clearances += 1
+                    status = "CLEARANCE VIOLATION"
+                else:
+                    status = "clear"
+                lines.append("Pose {} / {} / {}: {} (distance {:.4f} mm)".format(
+                    pose_index, kind, target_label, status, distance))
+
+    status = ("collision" if collisions else
+              "clearance-violation" if clearances else
+              "incomplete" if unavailable else "clear-at-supplied-poses")
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldToolPoseSequenceReport")
+    result.Label = "Tool assembly pose-sequence analysis"
+    properties = (
+        ("ToolAssemblyEnvelope", "App::PropertyLink", assembly_envelope),
+        ("PoseCount", "App::PropertyInteger", len(pose_list)),
+        ("ObstacleCount", "App::PropertyInteger", 1 + len(obstacle_objects)),
+        ("RequiredClearance", "App::PropertyLength", clearance),
+        ("VolumeTolerance", "App::PropertyFloat", tolerance),
+        ("TestedPairCount", "App::PropertyInteger", tested),
+        ("CollisionCount", "App::PropertyInteger", collisions),
+        ("ClearanceViolationCount", "App::PropertyInteger", clearances),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable),
+        ("MinimumPoseClearance", "App::PropertyLength", minimum if minimum is not None else -1.0),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", lines),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Discrete rigid poses only. No continuous swept volume between poses, rotary-axis limits, machine head/spindle, dynamics, interpolation error or full machine kinematics. Cutter-to-source overlap is treated as intentional engagement; other tool components are checked against the source."),
+    )
+    for name, kind, value in properties:
+        result.addProperty(kind, name, "WaxMold")
+        setattr(result, name, value)
+    if marker_shapes:
+        markers = doc.addObject("Part::Feature", "WaxMoldToolPoseCollisionMarkers")
+        markers.Label = "Tool pose collision markers"
+        markers.Shape = Part.makeCompound(marker_shapes)
+        markers.ViewObject.ShapeColor = (1.0, 0.05, 0.05)
+        markers.ViewObject.Transparency = 25
+        result.addObject(markers)
+    doc.recompute()
+    return result
+
+
 def analyze_tool_assembly_approach_sweep(doc, assembly_envelope, obstacles=None,
                                          retract_distance=25.0,
                                          required_clearance=0.0,
