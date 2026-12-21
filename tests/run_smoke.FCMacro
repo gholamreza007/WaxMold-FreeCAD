@@ -362,6 +362,24 @@ try:
           abs(bushing_group.BushingOuterDiameter.Value - 2.20) < 1e-8 and
           abs(bushing_group.BushingLength.Value - 6.0) < 1e-8,
           "Bushing diameters and extended length should reflect radial clearances")
+    check(all(item.ComponentRole == "guide-bushing" and
+              abs(item.InnerRadialClearance.Value - 0.05) < 1e-8 and
+              abs(item.OuterRadialClearance.Value - 0.05) < 1e-8
+              for item in bushings),
+          "Bushings should expose role and independent radial fit clearances")
+    fit_report = analyze_slider_hardware_interference(
+        doc, [guide_group, carriage, bushing_group], 0.2)
+    check(fit_report.AnalysisStatus == "no-geometric-interference-detected" and
+          fit_report.ClearanceViolationPairCount == 0 and
+          fit_report.CollisionPairCount == 0,
+          "Pair-specific rod, bushing and carriage clearances should override the global default")
+    check(any("designed-rod-to-bushing-inner-fit" in line
+              for line in fit_report.Report) and
+          any("designed-bushing-to-carriage-outer-fit" in line
+              for line in fit_report.Report) and
+          any("designed-rod-to-carriage-bore-fit" in line
+              for line in fit_report.Report),
+          "Fit report should identify each recognized mechanical interface")
     stop_group, stop_collars = create_slider_stop_collars(
         doc, guide_group, 5.0, 3.0, 0.05, 2.0)
     check(len(stop_collars) == 2 and len(stop_group.Group) == 2,
