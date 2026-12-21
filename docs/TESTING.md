@@ -52,3 +52,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Create Slider Guide Bushings**: select the generated carriage plate and enter radial running clearance to the rod, radial clearance to the carriage bore and optional axial extension. The result is a pair of conceptual annular bushings, not a production bearing specification.
 
 - **Create Slider Stroke Stop Collars**: select the guide-layout group and enter collar width, radial wall, rod clearance and offset beyond the modeled full stroke. The pair is a geometric stop-position proposal only; no locking mechanism or impact rating is included.
+
+- **Create Split-Clamp Slider Stops**: select the guide-layout group and enter collar width, radial wall, rod clearance, post-stroke offset, slit width, lug dimensions, bolt diameter and hole clearance. The macro checks that each collar and schematic fastener is a valid single solid and that document links are preserved. It does not validate clamp force, threads, material strength or impact loading.
