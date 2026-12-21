@@ -13,7 +13,8 @@ from .parting import create_parting_plane, create_silhouette_candidates, propose
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
 from .parting_optimizer import rank_planar_parting_candidates
-from .auto_pull_direction import rank_pull_directions
+from .auto_pull_direction import (rank_pull_directions,
+                                  create_pull_direction_ranking_object)
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
@@ -2929,7 +2930,10 @@ class RankAutomaticPullDirectionsCommand:
             ranked = rank_pull_directions(
                 source.Shape, samples_per_axis=samples)
             best = ranked[0]
+            ranking_object = create_pull_direction_ranking_object(
+                App.ActiveDocument, source, ranked, samples)
             lines = [
+                "Saved ranking object: {}".format(ranking_object.Label),
                 "Candidate directions evaluated: {}".format(len(ranked)),
                 "Pattern faces used to derive directions: {}".format(
                     best["face_count_used"]),
