@@ -476,10 +476,22 @@ try:
     bore_tool = Part.makeCylinder(3.0, 12.0, App.Vector(10, 10, 0), App.Vector(0, 0, 1))
     bore_source.Shape = bore_block.cut(bore_tool)
     bore_report = analyze_cylindrical_machining_features(
-        doc, bore_source, 1.0, 5.0)
+        doc, bore_source, 1.0, 5.0, 7.0, 0.1)
     check(bore_report.CylindricalFaceCount >= 1 and
           bore_report.ProbableBoreCount >= 1,
           "Cylindrical machining feature analysis should identify a bored cylindrical face")
+    check(bore_report.ProbableThroughHoleCount >= 1,
+          "Cylindrical feature analysis should classify a simple through-bore")
+    check(bore_report.ToolTooLargeBoreCount == 1,
+          "Cylindrical feature analysis should flag a cutter larger than the bore")
+    blind_source = doc.addObject("Part::Feature", "BlindBoreFeatureSource")
+    blind_block = Part.makeBox(20.0, 20.0, 12.0, App.Vector(0, 0, 0))
+    blind_tool = Part.makeCylinder(3.0, 8.0, App.Vector(10, 10, 4), App.Vector(0, 0, 1))
+    blind_source.Shape = blind_block.cut(blind_tool)
+    blind_report = analyze_cylindrical_machining_features(
+        doc, blind_source, 1.0, 5.0)
+    check(blind_report.ProbableBlindHoleCount >= 1,
+          "Cylindrical feature analysis should classify a simple blind bore")
 
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
