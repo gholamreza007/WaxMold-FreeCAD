@@ -12,6 +12,7 @@ if module_dir not in sys.path:
     sys.path.insert(0, module_dir)
 
 from WaxMold.analysis import analyze_shape
+from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
 from WaxMold.undercut_analysis import (
@@ -102,10 +103,14 @@ try:
     check(lateral_test["status"] == "review-direction-only" and
           abs(abs(lateral_test["direction"][0]) - 1.0) < 1e-6,
           "A vertical planar face should produce a lateral review direction")
+    selected_normal = face_normal_at_center(pattern.Shape.Faces[side_face_index - 1])
+    opposite_face_index = next(
+        index for index, face in enumerate(pattern.Shape.Faces, 1)
+        if index != side_face_index and
+        face_normal_at_center(face).dot(selected_normal) < -0.99)
     opposing_test = propose_side_action_directions(
-        pattern.Shape, [{"region_id": 901, "face_indices": [side_face_index,
-            next(index for index, face in enumerate(pattern.Shape.Faces, 1)
-                 if abs(face_normal_z(face)) < 0.01 and index != side_face_index)]}],
+        pattern.Shape, [{"region_id": 901, "face_indices": [
+            side_face_index, opposite_face_index]}],
         App.Vector(0, 0, 1))[0]
     check(opposing_test["status"] == "ambiguous-normal-distribution",
           "Opposing lateral normals should be rejected as ambiguous")
