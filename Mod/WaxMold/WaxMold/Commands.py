@@ -3249,6 +3249,29 @@ class PlanMoldOpeningSequenceCommand:
                             "{} — {}".format(
                                 assessment["component_label"],
                                 "; ".join(details) if details else assessment["status"]))
+            graph = result["dependency_graph"]
+            lines.extend(["", "OPENING DEPENDENCY GRAPH:"])
+            lines.append("Prerequisite → dependent relationships: {}".format(
+                len(graph["edges"])))
+            for edge in graph["edges"]:
+                lines.append("  {} must be removed before {}".format(
+                    edge["from_label"], edge["to_label"]))
+            if graph["uncertain_relations"]:
+                lines.append("Uncertain geometric relationships: {}".format(
+                    len(graph["uncertain_relations"])))
+                for relation in graph["uncertain_relations"]:
+                    lines.append("  {} ↔ {} — check unavailable".format(
+                        relation["candidate_label"], relation["obstacle_label"]))
+            lines.append("Dependency cycle detected: {}".format(
+                "YES" if graph["cycle_detected"] else "NO"))
+            if graph["cycle_involved_components"]:
+                lines.append("Components involved in cyclic dependency:")
+                for item in graph["cycle_involved_components"]:
+                    lines.append("  {}".format(item["component_label"]))
+            if graph["topological_layers"]:
+                lines.append("Topological levels (independent groups):")
+                for level, labels in enumerate(graph["topological_layers"], 1):
+                    lines.append("  Level {}: {}".format(level, ", ".join(labels)))
             lines.extend(["", result["method"]])
             QtGui.QMessageBox.information(
                 None, "WaxMold — Opening sequence", "\n".join(lines))
