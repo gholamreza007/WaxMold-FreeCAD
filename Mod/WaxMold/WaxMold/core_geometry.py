@@ -1330,3 +1330,91 @@ def create_slider_assembly_snapshot(doc, component_objects, mode="assembled",
         group.addObject(copy_obj)
     doc.recompute()
     return group
+
+
+def create_slider_motion_state_snapshots(doc, moving_group, fixed_group,
+                                         core_obj, motion_setup=None):
+    """Create independent closed/open display states for a slider mechanism.
+
+    All moving leaf shapes are translated together along the core travel axis;
+    fixed leaf shapes remain at their source coordinates. Source objects are
+    never modified. The two states are static shape snapshots, not animation.
+    """
+    if moving_group is None or fixed_group is None or moving_group == fixed_group:
+        raise ValueError("Distinct moving and fixed groups are required.")
+    if core_obj is None or not hasattr(core_obj, "TravelDirection") or not hasattr(core_obj, "Travel"):
+        raise ValueError("A generated WaxMold core is required.")
+    moving = _flatten_group_shapes(moving_group)
+    fixed = _flatten_group_shapes(fixed_group)
+    if not moving or not fixed:
+        raise ValueError("Both moving and fixed groups must contain valid shape objects.")
+    if core_obj not in moving and getattr(moving_group, "CoreInsert", None) != core_obj:
+        raise ValueError("The selected core must belong to the moving assembly.")
+    direction = normalized(core_obj.TravelDirection)
+    stroke = float(core_obj.Travel.Value)
+    home, working = 0.0, stroke
+    if motion_setup is not None:
+        if getattr(motion_setup, "CoreInsert", None) != core_obj:
+            raise ValueError("Motion setup belongs to a different core.")
+        home = float(motion_setup.HomePosition.Value)
+        working = float(motion_setup.WorkingPosition.Value)
+        lower = float(motion_setup.MechanicalMinimum.Value)
+        upper = float(motion_setup.MechanicalMaximum.Value)
+        if not (lower <= home <= upper and lower <= working <= upper):
+            raise ValueError("Configured state positions exceed mechanical limits.")
+    if stroke <= 0 or home == working or min(home, working) < 0 or max(home, working) > stroke:
+        raise ValueError("Home and working positions must be distinct and within available travel.")
+
+    root = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderMotionStates")
+    root.Label = "Slider motion states — {}".format(core_obj.Label)
+    for prop, typ, value in (
+        ("MovingAssembly", "App::PropertyLink", moving_group),
+        ("FixedFrame", "App::PropertyLink", fixed_group),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("MotionSetup", "App::PropertyLink", motion_setup),
+        ("TravelDirection", "App::PropertyVector", direction),
+        ("HomePosition", "App::PropertyLength", home),
+        ("WorkingPosition", "App::PropertyLength", working),
+        ("StateStatus", "App::PropertyString",
+         "Static geometry snapshots only; no time-based animation, constraints, actuator or dynamics."),
+    ):
+        root.addProperty(typ, prop, "WaxMold")
+        setattr(root, prop, value)
+
+    def make_state(state_name, displacement):
+        state = doc.addObject("App::DocumentObjectGroup", "WaxMoldSlider" + state_name)
+        state.Label = "Slider — " + state_name
+        state.addProperty("App::PropertyLength", "Displacement", "WaxMold")
+        state.Displacement = displacement
+        state.addProperty("App::PropertyString", "StateRole", "WaxMold")
+        state.StateRole = state_name.lower()
+        translation = direction * displacement
+        for source, is_moving in [(obj, True) for obj in moving] + [(obj, False) for obj in fixed]:
+            shape = source.Shape.copy()
+            if is_moving and abs(displacement) > 1e-12:
+                shape.translate(translation)
+            part = doc.addObject("Part::Feature", "WaxMoldMotionStatePart")
+            part.Label = "{} — {}".format(source.Label, state_name)
+            part.Shape = shape
+            part.addProperty("App::PropertyLink", "SourceComponent", "WaxMold")
+            part.SourceComponent = source
+            part.addProperty("App::PropertyBool", "MovesWithSlider", "WaxMold")
+            part.MovesWithSlider = is_moving
+            part.addProperty("App::PropertyLength", "AppliedDisplacement", "WaxMold")
+            part.AppliedDisplacement = displacement if is_moving else 0.0
+            try:
+                part.ViewObject.ShapeColor = source.ViewObject.ShapeColor
+            except Exception:
+                pass
+            state.addObject(part)
+        root.addObject(state)
+        return state
+
+    home_state = make_state("HomeClosed", home)
+    working_state = make_state("WorkingOpen", working)
+    root.addProperty("App::PropertyLink", "HomeState", "WaxMold")
+    root.HomeState = home_state
+    root.addProperty("App::PropertyLink", "WorkingState", "WaxMold")
+    root.WorkingState = working_state
+    doc.recompute()
+    return root
