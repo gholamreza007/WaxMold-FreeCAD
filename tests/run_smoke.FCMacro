@@ -68,13 +68,19 @@ try:
 
     group, lower, upper = create_two_plate_blank(doc, pattern, App.Vector(0, 0, 1), 5.0, 5.0)
     check(lower.Shape.isValid() and upper.Shape.isValid(),
-          "Both prototype mold plates should be valid")
+          "Both prototype mold halves should be valid")
+    check(group.LowerPatternCutVolume.Value > 0 and group.UpperPatternCutVolume.Value > 0,
+          "Both halves should contain a non-zero portion of the pattern cavity")
+    check(group.SplitOverlapVolume.Value <= 1e-6,
+          "Mold halves should not overlap volumetrically")
 
     # A non-world-axis pull vector must also generate valid plate geometry.
     rotated_group, rotated_lower, rotated_upper = create_two_plate_blank(
         doc, pattern, App.Vector(1, 0, 0), 5.0, 5.0)
     check(rotated_lower.Shape.isValid() and rotated_upper.Shape.isValid(),
-          "X-axis pull direction should produce valid oriented plates")
+          "X-axis pull direction should produce valid oriented halves")
+    check(abs(rotated_group.SplitFraction - 0.5) < 1e-9,
+          "Split fraction should persist on the mold group")
 
     check(abs(linear_scale_factor(1.0) - (1.0 / 0.99)) < 1e-9,
           "Shrinkage scale factor calculation is incorrect")
