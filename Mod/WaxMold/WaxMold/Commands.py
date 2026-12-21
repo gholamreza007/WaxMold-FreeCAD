@@ -597,7 +597,7 @@ class CreateSplitSliderStopCollarsCommand:
                 ("Clamp lug thickness (mm):", 6.0, 0.1, 500.0, 2),
                 ("Lug radial projection (mm):", 8.0, 0.1, 500.0, 2),
                 ("Clamp bolt nominal diameter (mm):", 4.0, 0.5, 100.0, 2),
-                ("Bolt-hole diametral clearance (mm):", 0.2, 0.0, 10.0, 2),
+                ("Bolt-hole radial clearance (mm):", 0.2, 0.0, 10.0, 2),
             ]
             values = []
             for label, default, minimum, maximum, decimals in specs:
