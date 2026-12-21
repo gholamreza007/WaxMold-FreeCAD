@@ -95,6 +95,15 @@ try:
           "X-axis pull direction should produce valid oriented halves")
     check(abs(rotated_group.SplitFraction - 0.5) < 1e-9,
           "Split fraction should persist on the mold group")
+    distance_group, distance_lower, distance_upper = create_two_plate_blank(
+        doc, pattern, App.Vector(0, 0, 1), 5.0, 5.0,
+        split_distance=2.0)
+    check(abs(distance_group.SplitDistanceFromMinimum.Value - 2.0) < 1e-8,
+          "Explicit split distance should persist on the mold group")
+    check(abs(distance_group.SplitFraction - 0.25) < 1e-8,
+          "Explicit split distance should be converted to the correct depth fraction")
+    check(distance_lower.Shape.isValid() and distance_upper.Shape.isValid(),
+          "Explicit-distance split should create valid mold halves")
 
     check(abs(linear_scale_factor(1.0) - (1.0 / 0.99)) < 1e-9,
           "Shrinkage scale factor calculation is incorrect")
