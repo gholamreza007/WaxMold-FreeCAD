@@ -19,7 +19,7 @@ def analyze_slider_clearance_tolerance(
         tolerance_to_sigma_factor=3.0,
         bore_form_error_mm=0.0, shaft_form_error_mm=0.0,
         axis_offset_mm=0.0, angular_misalignment_deg=0.0,
-        bushing_length_mm=None):
+        bushing_length_mm=None, guide_elastic_deflection_mm=0.0):
     """Compute limit stack and normal-model probability of meeting clearance.
 
     Deviations are signed deviations from nominal (upper >= lower). Statistical
@@ -50,8 +50,9 @@ def analyze_slider_clearance_tolerance(
     bore_form = _finite("Bore form-error allowance", bore_form_error_mm)
     shaft_form = _finite("Shaft form-error allowance", shaft_form_error_mm)
     axis_offset = _finite("Guide-axis offset", axis_offset_mm)
+    elastic_deflection = _finite("Guide elastic deflection", guide_elastic_deflection_mm)
     angular_error = _finite("Angular misalignment", angular_misalignment_deg)
-    if min(bore_form, shaft_form, axis_offset, angular_error) < 0:
+    if min(bore_form, shaft_form, axis_offset, elastic_deflection, angular_error) < 0:
         raise ValueError("Geometric error allowances cannot be negative.")
     if angular_error >= 90.0:
         raise ValueError("Angular misalignment must be less than 90 degrees.")
@@ -63,7 +64,7 @@ def analyze_slider_clearance_tolerance(
         raise ValueError("Bushing length cannot be negative.")
     angular_offset = bearing_length * math.tan(math.radians(angular_error))
     geometric_diametral_penalty = (
-        bore_form + shaft_form + 2.0 * (axis_offset + angular_offset))
+        bore_form + shaft_form + 2.0 * (axis_offset + angular_offset + elastic_deflection))
 
     nominal_clearance = bore - shaft
     cold_min_raw = (bore + bl) - (shaft + su)
@@ -106,11 +107,12 @@ def analyze_slider_clearance_tolerance(
             "bore_form_error_allowance_mm": bore_form,
             "shaft_form_error_allowance_mm": shaft_form,
             "guide_axis_offset_mm": axis_offset,
+            "guide_elastic_deflection_mm": elastic_deflection,
             "angular_misalignment_deg": angular_error,
             "bushing_length_mm": bearing_length,
             "angular_offset_over_bushing_mm": angular_offset,
             "total_diametral_clearance_penalty_mm": geometric_diametral_penalty,
-            "method": "Conservative worst-case diametral penalty: bore form + shaft form + twice the sum of axis offset and angular offset over bearing length."
+            "method": "Conservative worst-case diametral penalty: bore form + shaft form + twice the sum of axis offset, guide elastic deflection and angular offset over bearing length. Deflection is treated as relative radial offset at the bushing location."
         },
         "limits": {
             "cold_minimum_clearance_before_geometry_mm": cold_min_raw,
@@ -154,7 +156,8 @@ def analyze_slider_clearance_tolerance(
     }
 
 
-def create_slider_tolerance_assessment_object(doc, guide_group, thermal_obj, result):
+def create_slider_tolerance_assessment_object(doc, guide_group, thermal_obj, result,
+                                              structural_obj=None):
     if doc is None or guide_group is None:
         raise ValueError("Document and slider guide layout are required.")
     obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderToleranceAssessment")
@@ -164,6 +167,9 @@ def create_slider_tolerance_assessment_object(doc, guide_group, thermal_obj, res
     if thermal_obj is not None:
         obj.addProperty("App::PropertyLink", "ThermalAssessment", "WaxMold Tolerance Assessment")
         obj.ThermalAssessment = thermal_obj
+    if structural_obj is not None:
+        obj.addProperty("App::PropertyLink", "StructuralAssessment", "WaxMold Tolerance Assessment")
+        obj.StructuralAssessment = structural_obj
     values = (
         ("OverallStatus", result["overall_status"]),
         ("WorstCaseHotMinimum", result["limits"]["hot_minimum_clearance_mm"]),
