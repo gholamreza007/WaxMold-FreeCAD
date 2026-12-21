@@ -65,6 +65,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_slider_motion_preview)
 from WaxMold.step_export import collect_step_components
 from WaxMold.feed_system import make_cylindrical_feed
+from WaxMold.slider_bolt_group import extract_bolt_hole_pattern
+from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
 
 
 def face_normal_z(face):
@@ -1266,6 +1268,41 @@ try:
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
         App.Vector(0, 0, 1), "Sprue")
     check(feed.Shape.isValid(), "Feed cylinder should be valid")
+
+
+    # Coupled flexible plate / discrete bolt spring solver and CAD hole-axis
+    # extraction, including a stepped counterbore sharing one bolt center.
+    coupled_plate = Part.makeBox(100.0, 80.0, 10.0)
+    through_hole = Part.makeCylinder(4.0, 10.0, App.Vector(20, 20, 0))
+    counterbore = Part.makeCylinder(6.0, 3.0, App.Vector(20, 20, 7))
+    coupled_plate = coupled_plate.cut(through_hole).cut(counterbore)
+    detected_holes = extract_bolt_hole_pattern(
+        coupled_plate, (0.0, 0.0, 5.0), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+        3.0, 7.0, plate_thickness_mm=10.0)
+    check(len(detected_holes) == 2,
+          "Through bore and counterbore should be detected as two cylindrical radius bands")
+    through_candidates = [item for item in detected_holes
+                          if item["through_candidate"] is True]
+    partial_candidates = [item for item in detected_holes
+                          if item["through_candidate"] is False]
+    check(len(through_candidates) == 1 and len(partial_candidates) == 1,
+          "Cylindrical axial coverage should distinguish through and partial counterbore bands")
+    check(abs(through_candidates[0]["radius_mm"] - 4.0) < 1e-6 and
+          abs(partial_candidates[0]["radius_mm"] - 6.0) < 1e-6,
+          "Hole coverage classifier should preserve the two counterbore radii")
+
+    coupled_result = analyze_plate_with_bolt_springs(
+        100.0, 80.0, 10.0, 200.0, 0.30, 1000.0, 20.0, 20.0,
+        [(20.0, 20.0), (80.0, 20.0), (20.0, 60.0), (80.0, 60.0)],
+        50000.0, 50.0, 40.0, 8, 8, 21)
+    check(coupled_result["maximum_absolute_deflection_mm"] > 0.0 and
+          coupled_result["maximum_surface_von_mises_stress_mpa"] > 0.0,
+          "Coupled plate solver should return positive displacement and stress magnitudes")
+    check(all(item["restoring_reaction_n"] <= 0.0
+              for item in coupled_result["bolt_springs"]),
+          "Bolt spring restoring reactions should oppose positive plate deflection")
+    check(coupled_result["generalized_equilibrium_residual_max"] < 1e-6,
+          "Woodbury-reduced plate/bolt system should satisfy modal equilibrium")
 
     doc.recompute()
     Gui.activeDocument().activeView().viewAxonometric()
