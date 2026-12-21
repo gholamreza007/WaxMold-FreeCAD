@@ -8,7 +8,7 @@ from .parting import create_parting_plane, create_silhouette_candidates, propose
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
-                            create_slider_guide_rods, create_slider_rear_retainer_plate)
+                            create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -435,3 +435,49 @@ Gui.addCommand("WaxMold_CreatePartingPlane", CreatePartingPlaneCommand())
 Gui.addCommand("WaxMold_CreateSilhouetteCandidates", CreateSilhouetteCandidatesCommand())
 Gui.addCommand("WaxMold_CreateMoldBlank", CreateMoldBlankCommand())
 Gui.addCommand("WaxMold_CreateMoldBlankFromPartingPlane", CreateMoldBlankFromPartingPlaneCommand())
+
+
+class CreateSliderCarriageCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Slider Carriage Plate",
+                "ToolTip": "Create a conceptual carriage plate with two guide bores",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "GuideAxis"):
+                raise ValueError("Select exactly one WaxMold slider guide-rod layout group.")
+            layout = selected[0]
+            thickness, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Carriage plate thickness (mm):", 12.0, 0.1, 1000.0, 2)
+            if not ok: return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Radial clearance around each guide rod (mm):",
+                0.1, 0.0, 20.0, 3)
+            if not ok: return
+            side, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Side margin beyond guide bores (mm):", 5.0, 0.1, 1000.0, 2)
+            if not ok: return
+            vertical, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Vertical margin around core (mm):", 5.0, 0.1, 1000.0, 2)
+            if not ok: return
+            offset, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Axial offset beyond core end (mm):", 0.0, 0.0, 1000.0, 2)
+            if not ok: return
+            carriage = create_slider_carriage_plate(
+                App.ActiveDocument, layout, thickness, clearance, side, vertical, offset)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider carriage",
+                "Created carriage plate with {} guide bores. Bore diameter: {:.3f} mm.\n{}"
+                .format(carriage.GuideBoreCount, carriage.BoreDiameter.Value,
+                        carriage.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Slider carriage", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderCarriage", CreateSliderCarriageCommand())
