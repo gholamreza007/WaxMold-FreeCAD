@@ -308,7 +308,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     kind = str(tool.ToolKind)
     if mode == "5-axis" and kind not in (
             "ball-endmill", "lollipop"):
-        raise ValueError("5-axis surface following requires a ball, bullnose or lollipop tool.")
+        raise ValueError("5-axis surface following requires a ball or lollipop tool.")
     stepover = max(0.05, float(tool.Diameter.Value) *
                    float(tool.StepoverFraction))
     radius = 0.5 * float(tool.Diameter.Value)
@@ -316,7 +316,8 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     if allowance < 0:
         raise ValueError("Stock allowance cannot be negative.")
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldGeneratedToolpaths")
-    group.Label = "{} surface finishing paths — {}".format(mode, source_obj.Label)
+    group.Label = "{} {} paths — {}".format(
+        mode, "semi-finishing" if allowance > 0 else "finishing", source_obj.Label)
     path_count = point_count = skipped_faces = 0
     axis_sequences = []
     selected_face_indices = None if face_indices is None else set(int(item) for item in face_indices)
@@ -348,8 +349,11 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
                 contact_points.append(center)
                 tool_axes.append(tool_axis)
             path = _make_path_object(
-                doc, "Face {} — pass {}".format(face_index, row_index + 1),
-                contact_points, tool_axes, mode, face_index, tool)
+                doc, "{} face {} — pass {}".format(
+                    "Semi-finish" if allowance > 0 else "Finish",
+                    face_index, row_index + 1),
+                contact_points, tool_axes, mode, face_index, tool,
+                "semi-finishing" if allowance > 0 else "surface-finishing")
             if path is not None:
                 group.addObject(path)
                 path_count += 1
