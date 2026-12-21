@@ -97,6 +97,8 @@ try:
           "Planar face core should produce a valid solid")
     check(travel_envelope.Shape.isValid() and travel_envelope.Shape.Solids,
           "Core travel envelope should be a valid solid")
+    check(generated_core.TravelInterferenceVolume.Value >= 0,
+          "Core travel interference volume should be recorded")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
