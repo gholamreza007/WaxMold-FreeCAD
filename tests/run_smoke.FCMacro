@@ -1196,6 +1196,8 @@ try:
           integrated_cam.RemainingStockReport is not None and
           integrated_cam.ComprehensiveAccessReport is not None and
           integrated_cam.ToolAssemblyCollisionReport is not None and
+          integrated_cam.PathOptimizationReport is not None and
+          integrated_cam.PathOptimizationReport.TravelReduction.Value >= 0 and
           integrated_cam.SemiFinishingAllowance.Value > 0,
           "Integrated CAM plan should link roughing, finishing, access, stock and tool-assembly reports")
     ball_tool = create_tool_definition(
