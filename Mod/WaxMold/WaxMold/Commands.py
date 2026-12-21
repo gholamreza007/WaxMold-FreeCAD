@@ -233,6 +233,8 @@ class AnalyzeUndercutsCommand:
                       "Faces checked: {}".format(result["face_count"]),
                       "Ray samples: {}".format(result["sample_count"]),
                       "Potential side-action faces: {}".format(faces), "", result["note"]]
+            if review_obj is not None:
+                report.insert(4, "Review geometry created: {}".format(review_obj.Label))
             QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
