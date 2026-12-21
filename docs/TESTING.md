@@ -117,3 +117,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 ## Neck-to-part interference
 - The smoke macro creates a blind pocket and uses a deliberately short exposed cutter reach with an oversized neck. The neck must be reported as interfering with the finished pocket walls. Cutter-to-source overlap is deliberately not classified as a collision because that volume represents material to be removed.
+
+
+- **Effective cutting length metadata**: the planar access smoke test checks that the new `EffectiveCuttingLength` property matches the legacy `ToolReach` value and explicitly states that it is not a measured cavity depth. The GUI uses the clearer effective-cutting-length / exposed-reach wording. This is metadata and terminology clarification, not a new cavity-depth solver.
