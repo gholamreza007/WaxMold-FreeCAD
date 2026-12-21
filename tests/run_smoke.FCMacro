@@ -464,8 +464,10 @@ try:
     machining_access = analyze_planar_machining_access(
         doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0, [], 5.0, 0.0)
     check(machining_access.AccessibleFaceCount >= 1 and
-          machining_access.AnalysisStatus == "machining-access-clear",
-          "Planar machining access should find an unobstructed top face")
+          machining_access.AnalysisStatus == "machining-access-clear" and
+          abs(machining_access.EffectiveCuttingLength.Value - 10.0) < 1e-9 and
+          "not a measured cavity depth" in machining_access.ToolReachMeaning,
+          "Planar machining access should expose cutting length metadata without claiming cavity-depth measurement")
     machining_obstacle = doc.addObject("Part::Feature", "MachiningObstacle")
     machining_obstacle.Shape = Part.makeBox(4.0, 4.0, 5.0, App.Vector(3, 3, 3))
     machining_blocked = analyze_planar_machining_access(
@@ -554,6 +556,7 @@ try:
         0.0, 0.0, 0.0, 1e-7, "flat", 0.0, 4.0, 3.0, 0.0)
     check(machining_directions_with_neck.NeckDiameter == 4.0 and
           machining_directions_with_neck.NeckLength == 3.0 and
+          abs(machining_directions_with_neck.EffectiveCuttingLength.Value - 10.0) < 1e-9 and
           machining_directions_with_neck.NeckBlockedFaceCountTotal >= 1 and
           any(report.NeckBlockedFaceCount >= 1
               for report in machining_directions_with_neck.DirectionReports),
