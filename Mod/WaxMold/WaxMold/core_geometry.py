@@ -2735,3 +2735,109 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         setattr(result, name, value)
     doc.recompute()
     return result
+
+
+
+def analyze_cylindrical_machining_features(doc, source_obj,
+                                           minimum_depth_diameter_ratio=1.0,
+                                           angular_tolerance_degrees=5.0):
+    """Identify cylindrical faces and screen likely bore depth/diameter ratios.
+
+    Classification is geometric and heuristic: a face whose outward normal
+    points toward the cylinder axis is a bore candidate. It does not prove
+    that the feature is a drilled blind/through hole.
+    """
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("Select one source solid.")
+    shape = source_obj.Shape
+    if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
+        raise ValueError("Source must contain valid solid geometry.")
+    ratio_limit = float(minimum_depth_diameter_ratio)
+    angular = float(angular_tolerance_degrees)
+    if ratio_limit < 0 or angular < 0 or angular >= 90:
+        raise ValueError("Depth/diameter ratio must be non-negative and angular tolerance must be 0–less than 90 degrees.")
+    features, report = [], []
+    skipped = 0
+    for index, face in enumerate(shape.Faces, 1):
+        surface = face.Surface
+        if not all(hasattr(surface, attr) for attr in ("Radius", "Axis", "Center")):
+            continue
+        try:
+            radius = float(surface.Radius)
+            axis = normalized(surface.Axis)
+            axis_origin = surface.Center
+            u0, u1, v0, v1 = face.ParameterRange
+            sample = face.valueAt(0.5 * (u0 + u1), 0.5 * (v0 + v1))
+            normal = face.normalAt(0.5 * (u0 + u1), 0.5 * (v0 + v1))
+            radial = sample - axis_origin
+            radial = radial - axis * radial.dot(axis)
+            radial_length = radial.Length
+            if radial_length <= 1e-8 or radius <= 1e-8:
+                skipped += 1
+                continue
+            radial.normalize()
+            normal.normalize()
+            alignment = normal.dot(radial)
+            angular_deviation = math.degrees(math.acos(
+                max(-1.0, min(1.0, abs(alignment)))))
+            if angular_deviation > angular:
+                skipped += 1
+                continue
+            axial_values = [(vertex.Point - axis_origin).dot(axis)
+                            for vertex in face.Vertexes]
+            if not axial_values:
+                skipped += 1
+                continue
+            axial_length = max(axial_values) - min(axial_values)
+            diameter = 2.0 * radius
+            depth_ratio = axial_length / diameter if diameter > 1e-9 else 0.0
+            kind = ("probable-internal-bore" if alignment < 0
+                    else "external-cylinder")
+            depth_class = ("deep-bore-candidate"
+                           if kind == "probable-internal-bore" and
+                           depth_ratio >= ratio_limit
+                           else "shallow-or-unclassified")
+            item = {
+                "face_index": index,
+                "kind": kind,
+                "depth_class": depth_class,
+                "radius": radius,
+                "diameter": diameter,
+                "axial_length": axial_length,
+                "depth_diameter_ratio": depth_ratio,
+                "axis": axis,
+                "axis_origin": axis_origin,
+            }
+            features.append(item)
+            report.append(
+                "Face {}: {}; diameter {:.3f} mm; axial span {:.3f} mm; "
+                "L/D {:.3f}; {}".format(
+                    index, kind, diameter, axial_length, depth_ratio,
+                    depth_class))
+        except Exception as exc:
+            skipped += 1
+            report.append("Face {}: cylindrical feature check skipped ({})".format(
+                index, exc))
+    result = doc.addObject("App::DocumentObjectGroup",
+                           "WaxMoldCylindricalFeatureReport")
+    result.Label = "Cylindrical machining feature report"
+    for name, typ, value in (
+        ("SourceObject", "App::PropertyLink", source_obj),
+        ("MinimumDepthDiameterRatio", "App::PropertyFloat", ratio_limit),
+        ("AngularTolerance", "App::PropertyAngle", angular),
+        ("CylindricalFaceCount", "App::PropertyInteger", len(features)),
+        ("ProbableBoreCount", "App::PropertyInteger",
+         sum(1 for item in features if item["kind"] == "probable-internal-bore")),
+        ("DeepBoreCandidateCount", "App::PropertyInteger",
+         sum(1 for item in features if item["depth_class"] == "deep-bore-candidate")),
+        ("SkippedFaceCount", "App::PropertyInteger", skipped),
+        ("AnalysisStatus", "App::PropertyString",
+         "features-found" if features else "no-cylindrical-features-found"),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Cylindrical-face heuristic only. Does not reliably distinguish blind from through holes, detect interrupted bores, slots, pockets or corner radii, verify drill reach, holder clearance, minimum tool radius, or generate CAM toolpaths."),
+    ):
+        result.addProperty(typ, name, "WaxMold")
+        setattr(result, name, value)
+    doc.recompute()
+    return result
