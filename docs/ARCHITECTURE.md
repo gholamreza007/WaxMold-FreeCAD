@@ -147,3 +147,9 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Rounded relief shoulders
 - Optional `NeckReliefBlendRadius` applies a native OpenCascade/FreeCAD B-rep fillet to the smaller-radius circular shoulder edges where the reduced-diameter relief meets the main neck and, when present, the neck-to-shank taper. The coaxial segments are fused before edge selection. If the requested circular edges cannot be identified or the kernel cannot create a valid fillet, that sample is marked as neck-envelope unavailable/blocked rather than being reported clear. This is a geometric edge fillet, not a manufacturer-specific grinding profile; its maximum usable radius is constrained by the radial step and adjacent axial lengths.
+
+
+## Independent neck-relief placement
+- Optional `NeckReliefOffset` positions the reduced-diameter section from the start of the modeled neck, measured along the tool axis toward the holder. The section may be located anywhere within the cylindrical neck length remaining before the neck-to-shank taper. When omitted by API callers, the legacy end-adjacent placement is retained.
+- The relieved segment can therefore have a full-diameter neck section on either side. The optional shoulder fillet is applied to the actual circular shoulder(s) bordering the reduced segment; geometry construction or fillet failure remains a blocked/unavailable neck check, never a clear result.
+- This remains a simplified coaxial relief model. It does not reproduce grinding wheel runout, manufacturer-specific relief profiles, flute runout, or measured tool geometry.
