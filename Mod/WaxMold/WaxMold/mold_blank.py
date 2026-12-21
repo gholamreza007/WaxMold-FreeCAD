@@ -1,7 +1,28 @@
 """Oriented two-half mold blank with independently cut core/cavity halves."""
 import FreeCAD as App
 import Part
-from .pull_direction import normalized
+from .pull_direction import normalized, project_bbox_corners
+
+
+def split_distance_from_parting_plane(pattern_obj, plane_obj, pull_direction):
+    """Validate a plane proposal against its source pattern and pull axis."""
+    if plane_obj is None or not hasattr(plane_obj, "DistanceFromProjectionMinimum"):
+        raise ValueError("Select a WaxMold parting-plane proposal.")
+    if not hasattr(plane_obj, "SourcePattern") or plane_obj.SourcePattern != pattern_obj:
+        raise ValueError("The selected parting plane was not created from this pattern.")
+    axis = normalized(pull_direction)
+    plane_axis = normalized(plane_obj.PullDirection)
+    if axis.dot(plane_axis) < 1.0 - 1e-6:
+        raise ValueError("Parting-plane pull direction does not match the mold pull direction.")
+    low, high = project_bbox_corners(pattern_obj.Shape.BoundBox, axis)
+    distance = float(plane_obj.DistanceFromProjectionMinimum.Value)
+    depth = high - low
+    if not 0.0 < distance < depth:
+        raise ValueError("Parting-plane offset is outside the pattern projection range.")
+    expected_offset = low + distance
+    if abs(float(plane_obj.PlaneOffset.Value) - expected_offset) > max(1e-5, depth * 1e-7):
+        raise ValueError("Parting-plane coordinate is inconsistent with the selected pattern.")
+    return distance
 
 
 def _rotate_shape(shape, rotation):
@@ -12,7 +33,7 @@ def _rotate_shape(shape, rotation):
 
 def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
                            margin=20.0, plate_extra=20.0,
-                           split_fraction=0.5, split_distance=None):
+                           split_fraction=0.5, split_distance=None, parting_plane_obj=None):
     """Create two mold halves cut by their respective pattern intersections.
 
     split_fraction is measured from the minimum to maximum projected
@@ -37,6 +58,10 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
 
     vector = pull_direction if hasattr(pull_direction, "x") else App.Vector(*pull_direction)
     axis = normalized(vector)
+    if parting_plane_obj is not None:
+        if split_distance is not None:
+            raise ValueError("Provide either a parting-plane object or split_distance, not both.")
+        split_distance = split_distance_from_parting_plane(pattern_obj, parting_plane_obj, axis)
     rotation = App.Rotation(App.Vector(0, 0, 1), axis)
     local_pattern = _rotate_shape(pattern, rotation.inverted())
     bb = local_pattern.BoundBox
@@ -120,6 +145,9 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     group.addObject(upper)
     group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
     group.SourcePattern = pattern_obj
+    if parting_plane_obj is not None:
+        group.addProperty("App::PropertyLink", "SourcePartingPlane", "WaxMold")
+        group.SourcePartingPlane = parting_plane_obj
     group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
     group.PullDirection = axis
     group.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
