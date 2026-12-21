@@ -1,8 +1,8 @@
 # WaxMold Workbench for FreeCAD
 
-A parametric, semi-automated mold-design workbench for wax injection tooling used in investment casting.
+A semi-automated mold-design workbench for wax injection tooling used in investment casting.
 
-> **Status: early development (0.3.0-dev).** The current baseline provides workbench registration, pattern inspection, basic B-rep validation, approximate face-normal draft screening, a reviewable parting-plane proposal, separate wax/alloy compensation factors, core-action planning metadata, feed-component geometry helpers, and an experimental two-plate mold-blank generator. It is not yet a production mold-design or flow-simulation system.
+> **Status: early development (0.4.0-dev).** The current baseline provides workbench registration, pattern inspection, B-rep validation, sampled draft screening, directional undercut candidate screening, a bounding-box parting-plane proposal, adjacent-face-normal silhouette edge candidates, separate wax/alloy compensation helpers, planar core geometry proposals, cylindrical feed primitives, and an experimental two-plate mold-blank generator. It is not a production mold-design, moldflow, or casting simulation system.
 
 ## Target platform
 - FreeCAD 1.0.x
@@ -19,17 +19,23 @@ Typical locations:
 ## Current commands
 - **Analyze Pattern** — reports solid count, validity, volume, surface area, bounding box and topology counts.
 - **Validate Shape** — checks basic B-rep validity and reports common geometry conditions.
-- **Analyze Draft** — samples one normal per face for a selected pull direction and flags faces whose sampled draft is below a user threshold. It is a screening aid, not a true undercut solver.
-- **Create Parting Plane Proposal** — creates a visible plane at the midpoint of the shape's bounding-box projection along a user-selected direction. It is a proposal only; it does not find an optimal parting line or shutoff surface.
-- **Create Experimental Mold Blank** — creates two touching mold plates around the selected pattern and subtracts the pattern from each plate. This remains a global-Z prototype and is not suitable for manufacturing without substantial review.
+- **Analyze Draft** — samples trimmed faces for a selected pull direction and flags low-draft candidates. It is a screening aid, not a complete release solver.
+- **Screen Potential Undercuts** — uses directional ray-occlusion samples to flag possible side-action faces. Results are heuristic candidates and require review.
+- **Create Parting Plane Proposal** — creates a visible plane at the midpoint of the shape's bounding-box projection along a user-selected direction.
+- **Find Silhouette Edge Candidates** — highlights existing B-rep edges whose adjacent face normals indicate opposed pull sides or a near-tangent boundary. This is useful for prismatic/polyhedral geometry, but it does not reconstruct continuous silhouette curves on curved faces or optimize a parting line.
+- **Create Core from Selected Face** — creates a prism insert and swept travel envelope from one selected planar face. Curved cores, shutoffs, retainers and full motion validation are not implemented.
+- **Create Experimental Mold Blank** — creates two oriented mold halves along a user-selected pull vector, with a configurable split fraction and separate pattern cuts. The split is still planar and is not derived from the silhouette candidates.
 
-## Engineering notes
-Wax shrinkage and alloy casting shrinkage are separate sequential stages. The compensation helper calculates the combined tooling factor from two independently entered percentages; no material defaults are assumed. Values must be calibrated for the actual wax, alloy, process and foundry.
+## Dimensional compensation
+Wax shrinkage and alloy casting shrinkage are separate sequential stages. The helper calculates the combined tooling factor from two independently entered percentages; the geometry scaling helper applies a uniform scale about a chosen centre. No material defaults are assumed. Values must be calibrated for the actual wax, alloy, process and foundry.
 
-Core-action metadata and cylindrical feed-component helpers are currently planning utilities; they do not yet solve core geometry, feed sizing, wax flow, venting, or moving-part collision.
+## Engineering limitations
+Core-action metadata and cylindrical feed-component helpers remain planning/geometry primitives; they do not yet solve feed sizing, wax flow, venting, ejection, cooling, mold-base hardware or complete moving-part collision. The workbench does not replace Moldflow or casting-process validation.
 
-## Development
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TESTING.md). A one-run integration macro is provided at [tests/run_smoke.FCMacro](tests/run_smoke.FCMacro).
+## Testing
+A one-run FreeCAD integration macro is provided at [tests/run_smoke.FCMacro](tests/run_smoke.FCMacro). GitHub Actions checks Python syntax only; it does not execute FreeCAD or validate OpenCascade Boolean operations. Runtime geometry tests must be run in FreeCAD 1.0.x before relying on generated tooling.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TESTING.md).
 
 ## License
 GPL-3.0-or-later. See [LICENSE](LICENSE).
