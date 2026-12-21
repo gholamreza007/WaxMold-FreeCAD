@@ -2784,6 +2784,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                     sample_neck_blocked = True
                     face_reasons.add("neck-envelope-unavailable: {}".format(exc))
             holder_envelope = None
+            sample_holder_blocked = False
             if holder_dia > 0 and holder_len > 0:
                 try:
                     holder_start = (start - direction * neck_len
@@ -2795,11 +2796,9 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                         raise ValueError("invalid holder envelope")
                     holder_envelopes.append(holder_envelope)
                 except Exception as exc:
-                    holder_blocked_samples += 1
-                    face_holder_blocked += 1
+                    sample_holder_blocked = True
                     face_reasons.add("holder-envelope-unavailable: {}".format(exc))
             sample_blocked = False
-            sample_holder_blocked = False
             for obstacle in obstacles_list:
                 try:
                     common = cutter.common(obstacle.Shape)
