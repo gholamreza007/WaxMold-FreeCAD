@@ -4134,6 +4134,8 @@ class AnalyzeSliderBoltGroupCommand:
                     *result["rotation_mrad"]),
                 "Maximum bolt resultant reaction: {:.3f} N".format(
                     result["maximum_bolt_resultant_n"]),
+                "Numerical characteristic length: {:.3f} mm".format(
+                    result["characteristic_length_mm"]),
                 "",
                 "Assessment object: {}".format(obj.Name),
                 result["limitations"],
