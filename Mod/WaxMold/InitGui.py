@@ -41,6 +41,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeCylindricalMachiningFeatures",
             "WaxMold_AnalyzeNarrowMachiningGaps",
             "WaxMold_AnalyzeInternalRadiusCandidates",
+            "WaxMold_CalculateSliderActuatorSizing",
             "WaxMold_CreateSliderSCurveMotionProfile",
             "WaxMold_CreateSliderMotionSetup",
             "WaxMold_CreateSliderAssemblySnapshot",
