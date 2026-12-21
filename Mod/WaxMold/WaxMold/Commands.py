@@ -96,6 +96,7 @@ class AnalyzeDraftCommand:
                 "WaxMold — Draft screening",
                 "Object: {}".format(obj.Label),
                 "Faces checked: {}".format(result["face_count"]),
+                "Normal samples: {}".format(result.get("sample_count", "n/a")),
                 "Low-draft face indices: {}".format(
                     ", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
                 "",
