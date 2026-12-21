@@ -5,6 +5,7 @@ surface-finishing paths and geometric stock-removal estimates. It intentionally
 does not emit machine-specific NC code or claim cutting-process validation.
 """
 import math
+import re
 import FreeCAD as App
 import Part
 
@@ -278,7 +279,11 @@ def _tool_score(tool, feature_kind, feature):
             return None
         return 115.0 - diameter * 0.001
     if feature_kind == "slot":
-        return 100.0 - diameter * 0.001 if kind == "flat-endmill" else None
+        gap = float(feature.get("gap", 0.0))
+        clearance = float(feature.get("radial_clearance", 0.0))
+        return (100.0 - diameter * 0.001
+                if kind == "flat-endmill" and diameter + 2.0 * clearance <= gap + 1e-7
+                else None)
     return None
 
 
@@ -1207,10 +1212,12 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     endmill_tools = [item for item in tool_list if str(item.ToolKind) in (
         "flat-endmill", "ball-endmill", "bullnose-endmill", "lollipop")]
     gap_tools = [item for item in tool_list if str(item.ToolKind) == "flat-endmill"]
-    min_diameter = min(
-        float(item.Diameter.Value) for item in (gap_tools or endmill_tools or tool_list))
+    gap_diameters = [float(item.Diameter.Value)
+                     for item in (gap_tools or endmill_tools or tool_list)]
+    gap_reference_diameter = max(gap_diameters)
+    min_diameter = min(gap_diameters)
     gap_report = analyze_narrow_machining_gaps(
-        doc, source_obj, min_diameter, 0.0)
+        doc, source_obj, gap_reference_diameter, 0.0)
     radius_tools = [item for item in tool_list if str(item.ToolKind) in (
         "ball-endmill", "bullnose-endmill", "lollipop")]
     radius_tool = min(radius_tools,
@@ -1273,6 +1280,22 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     recommendations.extend(list(getattr(cyl_report, "Report", [])))
     recommendations.extend(list(getattr(gap_report, "Report", [])))
     recommendations.extend(list(getattr(radius_report, "Report", [])))
+    for gap_line in getattr(gap_report, "Report", []):
+        match = re.search(
+            r"Faces (\\d+) / (\\d+): opposing planar gap ([0-9.]+) mm; projected ([0-9.]+) mm",
+            str(gap_line))
+        if not match:
+            continue
+        face_a, face_b = int(match.group(1)), int(match.group(2))
+        gap_width = min(float(match.group(3)), float(match.group(4)))
+        slot_tool = choose_tool_for_feature(
+            [item for item in tool_list if str(item.ToolKind) == "flat-endmill"],
+            "slot", {"gap": gap_width, "radial_clearance": 0.0})
+        recommendations.append(
+            "Possible narrow slot between faces {} / {} (limiting gap {:.3f} mm): {}.".format(
+                face_a, face_b, gap_width,
+                "candidate endmill {}".format(slot_tool.Label)
+                if slot_tool else "no selected flat-endmill fits"))
     for feature in bores:
         tool = choose_tool_for_feature(tool_list, "bore", feature)
         recommendations.append("Face {}: bore Ø{:.3f} mm — {}.".format(
