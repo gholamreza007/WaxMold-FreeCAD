@@ -153,3 +153,10 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - Optional `NeckReliefOffset` positions the reduced-diameter section from the start of the modeled neck, measured along the tool axis toward the holder. The section may be located anywhere within the cylindrical neck length remaining before the neck-to-shank taper. When omitted by API callers, the legacy end-adjacent placement is retained.
 - The relieved segment can therefore have a full-diameter neck section on either side. The optional shoulder fillet is applied to the actual circular shoulder(s) bordering the reduced segment; geometry construction or fillet failure remains a blocked/unavailable neck check, never a clear result.
 - This remains a simplified coaxial relief model. It does not reproduce grinding wheel runout, manufacturer-specific relief profiles, flute runout, or measured tool geometry.
+
+
+## Helical flute reference preview
+- A machining-access report stores the first valid sampled tip point, tool axis, cutter diameter and effective flute length for optional visualization.
+- `Create Helical Flute Centerline Preview` creates a selectable group-like Part feature containing separate helical wire centerlines. Flute count, pitch and centerline radius are user inputs.
+- The curves are reference geometry only: they do not subtract grooves, model flute cross-sections, cutting lips, rake/relief angles, runout, or manufacturer-specific tool grinding.
+- Critical safety boundary: access and collision checks continue to use the conservative full cutter envelope. The empty regions between helix centerlines are never treated as available clearance.
