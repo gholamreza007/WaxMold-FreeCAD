@@ -18,6 +18,7 @@ from WaxMold.cam_planner import (
     generate_raster_stock_roughing_paths, create_swept_cutter_volume,
     create_swept_tool_assembly_volume,
     analyze_swept_tool_assembly_collisions, analyze_remaining_stock,
+    build_integrated_cam_plan,
 )
 from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
@@ -1145,7 +1146,9 @@ try:
           suite_result.CylindricalReport is not None and
           suite_result.NarrowGapReport is not None and
           suite_result.InternalRadiusReport is not None and
-          suite_result.BestSampledDirection.Length > 0.99,
+          suite_result.BestSampledDirection.Length > 0.99 and
+          hasattr(suite_result, "FaceAccessibilityReport") and
+          suite_result.InaccessibleFaceCountAllSampledDirections >= 0,
           "Comprehensive machining suite should link all analysis reports and rank sampled directions")
 
     # CAM tool library, sampled 3-axis finishing, 2.5D roughing and
@@ -1184,6 +1187,29 @@ try:
     check(rest_report.InitialExcessVolume > 0 and
           rest_report.RemainingVolume >= 0,
           "Remaining-stock Boolean report should contain nonnegative volumes")
+    integrated_cam = build_integrated_cam_plan(
+        doc, suite_source, [cam_tool], "3-axis",
+        App.Vector(0, 0, 1), 8, raw_stock, [])
+    check(integrated_cam.GeneratedPathCount > 0 and
+          integrated_cam.DrillingPathCount >= 0 and
+          integrated_cam.RemainingStockReport is not None and
+          integrated_cam.ComprehensiveAccessReport is not None and
+          integrated_cam.ToolAssemblyCollisionReport is not None,
+          "Integrated CAM plan should link roughing, finishing, access, stock and tool-assembly reports")
+    ball_tool = create_tool_definition(
+        doc, "Smoke ball endmill", "ball-endmill",
+        2.0, 4.0, 6.0, 2.0, flute_count=2)
+    sphere_obj = doc.addObject("Part::Feature", "TestCAMFiveAxisSphere")
+    sphere_obj.Shape = Part.makeSphere(5.0)
+    five_axis_paths = generate_surface_finish_paths(
+        doc, sphere_obj, ball_tool, "5-axis", None, 8, 5.0, 100)
+    five_axis_assembly = create_swept_tool_assembly_volume(
+        doc, five_axis_paths, ball_tool, 2.0)
+    check(five_axis_paths.PathCount > 0 and
+          five_axis_assembly.SegmentCount > 0 and
+          five_axis_assembly.MaximumObservedAxisChange.Value > 0 and
+          five_axis_assembly.AngularApproximationMargin.Value > 0,
+          "5-axis surface-normal paths should produce subdivided tool-assembly sweeps with an angular margin")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
