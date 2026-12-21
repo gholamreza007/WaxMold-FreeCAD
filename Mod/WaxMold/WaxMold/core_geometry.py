@@ -751,10 +751,9 @@ def create_core_mount_carriage(doc, carriage_obj, bolt_diameter=5.0,
     if offset < hole_radius + edge:
         raise ValueError("Pattern offset is too small for the requested hole radius and edge distance.")
     centres = [
-        u_axis*u + v_axis*v + axis*(0.5*(
-            min(point.dot(axis) for point in core_points) +
-            max(point.dot(axis) for point in core_points)) +
-            float(carriage_obj.AxialOffset.Value) + 0.5*float(carriage_obj.PlateThickness.Value))
+        u_axis*u + v_axis*v + axis*(max(point.dot(axis) for point in core_points) +
+            float(carriage_obj.BaseCarriage.AxialOffset.Value) +
+            0.5*float(carriage_obj.BaseCarriage.PlateThickness.Value))
         for u, v in ((u_min-offset, v_min-offset), (u_min-offset, v_max+offset),
                      (u_max+offset, v_min-offset), (u_max+offset, v_max+offset))
     ]
@@ -801,6 +800,99 @@ def create_core_mount_carriage(doc, carriage_obj, bolt_diameter=5.0,
         ("BoltHoleCenters", "App::PropertyVectorList", centres),
         ("DesignStatus", "App::PropertyString",
          "Four-hole core-mount pattern only; mating flange, fasteners and structural validation are not included."),
+    ):
+        obj.addProperty(typ, prop, "WaxMold")
+        setattr(obj, prop, value)
+    doc.recompute()
+    return obj
+
+
+
+def create_core_mount_flange(doc, mount_carriage_obj, flange_thickness=8.0,
+                             aperture_clearance=0.5, outer_edge_margin=5.0,
+                             minimum_web=3.0):
+    """Create a matching frame flange that abuts the carriage plate.
+
+    The flange is separate from the core. It reuses the carriage bolt pattern;
+    strength, fastener preload and fit are not evaluated.
+    """
+    if mount_carriage_obj is None or not hasattr(mount_carriage_obj, "BoltHoleCenters"):
+        raise ValueError("Select a WaxMold carriage with a core-mount bolt pattern.")
+    base = getattr(mount_carriage_obj, "BaseCarriage", None)
+    layout = getattr(mount_carriage_obj, "GuideLayout", None)
+    core_obj = getattr(mount_carriage_obj, "CoreInsert", None)
+    if base is None or layout is None or core_obj is None:
+        raise ValueError("Core-mount carriage is missing source links.")
+    thickness, aperture, edge, web = map(
+        float, (flange_thickness, aperture_clearance, outer_edge_margin, minimum_web))
+    if thickness <= 0 or aperture < 0 or edge <= 0 or web <= 0:
+        raise ValueError("Flange thickness, edge margin and web must be positive; aperture clearance cannot be negative.")
+    shape = core_obj.Shape
+    if shape.isNull() or not shape.isValid() or not shape.Vertexes:
+        raise ValueError("Linked core must be valid geometry with vertices.")
+    axis = normalized(layout.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    points = [vertex.Point for vertex in shape.Vertexes]
+    us = [p.dot(u_axis) for p in points]
+    vs = [p.dot(v_axis) for p in points]
+    aa = [p.dot(axis) for p in points]
+    u_min, u_max, v_min, v_max = min(us), max(us), min(vs), max(vs)
+    pattern_offset = float(mount_carriage_obj.PatternOffset.Value)
+    hole_radius = 0.5 * float(mount_carriage_obj.BoltHoleDiameter.Value)
+    if pattern_offset - aperture - hole_radius < web:
+        raise ValueError("Insufficient material web between core aperture and bolt holes.")
+    if edge < hole_radius + web:
+        raise ValueError("Outer edge margin is too small for the bolt-hole radius and required web.")
+    outer_u0, outer_u1 = u_min-pattern_offset-edge, u_max+pattern_offset+edge
+    outer_v0, outer_v1 = v_min-pattern_offset-edge, v_max+pattern_offset+edge
+    inner_u0, inner_u1 = u_min-aperture, u_max+aperture
+    inner_v0, inner_v1 = v_min-aperture, v_max+aperture
+    contact_a = max(aa) + float(base.AxialOffset.Value)
+    start_a = contact_a - thickness
+    corners = [u_axis*outer_u0+v_axis*outer_v0+axis*start_a,
+               u_axis*outer_u1+v_axis*outer_v0+axis*start_a,
+               u_axis*outer_u1+v_axis*outer_v1+axis*start_a,
+               u_axis*outer_u0+v_axis*outer_v1+axis*start_a]
+    wire = Part.makePolygon(corners+[corners[0]])
+    result = Part.Face(Part.Wire(wire.Edges)).extrude(axis*thickness)
+    aperture_corners = [
+        u_axis*inner_u0+v_axis*inner_v0+axis*(start_a-1e-3),
+        u_axis*inner_u1+v_axis*inner_v0+axis*(start_a-1e-3),
+        u_axis*inner_u1+v_axis*inner_v1+axis*(start_a-1e-3),
+        u_axis*inner_u0+v_axis*inner_v1+axis*(start_a-1e-3)]
+    aperture_wire = Part.makePolygon(aperture_corners+[aperture_corners[0]])
+    aperture_tool = Part.Face(Part.Wire(aperture_wire.Edges)).extrude(axis*(thickness+2e-3))
+    result = result.cut(aperture_tool)
+    for centre in mount_carriage_obj.BoltHoleCenters:
+        cutter = Part.makeCylinder(hole_radius, thickness+2e-3,
+                                   centre-axis*(0.5*thickness+1e-3), axis)
+        result = result.cut(cutter)
+    result = result.removeSplitter()
+    if result.isNull() or not result.isValid() or len(result.Solids) != 1:
+        raise RuntimeError("Core-mount flange did not produce one valid solid.")
+    obj = doc.addObject("Part::Feature", "WaxMoldCoreMountFlange")
+    obj.Label = "Core-mount flange — {}".format(core_obj.Label)
+    obj.Shape = result
+    obj.ViewObject.ShapeColor = (0.72, 0.62, 0.42)
+    for prop, typ, value in (
+        ("MountCarriage", "App::PropertyLink", mount_carriage_obj),
+        ("BaseCarriage", "App::PropertyLink", base),
+        ("GuideLayout", "App::PropertyLink", layout),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("FlangeThickness", "App::PropertyLength", thickness),
+        ("ApertureClearance", "App::PropertyLength", aperture),
+        ("BoltHoleDiameter", "App::PropertyLength", 2.0*hole_radius),
+        ("BoltHoleCount", "App::PropertyInteger", 4),
+        ("OuterEdgeMargin", "App::PropertyLength", edge),
+        ("MinimumWeb", "App::PropertyLength", web),
+        ("ContactPlaneCoordinate", "App::PropertyLength", contact_a),
+        ("DesignStatus", "App::PropertyString",
+         "Separate frame flange aligned to carriage holes; no core fusion, fastener, fit or structural validation."),
     ):
         obj.addProperty(typ, prop, "WaxMold")
         setattr(obj, prop, value)
