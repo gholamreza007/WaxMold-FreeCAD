@@ -100,3 +100,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Six-direction machining comparison**: a rectangular solid is screened from the six principal axes. The smoke test expects six unique directions, no failed direction checks, and at least one accessible planar face per axis. This remains a FreeCAD runtime test and has not been executed here.
 
 - **Non-flat cutter profiles**: ball-nose and bullnose profiles are tested on the simple top-face access case; the generated cutter envelopes must be valid and the planar face remains accessible when no obstacles are supplied. Actual FreeCAD B-rep execution is still required.
+
+- **Sampled planar-face access**: the unobstructed block should retain fully accessible faces. Cutter and holder obstacles intersect the sample grid, so tests assert sample-level blockage and partial face accessibility rather than requiring an entire face to be classified blocked. The 3×3 grid is only a sampling approximation.
