@@ -26,7 +26,8 @@ from .slider_structural_assessment import assess_slider_guide_structure, create_
 from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
-                                create_bolt_group_assessment_object)
+                                create_bolt_group_assessment_object,
+                                extract_bolt_hole_pattern)
 from .slider_plate_bending import (analyze_simply_supported_plate,
                                    create_plate_bending_assessment_object,
                                    analyze_plate_with_bolt_springs,
@@ -4339,8 +4340,6 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 ("Load patch Y width (mm):", max(0.1, default_y * 0.2), 0.001, 1e9, 3),
                 ("Load patch center X from plate edge (mm):", default_x * 0.5, 0.0, 1e9, 3),
                 ("Load patch center Y from plate edge (mm):", default_y * 0.5, 0.0, 1e9, 3),
-                ("Bolt pattern width X (mm):", default_x * 0.7, 0.001, 1e9, 3),
-                ("Bolt pattern height Y (mm):", default_y * 0.7, 0.001, 1e9, 3),
                 ("Bolt axial stiffness each (N/mm):", 50000.0, 0.001, 1e12, 3),
             ]
             values = []
@@ -4351,16 +4350,55 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 if not ok:
                     return
                 values.append(value)
-            columns, ok = QtGui.QInputDialog.getInt(
-                None, "WaxMold — Coupled plate/bolt",
-                "Bolt columns:", 2, 1, 2147483647, 1)
-            if not ok:
-                return
-            rows, ok = QtGui.QInputDialog.getInt(
-                None, "WaxMold — Coupled plate/bolt",
-                "Bolt rows:", 2, 1, 2147483647, 1)
-            if not ok:
-                return
+            use_detected = QtGui.QMessageBox.question(
+                None, "WaxMold — Bolt locations",
+                "Detect bolt-hole centers from cylindrical faces in the selected CAD plate?",
+                QtGui.QMessageBox.Yes | QtGui.QMessageBox.No,
+                QtGui.QMessageBox.Yes) == QtGui.QMessageBox.Yes
+            if use_detected:
+                min_diameter, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Hole detection",
+                    "Minimum hole diameter (mm):", 2.0, 0.01, 1e6, 3)
+                if not ok:
+                    return
+                max_diameter, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Hole detection",
+                    "Maximum hole diameter (mm):", 30.0, min_diameter, 1e6, 3)
+                if not ok:
+                    return
+                origin = center + axis_u * min(us) + axis_v * min(vs)
+                detected = extract_bolt_hole_pattern(
+                    plate.Shape, origin, axis_u, axis_v, normal,
+                    min_diameter * 0.5, max_diameter * 0.5)
+                if not detected:
+                    raise ValueError(
+                        "No cylindrical hole candidates matched the diameter range and plate-normal direction.")
+                bolt_positions = [(item["x_mm"], item["y_mm"]) for item in detected]
+            else:
+                pattern_width, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Bolt pattern",
+                    "Bolt pattern width X (mm):", default_x * 0.7, 0.001, default_x, 3)
+                if not ok:
+                    return
+                pattern_height, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Bolt pattern",
+                    "Bolt pattern height Y (mm):", default_y * 0.7, 0.001, default_y, 3)
+                if not ok:
+                    return
+                columns, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Coupled plate/bolt", "Bolt columns:", 2, 1, 2147483647, 1)
+                if not ok:
+                    return
+                rows, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Coupled plate/bolt", "Bolt rows:", 2, 1, 2147483647, 1)
+                if not ok:
+                    return
+                if pattern_width >= values[0] or pattern_height >= values[1]:
+                    raise ValueError("Bolt pattern dimensions must be smaller than plate dimensions.")
+                bolt_positions = [
+                    (values[0] * 0.5 + (column / float(max(columns - 1, 1)) - 0.5) * pattern_width,
+                     values[1] * 0.5 + (row / float(max(rows - 1, 1)) - 0.5) * pattern_height)
+                    for row in range(rows) for column in range(columns)]
             terms_x, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Coupled plate/bolt",
                 "Navier modes along X:", 12, 1, 2147483647, 1)
@@ -4376,17 +4414,9 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 "Evaluation grid points per axis:", 31, 3, 2147483647, 1)
             if not ok:
                 return
-            if columns < 1 or rows < 1:
-                raise ValueError("At least one bolt row and column are required.")
-            if values[10] >= values[0] or values[11] >= values[1]:
-                raise ValueError("Bolt pattern dimensions must be smaller than plate dimensions.")
-            bolt_positions = [
-                (values[0] * 0.5 + (column / float(max(columns - 1, 1)) - 0.5) * values[10],
-                 values[1] * 0.5 + (row / float(max(rows - 1, 1)) - 0.5) * values[11])
-                for row in range(rows) for column in range(columns)]
             result = analyze_plate_with_bolt_springs(
                 values[0], values[1], values[2], values[3], values[4],
-                values[5], values[6], values[7], bolt_positions, values[12],
+                values[5], values[6], values[7], bolt_positions, values[10],
                 values[8], values[9], terms_x, terms_y, grid)
             obj = create_coupled_plate_bolt_assessment_object(
                 App.ActiveDocument, guide, plate, result)
@@ -4397,9 +4427,9 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                     values[0], values[1], values[2]),
                 "Material E / nu: {:.3f} GPa / {:.4f}".format(values[3], values[4]),
                 "Applied patch load: {:.3f} N".format(values[5]),
-                "Bolt count: {} ({} columns × {} rows)".format(
-                    len(bolt_positions), columns, rows),
-                "Axial stiffness each: {:.3f} N/mm".format(values[12]),
+                "Bolt locations: {} ({})".format(
+                    len(bolt_positions), "detected CAD holes" if use_detected else "manual rectangular pattern"),
+                "Axial stiffness each: {:.3f} N/mm".format(values[10]),
                 "Navier modes: {} × {}; grid: {} × {}".format(
                     terms_x, terms_y, grid, grid),
                 "",
