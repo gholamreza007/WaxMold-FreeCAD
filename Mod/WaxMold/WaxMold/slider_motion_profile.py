@@ -145,6 +145,8 @@ def sample_s_curve_profile(profile, samples_per_phase=20):
     samples = []
     for phase in profile["phases"]:
         duration = phase["duration"]
+        if duration <= 0.0:
+            continue
         for index in range(count + 1):
             if samples and index == 0:
                 continue
