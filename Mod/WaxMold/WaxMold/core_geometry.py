@@ -2600,3 +2600,138 @@ def analyze_core_removal_serviceability(doc, core_obj, removal_direction,
         setattr(result, prop, value)
     doc.recompute()
     return result
+
+
+
+def analyze_planar_machining_access(doc, source_obj, approach_direction,
+                                    tool_diameter, tool_reach,
+                                    obstacles=None, angular_tolerance=5.0,
+                                    radial_clearance=0.5,
+                                    volume_tolerance=1e-7):
+    """Screen planar face centres for straight axial cutter access.
+
+    This is a preliminary 3-axis-style accessibility screen, not CAM
+    toolpath generation or a complete machinability assessment.
+    """
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("Select one source solid.")
+    shape = source_obj.Shape
+    if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
+        raise ValueError("Source must contain valid solid geometry.")
+    direction = normalized(approach_direction)
+    diameter, reach, angle, clearance, tolerance = map(
+        float, (tool_diameter, tool_reach, angular_tolerance,
+                radial_clearance, volume_tolerance))
+    if (diameter <= 0 or reach <= 0 or angle < 0 or angle >= 90 or
+            clearance < 0 or tolerance < 0):
+        raise ValueError("Tool diameter/reach must be positive; angle must be 0–less than 90; clearances cannot be negative.")
+    obstacles_list, seen = [], set()
+    def collect(obj):
+        if obj is None or obj == source_obj:
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        other = obj.Shape
+        if other is None or other.isNull():
+            return
+        if not other.isValid() or not other.Solids:
+            raise ValueError("Obstacle {} must contain valid solid geometry.".format(obj.Label))
+        obstacles_list.append(obj)
+    for item in obstacles or []:
+        collect(item)
+
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldMachiningAccessReport")
+    result.Label = "Planar machining access screening"
+    report, accessible, blocked, skipped, markers, cutters = [], 0, 0, 0, [], []
+    max_angle = math.radians(angle)
+    radius = 0.5 * diameter + clearance
+    for index, face in enumerate(shape.Faces, 1):
+        surface = face.Surface
+        if not hasattr(surface, "Axis"):
+            skipped += 1
+            continue
+        try:
+            normal = normalized(surface.Axis)
+            centre = face.CenterOfMass
+            alignment = abs(normal.dot(direction))
+            deviation = math.degrees(math.acos(max(-1.0, min(1.0, alignment))))
+        except Exception:
+            skipped += 1
+            continue
+        if deviation > angle:
+            skipped += 1
+            continue
+        start = centre + direction * 1e-3
+        cutter = Part.makeCylinder(radius, reach, start, direction)
+        if cutter.isNull() or not cutter.isValid():
+            skipped += 1
+            report.append("Face {}: cutter envelope could not be created.".format(index))
+            continue
+        cutters.append(cutter)
+        face_blockers = []
+        for obstacle in obstacles_list:
+            try:
+                common = cutter.common(obstacle.Shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+            except Exception as exc:
+                face_blockers.append((obstacle.Label, None, None))
+                report.append("Face {} vs {}: check unavailable ({})".format(
+                    index, obstacle.Label, exc))
+                continue
+            if overlap > tolerance:
+                face_blockers.append((obstacle.Label, overlap, common))
+        if face_blockers:
+            blocked += 1
+            report.append("Face {}: blocked by {}.".format(
+                index, ", ".join(item[0] for item in face_blockers)))
+            markers.extend(item[2] for item in face_blockers
+                           if item[2] is not None and not item[2].isNull())
+        else:
+            accessible += 1
+            report.append("Face {}: axial cutter corridor clear.".format(index))
+    if cutters:
+        cutter_obj = doc.addObject("Part::Feature", "WaxMoldMachiningToolEnvelopes")
+        cutter_obj.Label = "Machining tool access envelopes"
+        cutter_obj.Shape = Part.makeCompound(cutters)
+        cutter_obj.ViewObject.ShapeColor = (0.2, 0.65, 0.95)
+        cutter_obj.ViewObject.Transparency = 88
+        result.addObject(cutter_obj)
+    if markers:
+        marker = doc.addObject("Part::Feature", "WaxMoldMachiningAccessBlockers")
+        marker.Label = "Machining access obstruction markers"
+        marker.Shape = Part.makeCompound(markers)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        result.addObject(marker)
+    status = ("machining-access-blocked" if blocked else
+              "machining-access-clear" if accessible else "no-qualifying-planar-faces")
+    values = (
+        ("SourceObject", "App::PropertyLink", source_obj),
+        ("ApproachDirection", "App::PropertyVector", direction),
+        ("ToolDiameter", "App::PropertyLength", diameter),
+        ("ToolReach", "App::PropertyLength", reach),
+        ("AngularTolerance", "App::PropertyAngle", angle),
+        ("RadialClearance", "App::PropertyLength", clearance),
+        ("AccessibleFaceCount", "App::PropertyInteger", accessible),
+        ("BlockedFaceCount", "App::PropertyInteger", blocked),
+        ("SkippedFaceCount", "App::PropertyInteger", skipped),
+        ("ObstacleCount", "App::PropertyInteger", len(obstacles_list)),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Planar-face centre screening with straight cylindrical cutter envelopes only. Does not assess full face coverage, pockets/slots, flute geometry, holder collisions, spindle limits, cutting forces, material, fixturing, toolpath strategy, rotary axes or actual CAM feasibility."),
+    )
+    for name, typ, value in values:
+        result.addProperty(typ, name, "WaxMold")
+        setattr(result, name, value)
+    doc.recompute()
+    return result
