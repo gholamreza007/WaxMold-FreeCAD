@@ -22,8 +22,8 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
     if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
         raise ValueError("The selected pattern must be one valid solid.")
     count = int(candidate_count)
-    if count < 1 or count > 40:
-        raise ValueError("Candidate count must be between 1 and 40.")
+    if count < 1:
+        raise ValueError("Candidate count must be at least 1.")
 
     axis = normalized(pull_direction)
     rotation = App.Rotation(App.Vector(0, 0, 1), axis)
