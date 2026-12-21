@@ -11,7 +11,7 @@
 - `analysis.py`: read-only topology and bounding-box inspection.
 - `validation.py`: basic solid and B-rep checks.
 - `pull_direction.py`: vector normalization, face-normal sampling and projection helpers.
-- `draft_analysis.py`: approximate per-face draft screening.
+- `draft_analysis.py`: trimmed-face UV-grid draft screening with minimum/maximum sampled angles per face; still not a visibility or undercut solver.
 - `parting.py`: bounding-box mid-projection plane proposal.
 - `shrinkage.py`: explicit uniform linear scaling helper; no process defaults.
 - `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
