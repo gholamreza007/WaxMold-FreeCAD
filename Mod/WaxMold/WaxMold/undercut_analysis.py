@@ -217,6 +217,32 @@ def group_adjacent_candidate_faces(shape, result):
     return groups
 
 
+def measure_region_vertex_span(shape, face_indices, travel_direction):
+    """Return the vertex-projected extent of selected faces along an axis.
+
+    This is a geometric extent descriptor, not a required slider stroke or
+    proof of release. Curved boundaries may have extrema between vertices.
+    """
+    axis = normalized(travel_direction)
+    indices = [int(index) for index in face_indices]
+    if not indices:
+        raise ValueError("At least one face index is required.")
+    faces = shape.Faces
+    if any(index < 1 or index > len(faces) for index in indices):
+        raise ValueError("A face index is outside the source shape.")
+    projections = []
+    for index in indices:
+        for vertex in faces[index - 1].Vertexes:
+            point = vertex.Point
+            projections.append(point.dot(axis))
+    if not projections:
+        raise ValueError("Selected faces contain no boundary vertices.")
+    return {"minimum": min(projections), "maximum": max(projections),
+            "span": max(projections) - min(projections),
+            "vertex_count": len(projections),
+            "assessment": "Vertex-projected extent only; not a release-stroke calculation."}
+
+
 def create_undercut_region_objects(doc, source_obj, result):
     """Create one source-linked review compound per edge-connected region."""
     regions = group_adjacent_candidate_faces(source_obj.Shape, result)
@@ -265,6 +291,18 @@ def create_undercut_region_objects(doc, source_obj, result):
         obj.MeanLateralNormalComponent = proposal["mean_lateral_component"]
         obj.addProperty("App::PropertyString", "ReviewStatus", "WaxMold")
         obj.ReviewStatus = "Normal-derived direction is preliminary; collision and release are not validated."
+        if proposal["status"] == "review-direction-only":
+            extent = measure_region_vertex_span(
+                source_obj.Shape, indices, App.Vector(*proposal["direction"]))
+            obj.addProperty("App::PropertyFloat", "VertexProjectedSpanMm", "WaxMold")
+            obj.VertexProjectedSpanMm = extent["span"]
+            obj.addProperty("App::PropertyString", "ExtentAssessment", "WaxMold")
+            obj.ExtentAssessment = extent["assessment"]
+        else:
+            obj.addProperty("App::PropertyFloat", "VertexProjectedSpanMm", "WaxMold")
+            obj.VertexProjectedSpanMm = -1.0
+            obj.addProperty("App::PropertyString", "ExtentAssessment", "WaxMold")
+            obj.ExtentAssessment = "No reliable lateral direction; extent not calculated."
         created.append(obj)
     doc.recompute()
     return created
