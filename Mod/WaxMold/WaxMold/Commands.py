@@ -19,6 +19,7 @@ from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)\nfrom .opening_sequence import plan_mold_opening_sequence
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
+from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -884,6 +885,106 @@ class AnalyzeSliderAssemblyMotionCommand:
 
 Gui.addCommand("WaxMold_AnalyzeSliderAssemblyMotion",
                AnalyzeSliderAssemblyMotionCommand())
+
+
+class AssessSliderStructuralCapacityCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Assess Slider Structural Capacity",
+            "ToolTip": "Screen guide-rod bending, deflection, bushing pressure and mounting-bolt stresses",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")
+                    for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected
+                          if hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")), None)
+            carriage = next((obj for obj in selected
+                             if hasattr(obj, "PlateThickness") and hasattr(obj, "GuideLayout")), None)
+            if guide is None:
+                raise ValueError("Select a WaxMold slider guide layout group.")
+            if carriage is not None and getattr(carriage, "GuideLayout", None) != guide:
+                raise ValueError("Selected carriage does not belong to the selected guide layout.")
+            specifications = [
+                ("Total transverse design load on guides (N):", 500.0, 0.0, 1e12, 3),
+                ("Total axial design load on mounting bolts (N):", 1000.0, 0.0, 1e12, 3),
+                ("Effective guide support span (mm):", float(guide.GuideLength.Value), 0.001, 1e9, 3),
+                ("Guide rod diameter (mm):", float(guide.GuideDiameter.Value), 0.001, 1e6, 3),
+                ("Guide material elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+                ("Guide material yield strength (MPa):", 250.0, 0.001, 1e9, 2),
+                ("Bushing bearing length (mm):", 12.0, 0.001, 1e6, 3),
+                ("Bushings per guide rod:", 2.0, 1.0, 1000000.0, 0),
+                ("Number of load-sharing guide rods:", 2.0, 1.0, 1000000.0, 0),
+                ("Mounting bolt nominal diameter (mm):", 5.0, 0.001, 1e6, 3),
+                ("Number of load-sharing bolts:", 4.0, 1.0, 1000000.0, 0),
+                ("Bolt material yield strength (MPa):", 640.0, 0.001, 1e9, 2),
+                ("Design factor:", 2.0, 1.0, 100.0, 3),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specifications:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Structural assessment", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            limit, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Structural assessment",
+                "Optional maximum guide deflection (mm; 0 disables check):",
+                0.1, 0.0, 1e6, 4)
+            if not ok:
+                return
+            result = assess_slider_guide_structure(
+                values[0], values[1], values[2], values[3], values[4],
+                values[5], values[6], int(values[7]), int(values[8]),
+                values[9], int(values[10]), values[11], values[12],
+                None if limit == 0.0 else limit)
+            obj = create_slider_structural_assessment_object(
+                App.ActiveDocument, guide, carriage, result)
+            rods = result["guide_rods"]
+            bushings = result["bushings"]
+            bolts = result["fasteners"]
+            report = [
+                "PRELIMINARY STRUCTURAL SCREENING",
+                "Guide layout: {}".format(guide.Label),
+                "Assessment object: {}".format(obj.Name),
+                "",
+                "GUIDE RODS",
+                "Bending stress: {:.3f} MPa".format(rods["maximum_bending_stress_mpa"]),
+                "Midspan deflection: {:.4f} mm".format(rods["maximum_midspan_deflection_mm"]),
+                "Stress utilization: {:.1%}".format(rods["utilization"]),
+                "Strength screen: {}".format(rods["preliminary_strength_check"]),
+                "Deflection screen: {}".format(rods["deflection_check"]),
+                "",
+                "BUSHINGS",
+                "Projected bearing pressure: {:.3f} MPa".format(
+                    bushings["projected_bearing_pressure_mpa"]),
+                "",
+                "MOUNTING BOLTS",
+                "Von Mises stress: {:.3f} MPa".format(bolts["von_mises_stress_mpa"]),
+                "Stress utilization: {:.1%}".format(bolts["utilization"]),
+                "Strength screen: {}".format(bolts["preliminary_strength_check"]),
+                "",
+                "OVERALL: {}".format(result["overall_status"]),
+                "",
+                result["limitations"],
+            ]
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Structural assessment", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Structural assessment", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderStructuralCapacity",
+               AssessSliderStructuralCapacityCommand())
 
 
 class CalculateSliderActuatorSizingCommand:
