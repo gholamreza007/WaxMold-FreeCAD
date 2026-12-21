@@ -709,6 +709,27 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             unique_tools.append(tool)
     sweep_shapes = []
     total_paths = total_points = total_segments = 0
+    roughing_group = None
+    if stock_obj is not None and mode == "3-axis":
+        rough_tool = next((item for item in tool_list
+                           if str(item.ToolKind) == "flat-endmill"), None)
+        if rough_tool is not None:
+            roughing_group = generate_raster_stock_roughing_paths(
+                doc, stock_obj, source_obj, rough_tool, fixed_axis)
+            if roughing_group.PathCount:
+                path_group.addObject(roughing_group)
+                rough_sweep = create_swept_cutter_volume(
+                    doc, roughing_group, rough_tool)
+                sweep_group.addObject(rough_sweep)
+                sweep_shapes.extend(rough_sweep.Shape.Solids)
+                total_paths += int(roughing_group.PathCount)
+                total_points += int(roughing_group.PointCount)
+                total_segments += int(rough_sweep.SegmentCount)
+                recommendations.append(
+                    "Stock roughing: {} raster paths with {}; pitch {:.3f} mm, stepdown {:.3f} mm.".format(
+                        roughing_group.PathCount, rough_tool.Label,
+                        roughing_group.ActualRasterPitch.Value,
+                        roughing_group.ActualStepdown.Value))
     for tool in unique_tools:
         face_ids = [index for index, selected in face_tool_map.items()
                     if selected.Name == tool.Name]
@@ -815,10 +836,10 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ]),
         ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
         ("ScopeLimitations", "App::PropertyStringList", [
-            "Generated paths are sampled surface-finishing candidates. Pocket clearing, adaptive roughing, offset-contour roughing, drilling cycles and tapping cycles are not generated.",
+            "Stock roughing is a coarse 2.5D sampled raster when a stock solid is supplied; pocket/adaptive offset strategies, linking moves, ramping and rest-material adaptive clearing are not generated.",
             "5-axis paths store sampled face-normal orientations; continuous simultaneous-axis interpolation and machine kinematics are not solved.",
             "Cutter sweeps use nominal cylindrical cutting envelopes and straight translation per segment; actual flute geometry and changing-axis interpolation are not modeled.",
-            "Remaining stock is a Boolean estimate based only on the supplied stock, target and generated sweeps; it is not a full rest-machining optimizer.",
+            "Remaining stock is a Boolean estimate based on supplied stock, target and generated raster/finish/drill sweeps; it is not a full rest-machining optimizer.",
             "No feeds/speeds, cutting forces, deflection, chatter, thermal, tolerance, tool-life or surface-quality optimization is performed.",
             "No machine-specific NC/G-code or postprocessor output is generated."
         ]),
