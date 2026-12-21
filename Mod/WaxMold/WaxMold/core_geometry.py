@@ -709,3 +709,100 @@ def create_split_slider_stop_collars(doc, guide_group, collar_width=8.0,
         bolts.append(fastener)
     doc.recompute()
     return group, collars, bolts
+
+
+def create_core_mount_carriage(doc, carriage_obj, bolt_diameter=5.0,
+                               radial_clearance=0.2, edge_offset=3.0,
+                               minimum_edge_distance=2.0):
+    """Create a derivative carriage plate with a four-hole core-mount pattern.
+
+    Hole centres are placed just outside the projected core bounding rectangle.
+    This is a bolt-pattern preparation feature; it does not create or validate
+    the mating core flange, bolts, threads, preload or structural capacity.
+    """
+    if carriage_obj is None or not hasattr(carriage_obj, "GuideLayout"):
+        raise ValueError("Select a WaxMold slider carriage plate.")
+    layout = carriage_obj.GuideLayout
+    core_obj = getattr(layout, "CoreInsert", None) if layout else None
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("Carriage has no linked guide layout and core.")
+    diameter, clearance, offset, edge = map(
+        float, (bolt_diameter, radial_clearance, edge_offset, minimum_edge_distance))
+    if diameter <= 0 or clearance < 0 or offset <= 0 or edge <= 0:
+        raise ValueError("Bolt diameter, pattern offset and edge distance must be positive; clearance cannot be negative.")
+    plate_shape = carriage_obj.Shape
+    core_shape = core_obj.Shape
+    if (plate_shape.isNull() or not plate_shape.isValid() or len(plate_shape.Solids) != 1 or
+            core_shape.isNull() or not core_shape.isValid() or not core_shape.Vertexes):
+        raise ValueError("Carriage and linked core must be valid single-solid geometry.")
+    axis = normalized(layout.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    core_points = [vertex.Point for vertex in core_shape.Vertexes]
+    u_values = [point.dot(u_axis) for point in core_points]
+    v_values = [point.dot(v_axis) for point in core_points]
+    u_min, u_max = min(u_values), max(u_values)
+    v_min, v_max = min(v_values), max(v_values)
+    hole_radius = 0.5*diameter + clearance
+    if offset < hole_radius + edge:
+        raise ValueError("Pattern offset is too small for the requested hole radius and edge distance.")
+    centres = [
+        u_axis*u + v_axis*v + axis*(0.5*(
+            min(point.dot(axis) for point in core_points) +
+            max(point.dot(axis) for point in core_points)) +
+            float(carriage_obj.AxialOffset.Value) + 0.5*float(carriage_obj.PlateThickness.Value))
+        for u, v in ((u_min-offset, v_min-offset), (u_min-offset, v_max+offset),
+                     (u_max+offset, v_min-offset), (u_max+offset, v_max+offset))
+    ]
+    plate_vertices = [vertex.Point for vertex in plate_shape.Vertexes]
+    pu = [point.dot(u_axis) for point in plate_vertices]
+    pv = [point.dot(v_axis) for point in plate_vertices]
+    if (min(u_values)-offset-hole_radius < min(pu)+edge-1e-7 or
+            max(u_values)+offset+hole_radius > max(pu)-edge+1e-7 or
+            min(v_values)-offset-hole_radius < min(pv)+edge-1e-7 or
+            max(v_values)+offset+hole_radius > max(pv)-edge+1e-7):
+        raise ValueError("Core-mount bolt pattern violates carriage plate edge distance; increase carriage margins.")
+    rod_radius = 0.5*float(layout.GuideDiameter.Value)
+    rod_offset = rod_radius + float(layout.LateralMargin.Value)
+    guide_centres = (u_min-rod_offset, u_max+rod_offset)
+    guide_v = 0.5*(v_min+v_max)
+    for centre in centres:
+        cu, cv = centre.dot(u_axis), centre.dot(v_axis)
+        for gu in guide_centres:
+            separation = ((cu-gu)**2 + (cv-guide_v)**2)**0.5
+            if separation <= hole_radius + 0.5*float(carriage_obj.BoreDiameter.Value) + edge:
+                raise ValueError("Core-mount bolt hole is too close to a guide-rod bore; revise the margins or pattern.")
+    result = plate_shape.copy()
+    for centre in centres:
+        cutter = Part.makeCylinder(
+            hole_radius, float(carriage_obj.PlateThickness.Value)+2e-3,
+            centre-axis*(0.5*float(carriage_obj.PlateThickness.Value)+1e-3), axis)
+        result = result.cut(cutter)
+    result = result.removeSplitter()
+    if result.isNull() or not result.isValid() or len(result.Solids) != 1:
+        raise RuntimeError("Core-mount bolt pattern did not produce one valid carriage solid.")
+    obj = doc.addObject("Part::Feature", "WaxMoldCoreMountCarriage")
+    obj.Label = "Carriage plate with core-mount pattern — {}".format(core_obj.Label)
+    obj.Shape = result
+    obj.ViewObject.ShapeColor = (0.48, 0.64, 0.76)
+    for prop, typ, value in (
+        ("BaseCarriage", "App::PropertyLink", carriage_obj),
+        ("GuideLayout", "App::PropertyLink", layout),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("BoltDiameter", "App::PropertyLength", diameter),
+        ("BoltHoleDiameter", "App::PropertyLength", 2.0*hole_radius),
+        ("BoltHoleCount", "App::PropertyInteger", 4),
+        ("PatternOffset", "App::PropertyLength", offset),
+        ("MinimumEdgeDistance", "App::PropertyLength", edge),
+        ("BoltHoleCenters", "App::PropertyVectorList", centres),
+        ("DesignStatus", "App::PropertyString",
+         "Four-hole core-mount pattern only; mating flange, fasteners and structural validation are not included."),
+    ):
+        obj.addProperty(typ, prop, "WaxMold")
+        setattr(obj, prop, value)
+    doc.recompute()
+    return obj
