@@ -456,7 +456,8 @@ try:
     check(service_blocked.AnalysisStatus == "core-removal-blocked" and
           service_blocked.BlockedObstacleCount == 1,
           "Core removal should detect an obstacle in the swept extraction path")
-\n    # Planar machining access smoke: an unobstructed approach and a blocker.
+
+    # Planar machining access smoke: an unobstructed approach and a blocker.
     machining_source = doc.addObject("Part::Feature", "MachiningSource")
     machining_source.Shape = Part.makeBox(10.0, 10.0, 2.0, App.Vector(0, 0, 0))
     machining_access = analyze_planar_machining_access(
