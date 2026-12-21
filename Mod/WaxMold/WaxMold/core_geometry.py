@@ -3152,6 +3152,7 @@ def analyze_planar_machining_directions(
     reports, summary = [], []
     accessible_total = blocked_total = holder_blocked_total = 0
     neck_blocked_total = shank_blocked_total = shank_blocked_samples_total = 0
+    transition_blocked_samples_total = 0
     failed = 0
     seen = set()
     for index, vector in enumerate(candidates, 1):
@@ -3181,11 +3182,13 @@ def analyze_planar_machining_directions(
             neck_blocked_total += int(child.NeckBlockedFaceCount)
             shank_blocked_total += int(child.ShankBlockedFaceCount)
             shank_blocked_samples_total += int(child.ShankBlockedSampleCount)
+            transition_blocked_samples_total += int(child.ShankTransitionBlockedSampleCount)
             summary.append(
-                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, shank-blocked={}, neck-blocked={}, holder-blocked={}.".format(
+                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, transition-blocked={}, shank-blocked={}, neck-blocked={}, holder-blocked={}.".format(
                     index, direction.x, direction.y, direction.z,
                     child.AnalysisStatus, child.AccessibleFaceCount,
-                    child.BlockedFaceCount, child.ShankBlockedFaceCount,
+                    child.BlockedFaceCount, child.ShankTransitionBlockedFaceCount,
+                    child.ShankBlockedFaceCount,
                     child.NeckBlockedFaceCount, child.HolderBlockedFaceCount))
         except Exception as exc:
             failed += 1
@@ -3208,6 +3211,8 @@ def analyze_planar_machining_directions(
         ("ShankTransitionLength", "App::PropertyLength", float(shank_transition_length)),
         ("ShankTransitionBlockedFaceCountTotal", "App::PropertyInteger",
          sum(int(item.ShankTransitionBlockedFaceCount) for item in reports)),
+        ("ShankTransitionBlockedSampleCountTotal", "App::PropertyInteger",
+         transition_blocked_samples_total),
         ("ToolReach", "App::PropertyLength", float(tool_reach)),
         ("EffectiveCuttingLength", "App::PropertyLength",
          float(tool_reach if flute_length is None else flute_length)),
@@ -3215,7 +3220,9 @@ def analyze_planar_machining_directions(
          float(tool_reach if flute_length is None else flute_length)),
         ("ShankDiameter", "App::PropertyLength", float(shank_diameter)),
         ("ShankLength", "App::PropertyLength",
-         max(0.0, float(tool_reach) - float(tool_reach if flute_length is None else flute_length))),
+         max(0.0, float(tool_reach) -
+             float(tool_reach if flute_length is None else flute_length) -
+             float(shank_transition_length))),
         ("ShankRadialClearance", "App::PropertyLength", float(shank_radial_clearance)),
         ("ToolReachMeaning", "App::PropertyString",
          "Total modeled exposed axial tool length from the contact point to the neck/holder transition. FluteLength is the cutting-edge portion; this is not a measured cavity depth or manufacturer tool specification."),
