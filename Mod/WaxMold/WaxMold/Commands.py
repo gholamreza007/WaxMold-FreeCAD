@@ -8,6 +8,7 @@ from .parting import create_parting_plane, create_silhouette_candidates
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts
 from .core_geometry import create_planar_face_core
+from .pull_direction import project_bbox_corners
 
 try:
     from PySide import QtGui
@@ -154,7 +155,8 @@ class CreateMoldBlankCommand:
             thickness, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            pattern_depth = obj.Shape.BoundBox.DiagonalLength
+            projection_min, projection_max = project_bbox_corners(obj.Shape.BoundBox, direction)
+            pattern_depth = projection_max - projection_min
             split_distance, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold", "Split distance from pull-side minimum (mm):",
                 pattern_depth * 0.5, 0.001, max(pattern_depth - 0.001, 0.002), 3)
