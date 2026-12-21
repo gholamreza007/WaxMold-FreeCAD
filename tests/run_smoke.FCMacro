@@ -39,6 +39,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_assembly_service_sequence,
                                    analyze_core_removal_serviceability,
                                    analyze_planar_machining_access,
+                                   analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
                                    analyze_narrow_machining_gaps,
                                    analyze_internal_radius_candidates,
@@ -485,6 +486,20 @@ try:
     check(machining_holder_blocked.HolderBlockedFaceCount >= 1 and
           machining_holder_blocked.BlockedFaceCount >= 1,
           "Planar machining access should detect a holder collision behind the cutter")
+
+    # Multi-direction machining smoke: the six principal axes should each
+    # expose at least one planar face on a simple rectangular test solid.
+    machining_directions = analyze_planar_machining_directions(
+        doc, machining_source,
+        [App.Vector(1, 0, 0), App.Vector(-1, 0, 0),
+         App.Vector(0, 1, 0), App.Vector(0, -1, 0),
+         App.Vector(0, 0, 1), App.Vector(0, 0, -1)],
+        2.0, 10.0, [], 5.0, 0.0)
+    check(machining_directions.CandidateDirectionCount == 6 and
+          machining_directions.FailedDirectionCount == 0 and
+          machining_directions.AccessibleFaceCountTotal >= 6 and
+          machining_directions.AnalysisStatus == "multi-direction-access-found",
+          "Six-axis machining screening should find accessible faces on a simple block")
 
     # Cylindrical machining feature smoke: a bored block should expose a
     # cylindrical face that the geometric classifier can inspect.
