@@ -18,6 +18,7 @@ from .auto_pull_direction import (rank_pull_directions,
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)\nfrom .opening_sequence import plan_mold_opening_sequence
 from .slider_motion_profile import create_slider_motion_profile_object
+from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -883,6 +884,85 @@ class AnalyzeSliderAssemblyMotionCommand:
 
 Gui.addCommand("WaxMold_AnalyzeSliderAssemblyMotion",
                AnalyzeSliderAssemblyMotionCommand())
+
+
+class CalculateSliderActuatorSizingCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Calculate Slider Actuator Requirements",
+            "ToolTip": "Estimate slider drive force, power, screw torque and ideal cylinder bore from a saved S-curve profile",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and len(selected) == 2 and
+                any(hasattr(obj, "Travel") for obj in selected) and
+                any(hasattr(obj, "ProfileJSON") for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            core = next((obj for obj in selected if hasattr(obj, "Travel")), None)
+            profile = next((obj for obj in selected if hasattr(obj, "ProfileJSON")), None)
+            if core is None or profile is None:
+                raise ValueError("Select one slider core and its saved S-curve motion profile.")
+            specifications = [
+                ("Other moving assembly mass, excluding core (kg):", 2.0, 0.0, 1000000000.0, 4),
+                ("Additional moving mass allowance (kg):", 0.0, 0.0, 1000000000.0, 4),
+                ("Core material density (kg/m³):", 7800.0, 1.0, 300000.0, 2),
+                ("Process resistance opposing motion (N):", 0.0, 0.0, 1000000000.0, 3),
+                ("Estimated sliding friction coefficient:", 0.15, 0.0, 10.0, 4),
+                ("Travel axis angle from horizontal (degrees):", 0.0, -90.0, 90.0, 3),
+                ("Service factor:", 1.5, 1.0, 10.0, 3),
+                ("Drive efficiency (0–1):", 0.9, 0.01, 1.0, 4),
+                ("Screw lead (mm/revolution):", 5.0, 0.001, 1000.0, 3),
+                ("Cylinder supply pressure (bar):", 6.0, 0.01, 1000.0, 3),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specifications:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Actuator sizing", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            obj, result = create_slider_actuator_sizing_object(
+                App.ActiveDocument, core, profile,
+                values[0], values[3], values[4], values[5],
+                values[6], values[7], values[8], values[9],
+                values[1], values[2])
+            report = [
+                "PRELIMINARY ACTUATOR SIZING",
+                "Core: {}".format(core.Label),
+                "Saved profile: {}".format(profile.Label),
+                "Core geometry mass estimate: {:.4f} kg".format(result["moving_mass_kg"] - values[0] - values[1]),
+                "Total moving mass: {:.4f} kg".format(result["moving_mass_kg"]),
+                "Inertia force: {:.2f} N".format(result["inertia_force_n"]),
+                "Process resistance: {:.2f} N".format(result["process_resistance_n"]),
+                "Guide friction estimate: {:.2f} N".format(result["friction_force_n"]),
+                "Gravity component: {:.2f} N".format(result["gravity_parallel_force_n"]),
+                "Design linear force: {:.2f} N".format(result["required_linear_actuator_force_n"]),
+                "Mechanical output power: {:.2f} W".format(result["mechanical_output_power_w"]),
+                "Estimated drive input power: {:.2f} W".format(result["estimated_drive_input_power_w"]),
+                "Screw output torque: {:.4f} N·m".format(result["screw"]["required_output_torque_nm"]),
+                "Screw speed: {:.2f} rpm".format(result["screw"]["required_screw_speed_rpm"]),
+                "Ideal cylinder bore: {:.2f} mm".format(result["pneumatic_cylinder"]["ideal_bore_mm"]),
+                "",
+                "Stored sizing object: {}".format(obj.Name),
+                "",
+                result["limitations"],
+            ]
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Actuator sizing", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Actuator sizing", str(exc))
+
+
+Gui.addCommand("WaxMold_CalculateSliderActuatorSizing",
+               CalculateSliderActuatorSizingCommand())
 
 
 class CreateSliderSCurveMotionProfileCommand:
