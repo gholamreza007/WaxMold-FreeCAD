@@ -94,3 +94,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Analyze Narrow Machining Gaps**: a synthetic side-open narrow slot is used to check detection of opposing planar walls closer than the selected cutter envelope. This is a geometric screening test, not full slot or tool-access validation.
 
 - **Analyze Internal Corner Radii**: a full cylindrical through-bore is used as a negative case and should not be reported as a partial internal corner-radius candidate. Runtime FreeCAD geometry behavior remains to be verified.
+
+- **Planar machining holder collision**: a test obstacle is placed in the holder envelope while remaining outside the exposed cutter corridor; the report should count a holder-blocked face.
