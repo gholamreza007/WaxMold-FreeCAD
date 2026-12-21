@@ -31,7 +31,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_core_mount_carriage,
                                    create_core_mount_flange,
                                    create_core_mount_fasteners,
-                                   analyze_slider_assembly_motion)
+                                   analyze_slider_assembly_motion,\n                                   create_slider_motion_setup)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -387,6 +387,21 @@ try:
           slider_motion_collision.CollisionEventCount > 0 and
           abs(slider_motion_collision.FirstIssuePosition.Value - 5.0) < 1e-6,
           "Slider motion analysis should locate a known mid-stroke collision")
+
+    motion_setup_test = create_slider_motion_setup(
+        doc, synthetic_core, 1.0, 9.0, 0.5, 9.5)
+    check(motion_setup_test.CoreInsert == synthetic_core and
+          abs(motion_setup_test.OperatingTravel.Value - 8.0) < 1e-8 and
+          motion_setup_test.MechanicalMinimum.Value == 0.5 and
+          motion_setup_test.MechanicalMaximum.Value == 9.5,
+          "Slider motion setup should preserve mechanical limits and operating positions")
+    slider_motion_configured = analyze_slider_assembly_motion(
+        doc, moving_group, fixed_group, 9, 0.0, motion_setup=motion_setup_test)
+    check(slider_motion_configured.AnalysisStatus == "collision" and
+          abs(slider_motion_configured.StartPosition.Value - 1.0) < 1e-8 and
+          abs(slider_motion_configured.EndPosition.Value - 9.0) < 1e-8 and
+          slider_motion_configured.MotionSetup == motion_setup_test,
+          "Motion analysis should use configured home and working positions")
     clear_group = doc.addObject("App::DocumentObjectGroup", "TestClearSliderFrame")
     clear_fixed = doc.addObject("Part::Feature", "TestClearSliderObstacle")
     clear_fixed.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
