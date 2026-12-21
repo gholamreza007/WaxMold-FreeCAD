@@ -4,7 +4,6 @@ This module proposes and ranks candidate axes. It is a directional visibility
 heuristic, not a proof of demolding or a substitute for motion/collision checks.
 """
 import FreeCAD as App
-import Part
 from .pull_direction import normalized, face_normal_at_center
 from .undercut_analysis import analyze_undercuts
 
@@ -26,18 +25,17 @@ def generate_pull_direction_candidates(shape):
         App.Vector(0, 1, 0), App.Vector(0, -1, 0),
         App.Vector(0, 0, 1), App.Vector(0, 0, -1),
     ]
-    planar = []
+    face_normals = []
     for index, face in enumerate(shape.Faces, 1):
         try:
-            # Planar faces provide stable, geometry-derived opening candidates.
-            if not isinstance(face.Surface, Part.Plane):
-                continue
+            # Use every face, including curved faces, as a geometry-derived
+            # candidate source. Curved-face center normals are only samples.
             normal = face_normal_at_center(face)
-            planar.append((float(face.Area), index, normal))
+            face_normals.append((float(face.Area), index, normal))
         except Exception:
             continue
-    planar.sort(key=lambda item: (-item[0], item[1]))
-    for area, index, normal in planar:
+    face_normals.sort(key=lambda item: (-item[0], item[1]))
+    for area, index, normal in face_normals:
         candidates.extend((normal, normal.negative()))
 
     unique = {}
@@ -66,8 +64,7 @@ def rank_pull_directions(shape, samples_per_axis=3):
     if total_area <= 1e-12:
         raise ValueError("Pattern has no measurable surface area.")
 
-    planar_face_count = sum(
-        1 for face in shape.Faces if isinstance(face.Surface, Part.Plane))
+    face_count_used = len(shape.Faces)
     results = []
     for axis in directions:
         analysis = analyze_undercuts(
@@ -98,5 +95,5 @@ def rank_pull_directions(shape, samples_per_axis=3):
     for rank, item in enumerate(results, 1):
         item["rank"] = rank
         item["candidate_direction_count"] = len(directions)
-        item["planar_face_count_used"] = planar_face_count
+        item["face_count_used"] = face_count_used
     return results
