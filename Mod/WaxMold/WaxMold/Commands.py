@@ -2664,10 +2664,28 @@ class BuildIntegratedCAMPlanCommand:
                 "Semi-finishing stock allowance (mm; 0 disables):",
                 0.0, 0.0, 20.0, 3)
             if not ok: return
+            thread_text, ok = QtGui.QInputDialog.getText(
+                None, "WaxMold — Integrated CAM",
+                "Optional tap assignments (faceIndex=thread; separated by semicolons; blank for none):",
+                text="")
+            if not ok: return
+            thread_assignments = {}
+            for entry in str(thread_text).split(";"):
+                entry = entry.strip()
+                if not entry:
+                    continue
+                if "=" not in entry:
+                    raise ValueError("Thread assignment must use faceIndex=designation.")
+                face_text, designation = entry.split("=", 1)
+                face_index = int(face_text.strip())
+                if face_index < 1 or not designation.strip():
+                    raise ValueError("Thread assignment has an invalid face index or designation.")
+                thread_assignments[face_index] = designation.strip()
             result = build_integrated_cam_plan(
                 App.ActiveDocument, source, tools, mode, fixed_axis,
                 density, stock, obstacles, semi_finish_allowance=semi_allowance,
-                direction_sample_count=direction_samples)
+                direction_sample_count=direction_samples,
+                thread_assignments=thread_assignments)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Integrated CAM",
