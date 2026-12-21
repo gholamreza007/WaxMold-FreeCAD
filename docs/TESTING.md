@@ -29,7 +29,7 @@ The macro checks:
 8. Run **Find Silhouette Edge Candidates** and inspect the highlighted B-rep edges.
 9. Run **Create Experimental Mold Blank** with conservative dimensions.
 10. To use a specific plane proposal, select both the source pattern and its WaxMold parting-plane object, then run **Create Mold Blank from Parting Plane**. Confirm generated objects appear and the source pattern was not changed.
-11. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
+11. For a generated planar core, select the core and run **Create Slider Guide Rod Layout**; enter rod diameter, lateral margin and engagement length. Inspect the two conceptual guide rods and their clearances.\n12. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
 
 ## Automated testing status
 The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions compiles the workbench Python files only; syntax success does not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
@@ -41,6 +41,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
 - Mold blank supports a user-selected pull direction and either a split fraction, an explicit distance from the minimum projected coordinate, or a validated WaxMold parting-plane proposal linked to the same source pattern. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
 - Mold blank requires exactly one valid solid.
-- Core geometry currently supports a selected planar face. Swept-envelope checks are available for explicitly supplied obstacle solids, but GUI obstacle selection is available through **Check Core Travel vs Obstacles**; multi-component assembly kinematics, guides, retainers and shutoffs are not implemented. A clear result only applies to the supplied shapes and modeled sweep.
+- Core geometry currently supports a selected planar face. A conceptual pair of guide-rod envelopes can be generated from a core using **Create Slider Guide Rod Layout**; it does not create mating bores, bushings, support plates or fasteners. Swept-envelope checks are available for explicitly supplied obstacle solids, but GUI obstacle selection is available through **Check Core Travel vs Obstacles**; multi-component assembly kinematics, guides, retainers and shutoffs are not implemented. A clear result only applies to the supplied shapes and modeled sweep.
 - Feed components are geometric primitives without validated sizing or flow simulation.
 - No wax-flow, pressure, thermal, solidification or structural simulation is implemented.
