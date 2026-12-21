@@ -25,6 +25,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_planar_machining_access,
                             create_helical_flute_centerline_preview,
                             create_helical_fluted_cutter,
+                            create_conservative_tool_collision_envelope,
                             analyze_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
@@ -1921,6 +1922,34 @@ class AnalyzeHelicalFlutedCutterCommand:
 
 Gui.addCommand("WaxMold_AnalyzeHelicalFlutedCutter",
                AnalyzeHelicalFlutedCutterCommand())
+
+
+class CreateConservativeToolEnvelopeCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Conservative Tool Collision Envelope",
+                "ToolTip": "Create a full-radius cutter envelope with radial clearance",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            report = _selected_part()
+            envelope = create_conservative_tool_collision_envelope(
+                App.ActiveDocument, report)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Collision envelope",
+                "Created a separate conservative final-position envelope.\\n"
+                "Full cutter radius plus radial clearance is retained; flute valleys are ignored.\\n"
+                "Shank, neck, holder, spindle and swept toolpath are not included.")
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Collision envelope", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateConservativeToolEnvelope",
+               CreateConservativeToolEnvelopeCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
