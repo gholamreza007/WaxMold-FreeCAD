@@ -194,3 +194,10 @@ This is not a swept approach path, surface-following CAM toolpath, rotary simula
 The **Analyze Tool Assembly Approach Sweep** command takes a generated conservative tool assembly envelope and checks each component separately while translating it from a retracted position to the final preview position along the report's approach axis. The linked source part is always checked; additional selected solid obstacles are included. The result contains one swept-envelope object per component, pairwise collision/clearance results, and red overlap markers where OpenCascade returns a valid common solid. The cutter, transition, shank, neck and holder remain separately identifiable.
 
 The path is a rigid, straight axial translation only. It does not simulate lateral cutting feed, rotation, toolpath coverage, spindle nose, machine head, unselected fixtures or machine kinematics. A clear result applies only to the selected geometry and this single approach segment. Boolean or distance failures are reported as incomplete, never as clear.
+
+
+## Polyline tool feed sweep
+
+The **Analyze Tool Assembly Polyline Feed** command checks each conservative tool-assembly component along a selected open Part wire. The wire must contain exactly one connected wire made only of straight edges, and its first vertex must coincide with the machining report's preview tip. Curved paths must be approximated explicitly by the user with line segments; disconnected, closed, duplicate-point and non-linear paths are rejected. The tool axis remains fixed while the full cutter/shank/neck/holder envelope is translated along every segment.
+
+The linked source part is checked automatically; other selected solid objects are additional obstacles. Each component receives its own compound swept envelope and pairwise collision/clearance result. This is geometric path screening, not a CAM cutting simulation: it does not model engagement, chip load, rotation, acceleration, rotary axes, machine head/spindle, fixtures not selected, or continuous machine kinematics. A clear result applies only to the exact selected polyline and modeled solids.
