@@ -2793,6 +2793,83 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
 
 
 
+
+def analyze_planar_machining_directions(
+        doc, source_obj, directions, tool_diameter, tool_reach,
+        obstacles=None, angular_tolerance=5.0, radial_clearance=0.5,
+        holder_diameter=0.0, holder_length=0.0,
+        holder_radial_clearance=0.5, volume_tolerance=1e-7):
+    """Screen planar-face access from multiple independent tool directions.
+
+    Each direction gets a full cutter/optional-holder corridor report. This
+    compares discrete candidate axes; it does not optimize arbitrary 5-axis
+    orientations or prove complete toolpath accessibility.
+    """
+    if directions is None:
+        raise ValueError("Provide at least one candidate approach direction.")
+    candidates = list(directions)
+    if not candidates:
+        raise ValueError("Provide at least one candidate approach direction.")
+    parent = doc.addObject("App::DocumentObjectGroup",
+                           "WaxMoldMultiDirectionMachiningReport")
+    parent.Label = "Multi-direction machining access screening"
+    reports, summary = [], []
+    accessible_total = blocked_total = holder_blocked_total = 0
+    failed = 0
+    seen = set()
+    for index, vector in enumerate(candidates, 1):
+        try:
+            direction = normalized(vector)
+            key = (round(direction.x, 8), round(direction.y, 8),
+                   round(direction.z, 8))
+            if key in seen:
+                summary.append("Direction {}: duplicate axis skipped.".format(index))
+                continue
+            seen.add(key)
+            child = analyze_planar_machining_access(
+                doc, source_obj, direction, tool_diameter, tool_reach,
+                obstacles, angular_tolerance, radial_clearance,
+                volume_tolerance, holder_diameter, holder_length,
+                holder_radial_clearance)
+            child.Label = "Machining access — direction {} ({:.3f}, {:.3f}, {:.3f})".format(
+                index, direction.x, direction.y, direction.z)
+            parent.addObject(child)
+            reports.append(child)
+            accessible_total += int(child.AccessibleFaceCount)
+            blocked_total += int(child.BlockedFaceCount)
+            holder_blocked_total += int(child.HolderBlockedFaceCount)
+            summary.append(
+                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, holder-blocked={}.".format(
+                    index, direction.x, direction.y, direction.z,
+                    child.AnalysisStatus, child.AccessibleFaceCount,
+                    child.BlockedFaceCount, child.HolderBlockedFaceCount))
+        except Exception as exc:
+            failed += 1
+            summary.append("Direction {}: analysis unavailable ({}).".format(
+                index, exc))
+    status = ("multi-direction-analysis-incomplete" if failed else
+              "multi-direction-access-found" if accessible_total else
+              "no-accessible-candidate-direction")
+    values = (
+        ("SourceObject", "App::PropertyLink", source_obj),
+        ("DirectionReports", "App::PropertyLinkList", reports),
+        ("CandidateDirectionCount", "App::PropertyInteger", len(seen)),
+        ("FailedDirectionCount", "App::PropertyInteger", failed),
+        ("AccessibleFaceCountTotal", "App::PropertyInteger", accessible_total),
+        ("BlockedFaceCountTotal", "App::PropertyInteger", blocked_total),
+        ("HolderBlockedFaceCountTotal", "App::PropertyInteger", holder_blocked_total),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", summary),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Discrete candidate-axis screening only. Counts are summed across directions and are not unique-face totals. No arbitrary orientation optimization, full surface coverage, continuous collision proof, machine travel/rotary limits, fixture setup, spindle geometry or CAM toolpath validation."),
+    )
+    for name, typ, value in values:
+        parent.addProperty(typ, name, "WaxMold")
+        setattr(parent, name, value)
+    doc.recompute()
+    return parent
+
+
 def analyze_cylindrical_machining_features(doc, source_obj,
                                            minimum_depth_diameter_ratio=1.0,
                                            angular_tolerance_degrees=5.0,
