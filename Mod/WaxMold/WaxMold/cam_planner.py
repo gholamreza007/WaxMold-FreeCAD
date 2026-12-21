@@ -117,6 +117,8 @@ def _tool_score(tool, feature_kind, feature):
         bore_dia = feature["diameter"]
         if diameter > bore_dia + 1e-7:
             return None
+        if feature.get("axial_length", 0.0) > float(tool.CuttingLength.Value) + 1e-7:
+            return None
         if kind == "drill":
             return 120.0 - abs(bore_dia - diameter) * 10.0
         if kind == "reamer":
@@ -241,6 +243,7 @@ def _feature_inventory(source_obj):
                                 "origin": App.Vector(surface.Center),
                                 "axial_min": min(axial_values),
                                 "axial_max": max(axial_values),
+                                "axial_length": max(axial_values) - min(axial_values),
                             })
                     elif normal.dot(radial) < 0 and not is_full_cylinder:
                         radii.append({"face_index": index,
@@ -375,43 +378,44 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
 
 
 def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
-    """Create candidate axial paths grouped by the selected drill/reamer."""
+    """Create drill then reamer candidate centerlines for recognized bores."""
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingCandidates")
     group.Label = "Drilling and reaming centerline candidates"
     tool_groups, lines, count = {}, [], 0
     for feature in bore_features:
-        tool = choose_tool_for_feature(tools, "bore", feature)
-        if tool is None or str(tool.ToolKind) not in ("drill", "reamer"):
-            lines.append("Face {}: no matching drill/reamer.".format(feature["face_index"]))
-            continue
-        axis = App.Vector(feature["axis"])
-        axis.normalize()
-        start = feature["origin"] + axis * feature["axial_max"]
-        end = feature["origin"] + axis * feature["axial_min"]
-        if (end - start).Length <= 1e-7:
-            lines.append("Face {}: axial span too small for a path.".format(feature["face_index"]))
-            continue
-        if tool.Name not in tool_groups:
-            tool_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingToolPaths")
-            tool_group.Label = "Drilling paths — {}".format(tool.Label)
-            _add_property(tool_group, "App::PropertyLink", "ToolDefinition", tool)
-            tool_groups[tool.Name] = tool_group
-            group.addObject(tool_group)
-        path = _make_path_object(
-            doc, "Bore {} — {}".format(feature["face_index"], tool.Label),
-            [start, end], [-axis, -axis], "3-axis", feature["face_index"],
-            tool, "drilling" if str(tool.ToolKind) == "drill" else "reaming")
-        if path is not None:
-            tool_groups[tool.Name].addObject(path)
-            count += 1
-            lines.append("Face {}: {} candidate with {} over {:.3f} mm.".format(
-                feature["face_index"], tool.ToolKind, tool.Label,
-                (end - start).Length))
+        for kind in ("drill", "reamer"):
+            candidates = [item for item in tools if str(item.ToolKind) == kind]
+            tool = choose_tool_for_feature(candidates, "bore", feature)
+            if tool is None:
+                continue
+            axis = App.Vector(feature["axis"])
+            axis.normalize()
+            start = feature["origin"] + axis * feature["axial_max"]
+            end = feature["origin"] + axis * feature["axial_min"]
+            if (end - start).Length <= 1e-7:
+                lines.append("Face {}: axial span too small for a path.".format(feature["face_index"]))
+                continue
+            key = (kind, tool.Name)
+            if key not in tool_groups:
+                tool_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingToolPaths")
+                tool_group.Label = "{} paths — {}".format(kind, tool.Label)
+                _add_property(tool_group, "App::PropertyLink", "ToolDefinition", tool)
+                tool_groups[key] = tool_group
+                group.addObject(tool_group)
+            path = _make_path_object(
+                doc, "Bore {} — {}".format(feature["face_index"], tool.Label),
+                [start, end], [-axis, -axis], "3-axis", feature["face_index"],
+                tool, "drilling" if kind == "drill" else "reaming")
+            if path is not None:
+                tool_groups[key].addObject(path)
+                count += 1
+                lines.append("Face {}: {} candidate with {} over {:.3f} mm.".format(
+                    feature["face_index"], kind, tool.Label, (end - start).Length))
     _add_property(group, "App::PropertyLink", "SourceObject", source_obj)
     _add_property(group, "App::PropertyInteger", "PathCount", count)
     _add_property(group, "App::PropertyStringList", "Report", lines)
     _add_property(group, "App::PropertyString", "Limitation",
-                  "Bore-axis centerline candidates only. Entry approach, drill-point geometry, breakthrough, peck cycles, thread pitch, tapping synchronization and holder access are not solved.")
+                  "Bore-axis centerline candidates only. Entry approach, drill-point geometry, breakthrough, peck cycles, actual reamer allowance, thread pitch, tapping synchronization and holder access are not solved.")
     doc.recompute()
     return group
 
