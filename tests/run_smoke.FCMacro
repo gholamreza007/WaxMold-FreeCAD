@@ -1160,6 +1160,11 @@ try:
           abs(cam_tool.Diameter.Value - 1.0) < 1e-8,
           "User-defined CAM tool definition should preserve its typed geometry")
     specialty_tools = [
+        create_tool_definition(doc, "Smoke bullnose", "bullnose-endmill", 6.0, 8.0, 12.0, 6.0,
+                               corner_radius=1.0),
+        create_tool_definition(doc, "Smoke reamer", "reamer", 3.0, 10.0, 15.0, 3.0),
+        create_tool_definition(doc, "Smoke spot drill", "spot-drill", 6.0, 8.0, 12.0, 6.0,
+                               point_angle=90.0),
         create_tool_definition(doc, "Smoke drill", "drill", 3.0, 10.0, 15.0, 3.0,
                                point_angle=118.0),
         create_tool_definition(doc, "Smoke chamfer", "chamfer-mill", 6.0, 8.0, 12.0, 6.0,
