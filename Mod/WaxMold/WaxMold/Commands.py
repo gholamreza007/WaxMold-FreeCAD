@@ -117,7 +117,7 @@ class CreatePartingPlaneCommand:
             if not ok:
                 return
             create_parting_plane(App.ActiveDocument, obj.Shape, direction,
-                                 offset=projection_min + distance)
+                                 offset=projection_min + distance, source_pattern=obj)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(None, "WaxMold", "A user-positioned plane perpendicular to the pull direction was created. Its position is recorded in document properties. This is a planar proposal, not an optimized parting surface.")
         except Exception as exc:
@@ -175,6 +175,34 @@ class CreateMoldBlankCommand:
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(None, "WaxMold", "Two mold halves created with separate pattern-half cuts. Split distance is measured from the minimum coordinate in the local pull frame. The plane remains perpendicular to the pull direction; inspect cavity continuity, clearances and mold opening.")
+        except Exception as exc:
+            QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
+
+
+class CreateMoldBlankFromPartingPlaneCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Mold Blank from Parting Plane", "ToolTip": "Generate mold halves using a selected WaxMold parting-plane proposal", "Pixmap": ""}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            plane = next((item for item in selected if hasattr(item, "DistanceFromProjectionMinimum")), None)
+            pattern = next((item for item in selected if item is not plane and hasattr(item, "Shape")), None)
+            if plane is None or pattern is None:
+                raise ValueError("Select exactly one pattern and one WaxMold parting-plane proposal.")
+            direction = plane.PullDirection
+            margin, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Local X/Y clearance / margin (mm):", 20.0, 0.1, 5000.0, 1)
+            if not ok:
+                return
+            thickness, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
+            if not ok:
+                return
+            create_two_plate_blank(App.ActiveDocument, pattern, direction, margin, thickness,
+                                   parting_plane_obj=plane)
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(None, "WaxMold", "Mold halves generated using the selected parting-plane offset. The split is still planar and perpendicular to pull; inspect the result before use.")
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
 
@@ -250,3 +278,4 @@ Gui.addCommand("WaxMold_AnalyzeDraft", AnalyzeDraftCommand())
 Gui.addCommand("WaxMold_CreatePartingPlane", CreatePartingPlaneCommand())
 Gui.addCommand("WaxMold_CreateSilhouetteCandidates", CreateSilhouetteCandidatesCommand())
 Gui.addCommand("WaxMold_CreateMoldBlank", CreateMoldBlankCommand())
+Gui.addCommand("WaxMold_CreateMoldBlankFromPartingPlane", CreateMoldBlankFromPartingPlaneCommand())
