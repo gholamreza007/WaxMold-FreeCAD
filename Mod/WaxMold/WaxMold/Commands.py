@@ -8,7 +8,7 @@ from .parting import create_parting_plane, create_silhouette_candidates, propose
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
-                            create_slider_guide_rods)
+                            create_slider_guide_rods, create_slider_rear_retainer_plate)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -376,7 +376,52 @@ class CreateSliderGuideRodsCommand:
             QtGui.QMessageBox.warning(None, "WaxMold — Slider guides", str(exc))
 
 
-Gui.addCommand("WaxMold_CreateSliderGuideRods", CreateSliderGuideRodsCommand())
+
+
+class CreateSliderRearRetainerCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Slider Rear Retainer Plate",
+                "ToolTip": "Create a conceptual rear cross-plate for a slider guide layout",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "GuideAxis"):
+                raise ValueError("Select exactly one WaxMold slider guide-rod layout group.")
+            layout = selected[0]
+            thickness, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Retainer plate thickness (mm):",
+                10.0, 0.1, 1000.0, 2)
+            if not ok:
+                return
+            side_margin, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Side margin beyond guide rods (mm):",
+                5.0, 0.1, 1000.0, 2)
+            if not ok:
+                return
+            vertical_margin, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Vertical margin around core (mm):",
+                5.0, 0.1, 1000.0, 2)
+            if not ok:
+                return
+            plate = create_slider_rear_retainer_plate(
+                App.ActiveDocument, layout, thickness, side_margin, vertical_margin)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider retainer",
+                "Created rear retainer plate: {:.2f} × {:.2f} × {:.2f} mm.\n{}"
+                .format(plate.PlateWidth.Value, plate.PlateHeight.Value,
+                        plate.PlateThickness.Value, plate.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Slider retainer", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderRearRetainer", CreateSliderRearRetainerCommand())
+\nGui.addCommand("WaxMold_CreateSliderGuideRods", CreateSliderGuideRodsCommand())
 
 Gui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
 
