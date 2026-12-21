@@ -208,7 +208,9 @@ def _tool_cutting_components(tool, start, axis):
 
 def _tool_score(tool, feature_kind, feature):
     kind = str(tool.ToolKind)
-    diameter = float(tool.Diameter.Value)
+    diameter = (float(tool.HeadDiameter.Value)
+                if kind in ("lollipop", "t-slot", "dovetail") else
+                float(tool.Diameter.Value))
     radius = float(tool.CornerRadius.Value) if hasattr(tool, "CornerRadius") else 0.0
     if feature_kind == "planar-face":
         allowed = ("flat-endmill", "ball-endmill", "bullnose-endmill")
