@@ -2649,7 +2649,10 @@ def create_helical_flute_centerline_preview(
     The machining-access analysis continues to use its conservative cutter
     envelope and never treats the spaces between flute curves as free space.
     """
-    if machining_report is None or not hasattr(machining_report, "PreviewTipPoint"):
+    if (machining_report is None or
+            not hasattr(machining_report, "PreviewTipPoint") or
+            not hasattr(machining_report, "PreviewSampleAvailable") or
+            not machining_report.PreviewSampleAvailable):
         raise ValueError("Select a machining-access report with a valid preview sample.")
     count = int(flute_count)
     pitch = float(helix_pitch)
@@ -3278,6 +3281,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("SamplesPerFaceAxis", "App::PropertyInteger", sample_divisions),
         ("SkippedFaceCount", "App::PropertyInteger", skipped),
         ("PreviewTipPoint", "App::PropertyVector", preview_tip_point if preview_tip_point is not None else App.Vector(0, 0, 0)),
+        ("PreviewSampleAvailable", "App::PropertyBool", preview_tip_point is not None),
         ("PreviewDirection", "App::PropertyVector", direction),
         ("ToolDiameter", "App::PropertyLength", diameter),
         ("FluteLength", "App::PropertyLength", flute_len),
