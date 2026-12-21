@@ -42,6 +42,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_helical_flute_centerline_preview,
                                    create_helical_fluted_cutter,
                                    create_conservative_tool_collision_envelope,
+                                   create_conservative_tool_assembly_envelope,
                                    analyze_helical_fluted_cutter,
                                    analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
@@ -490,6 +491,26 @@ try:
           abs(conservative_envelope.ToolReach.Value - machining_access.ToolReach.Value) < 1e-9 and
           "flute valleys are ignored" in conservative_envelope.GeometryMeaning,
           "Conservative cutter envelope should preserve full radius and report clearance")
+    assembly_report = analyze_planar_machining_access(
+        doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
+        obstacles=[], angular_tolerance=5.0, radial_clearance=0.0,
+        holder_diameter=8.0, holder_length=12.0,
+        tool_profile="flat", neck_diameter=4.0, neck_length=5.0,
+        flute_length=4.0, shank_diameter=3.0,
+        shank_transition_length=1.0)
+    assembly_envelope = create_conservative_tool_assembly_envelope(
+        doc, assembly_report)
+    check(assembly_envelope.Shape.isValid() and
+          assembly_envelope.MachiningReport == assembly_report and
+          assembly_envelope.ComponentEnvelopeCount == 5 and
+          len(assembly_envelope.Shape.Solids) >= 5 and
+          abs(assembly_envelope.FluteLength.Value - 4.0) < 1e-9 and
+          abs(assembly_envelope.ShankLength.Value - 5.0) < 1e-9 and
+          abs(assembly_envelope.ShankTransitionLength.Value - 1.0) < 1e-9 and
+          abs(assembly_envelope.NeckLength.Value - 5.0) < 1e-9 and
+          abs(assembly_envelope.HolderLength.Value - 12.0) < 1e-9 and
+          "neck relief/tapers are filled" in assembly_envelope.GeometryMeaning,
+          "Conservative tool assembly envelope should include cutter, transition, shank, neck and holder")
     cutter_integrity = analyze_helical_fluted_cutter(doc, helical_cutter)
     check(cutter_integrity.AnalysisStatus == "geometric-integrity-passed" and
           cutter_integrity.BRepValid and cutter_integrity.SolidCount == 1 and
