@@ -1131,6 +1131,41 @@ def analyze_core_mount_fastener_fit(doc, mount_carriage_obj, flange_obj,
     radial_gap = 0.5 * (hole_diameter - nominal)
     expected_radial_gap = 0.5 * (
         hole_diameter - float(mount_carriage_obj.BoltDiameter.Value))
+    layout = mount_carriage_obj.GuideLayout
+    layout_axis = normalized(layout.GuideAxis)
+    def cylindrical_holes(shape, expected_radius):
+        found = []
+        for face in shape.Faces:
+            surface = face.Surface
+            if (hasattr(surface, "Radius") and hasattr(surface, "Axis") and
+                    hasattr(surface, "Center") and
+                    abs(float(surface.Radius) - expected_radius) <= 1e-5):
+                found.append(surface)
+        return found
+    carriage_holes = cylindrical_holes(
+        mount_carriage_obj.Shape, 0.5*hole_diameter)
+    flange_holes = cylindrical_holes(flange_obj.Shape, 0.5*hole_diameter)
+    if len(carriage_holes) < 4 or len(flange_holes) < 4:
+        failures += 1
+        report.append("Could not identify all four cylindrical bolt-hole faces in both plates.")
+    for plate_name, surfaces in (("carriage", carriage_holes),
+                                 ("flange", flange_holes)):
+        for index, centre in enumerate(mount_carriage_obj.BoltHoleCenters, 1):
+            matches = []
+            for surface in surfaces:
+                hole_axis = normalized(surface.Axis)
+                angle = math.degrees(math.acos(max(-1.0, min(
+                    1.0, abs(hole_axis.dot(layout_axis))))))
+                offset = ((centre - surface.Center).cross(hole_axis)).Length
+                matches.append((offset, angle))
+            if not matches or min(matches, key=lambda item: item[0])[0] > radial_tol:
+                failures += 1
+                report.append("{} hole {} is not coaxial with its bolt pattern center.".format(
+                    plate_name, index))
+            elif min(matches, key=lambda item: item[0])[1] > angular_tol:
+                failures += 1
+                report.append("{} hole {} axis is not parallel to the guide axis.".format(
+                    plate_name, index))
     if radial_gap <= 0:
         failures += 1
         report.append("Bolt shank does not fit the nominal mounting-hole diameter.")
