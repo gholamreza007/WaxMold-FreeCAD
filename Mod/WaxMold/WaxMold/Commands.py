@@ -2516,10 +2516,45 @@ class CreateCAMToolDefinitionCommand:
                     min(1.0, diameter * 0.2), 0.001, diameter * 0.5 - 0.001, 3)
                 if not ok: return
             thread = ""
+            thread_pitch = 0.0
             if kind == "tap":
                 thread, ok = QtGui.QInputDialog.getText(
                     None, "WaxMold — Tool library", "Thread designation (e.g. M6x1):")
                 if not ok: return
+                thread_pitch, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Thread pitch (mm):",
+                    1.0, 0.01, 20.0, 3)
+                if not ok: return
+            included_angle = point_angle = 0.0
+            if kind in ("chamfer-mill", "dovetail"):
+                included_angle, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Included angle (degrees):",
+                    90.0 if kind == "chamfer-mill" else 60.0, 1.0, 179.0, 2)
+                if not ok: return
+            if kind in ("drill", "spot-drill"):
+                point_angle, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Point angle (degrees):",
+                    118.0 if kind == "drill" else 90.0, 1.0, 179.0, 2)
+                if not ok: return
+            neck_dia = neck_len = head_dia = head_len = 0.0
+            if kind in ("lollipop", "t-slot", "dovetail"):
+                head_dia, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Head / maximum cutting diameter (mm):",
+                    diameter, diameter * 0.1, 1000.0, 3)
+                if not ok: return
+                neck_dia, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Neck diameter (mm):",
+                    min(shank, head_dia * 0.5), 0.01, head_dia - 0.001, 3)
+                if not ok: return
+                neck_len, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Neck length (mm):",
+                    5.0, 0.01, cutting, 3)
+                if not ok: return
+                if kind == "t-slot":
+                    head_len, ok = QtGui.QInputDialog.getDouble(
+                        None, "WaxMold — Tool library", "Head thickness (mm):",
+                        2.0, 0.01, cutting - neck_len, 3)
+                    if not ok: return
             holder_dia = holder_len = 0.0
             add_holder = QtGui.QMessageBox.question(
                 None, "WaxMold — Tool library",
@@ -2538,7 +2573,11 @@ class CreateCAMToolDefinitionCommand:
             tool = create_tool_definition(
                 App.ActiveDocument, "{} Ø{}".format(kind, diameter), kind,
                 diameter, cutting, reach, shank, flutes, corner,
-                holder_dia, holder_len, thread)
+                holder_dia, holder_len, thread,
+                included_angle=included_angle, point_angle=point_angle,
+                neck_diameter=neck_dia, neck_length=neck_len,
+                head_diameter=head_dia, head_length=head_len,
+                thread_pitch=thread_pitch)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Tool library",
