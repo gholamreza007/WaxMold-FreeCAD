@@ -15,7 +15,7 @@ The macro checks:
 - Parting-plane preview, source-pattern association, and B-rep silhouette edge candidate generation. It also passes a positioned plane into mold generation and checks the retained source link and valid halves.
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
-- Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate, two plain guide bushings and swept-envelope collision/clearance checks.
+- Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate, two plain guide bushings, two adjustable stop-collar layout solids and swept-envelope collision/clearance checks.
 - Cylindrical feed primitive creation.
 
 ## Manual GUI smoke test
@@ -50,3 +50,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - The carriage is a conceptual cross-plate with two guide bores. Core attachment bolts, bushings, load rating and stress/deflection verification are not implemented.
 
 - **Create Slider Guide Bushings**: select the generated carriage plate and enter radial running clearance to the rod, radial clearance to the carriage bore and optional axial extension. The result is a pair of conceptual annular bushings, not a production bearing specification.
+
+- **Create Slider Stroke Stop Collars**: select the guide-layout group and enter collar width, radial wall, rod clearance and offset beyond the modeled full stroke. The pair is a geometric stop-position proposal only; no locking mechanism or impact rating is included.
