@@ -460,7 +460,7 @@ try:
           machining_access.AnalysisStatus == "machining-access-clear",
           "Planar machining access should find an unobstructed top face")
     machining_obstacle = doc.addObject("Part::Feature", "MachiningObstacle")
-    machining_obstacle.Shape = Part.makeBox(4.0, 4.0, 5.0, App.Vector(3, 3, -8))
+    machining_obstacle.Shape = Part.makeBox(4.0, 4.0, 5.0, App.Vector(3, 3, 3))
     machining_blocked = analyze_planar_machining_access(
         doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
         [machining_obstacle], 5.0, 0.0)
