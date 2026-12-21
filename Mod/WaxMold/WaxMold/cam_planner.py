@@ -478,91 +478,151 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         raise ValueError("At least one user-defined WaxMold tool is required.")
     if source_obj.Shape.isNull() or not source_obj.Shape.isValid() or not source_obj.Shape.Solids:
         raise ValueError("Target must be valid solid geometry.")
+    mode = str(axis_mode).lower()
+    if mode not in ("3-axis", "5-axis"):
+        raise ValueError("Axis mode must be 3-axis or 5-axis.")
     planar, curved, bores, radii = _feature_inventory(source_obj)
     cyl_report = analyze_cylindrical_machining_features(doc, source_obj)
-    gap_report = analyze_narrow_machining_gaps(
-        doc, source_obj, min(float(item.Diameter.Value) for item in tool_list), 0.0)
-    radius_tool = min(float(item.Diameter.Value) for item in tool_list)
-    radius_profile = "ball"
+    min_diameter = min(float(item.Diameter.Value) for item in tool_list)
+    gap_report = analyze_narrow_machining_gaps(doc, source_obj, min_diameter, 0.0)
     radius_report = analyze_internal_radius_candidates(
-        doc, source_obj, radius_tool, tool_profile=radius_profile)
+        doc, source_obj, min_diameter, tool_profile="ball")
+
     plan = doc.addObject("App::DocumentObjectGroup", "WaxMoldIntegratedCAMPlan")
     plan.Label = "Integrated CAM planning — {}".format(source_obj.Label)
-    operations, recommendations, selected_tools = [], [], []
-    # Surface finishing: each face gets the best compatible tool from the user library.
+    recommendations, face_tool_map = [], {}
     for index, face in planar:
         tool = choose_tool_for_feature(tool_list, "planar-face", {"face_index": index})
         if tool is not None:
-            selected_tools.append(tool)
-            recommendations.append("Face {}: planar finishing candidate with {}.".format(
-                index, tool.Label))
-    for index, face in curved:
-        tool = choose_tool_for_feature(tool_list, "curved-face", {"face_index": index})
-        if tool is not None:
-            selected_tools.append(tool)
-            recommendations.append("Face {}: curved-surface finishing candidate with {}.".format(
-                index, tool.Label))
+            face_tool_map[index] = tool
+            recommendations.append("Face {}: planar finishing candidate with {}.".format(index, tool.Label))
+        else:
+            recommendations.append("Face {}: no compatible planar-finishing tool.".format(index))
+    if mode == "5-axis":
+        for index, face in curved:
+            tool = choose_tool_for_feature(tool_list, "curved-face", {"face_index": index})
+            if tool is not None:
+                face_tool_map[index] = tool
+                recommendations.append("Face {}: curved finishing candidate with {}.".format(index, tool.Label))
+            else:
+                recommendations.append("Face {}: no compatible 5-axis surface tool.".format(index))
+    else:
+        recommendations.extend(
+            "Face {}: curved surface excluded from fixed-axis 3-axis finishing.".format(index)
+            for index, face in curved)
     for feature in bores:
         tool = choose_tool_for_feature(tool_list, "bore", feature)
-        recommendations.append("Face {}: bore diameter {:.3f} mm — {}.".format(
+        recommendations.append("Face {}: bore Ø{:.3f} mm — {}.".format(
             feature["face_index"], feature["diameter"],
-            "use {}".format(tool.Label) if tool else "no compatible drill/reamer in tool library"))
+            "candidate {}".format(tool.Label) if tool else "no compatible drill/reamer/tap definition"))
     for feature in radii:
         tool = choose_tool_for_feature(tool_list, "internal-radius", feature)
         recommendations.append("Face {}: internal radius {:.3f} mm — {}.".format(
             feature["face_index"], feature["radius"],
-            "use {}".format(tool.Label) if tool else "no compatible corner tool"))
-    mode = str(axis_mode).lower()
-    # Generate paths for planar faces in 3-axis, or sampled surface normals in 5-axis.
-    primary_tool = None
-    if mode == "3-axis":
-        primary_tool = next((item for item in tool_list
-                             if str(item.ToolKind) in (
-                                 "flat-endmill", "ball-endmill", "bullnose-endmill")), None)
-    else:
-        primary_tool = next((item for item in tool_list
-                             if str(item.ToolKind) in (
-                                 "ball-endmill", "bullnose-endmill", "lollipop")), None)
-    if primary_tool is None:
-        raise ValueError("No tool in the library matches the selected axis mode.")
-    paths = generate_surface_finish_paths(
-        doc, source_obj, primary_tool, mode, fixed_axis,
-        sample_density, angular_tolerance_degrees)
-    plan.addObject(paths)
-    operations.append(paths)
-    sweep = create_swept_cutter_volume(doc, paths, primary_tool)
-    plan.addObject(sweep)
+            "candidate {}".format(tool.Label) if tool else "no compatible corner tool"))
+
+    path_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldCAMToolpathSet")
+    path_group.Label = "Generated CAM surface-finish paths"
+    sweep_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldCAMCutterSweeps")
+    sweep_group.Label = "Generated cutter swept volumes"
+    unique_tools = []
+    for tool in face_tool_map.values():
+        if tool.Name not in [item.Name for item in unique_tools]:
+            unique_tools.append(tool)
+    sweep_shapes = []
+    total_paths = total_points = total_segments = 0
+    for tool in unique_tools:
+        face_ids = [index for index, selected in face_tool_map.items()
+                    if selected.Name == tool.Name]
+        tool_paths = generate_surface_finish_paths(
+            doc, source_obj, tool, mode, fixed_axis, sample_density,
+            angular_tolerance_degrees, 5000, face_ids)
+        path_group.addObject(tool_paths)
+        total_paths += int(tool_paths.PathCount)
+        total_points += int(tool_paths.PointCount)
+        if tool_paths.PathCount:
+            tool_sweep = create_swept_cutter_volume(doc, tool_paths, tool)
+            sweep_group.addObject(tool_sweep)
+            sweep_shapes.extend(tool_sweep.Shape.Solids)
+            total_segments += int(tool_sweep.SegmentCount)
+    if not total_paths:
+        raise ValueError("No surface-finishing paths could be generated for this mode and tool library.")
+    combined_sweep = doc.addObject("Part::Feature", "WaxMoldCombinedCutterSweep")
+    combined_sweep.Label = "Combined cutter sweep — all generated paths"
+    combined_sweep.Shape = Part.makeCompound(sweep_shapes)
+    _add_property(combined_sweep, "App::PropertyLink", "ToolpathGroup", path_group)
+    _add_property(combined_sweep, "App::PropertyInteger", "SegmentCount", total_segments)
+    sweep_group.addObject(combined_sweep)
+    plan.addObject(path_group)
+    plan.addObject(sweep_group)
+
     rest_report = None
     if stock_obj is not None:
-        rest_report = analyze_remaining_stock(doc, stock_obj, source_obj, sweep)
+        rest_report = analyze_remaining_stock(doc, stock_obj, source_obj, combined_sweep)
         plan.addObject(rest_report)
     plan.addObject(cyl_report)
     plan.addObject(gap_report)
     plan.addObject(radius_report)
+
+    collision_lines, collision_count, unavailable = [], 0, 0
+    for obstacle in obstacles or []:
+        if obstacle in (source_obj, stock_obj, plan):
+            continue
+        if not hasattr(obstacle, "Shape") or obstacle.Shape.isNull():
+            continue
+        try:
+            common = combined_sweep.Shape.common(obstacle.Shape)
+            overlap = float(common.Volume) if not common.isNull() else 0.0
+            distance = float(combined_sweep.Shape.distToShape(obstacle.Shape)[0])
+            if overlap > 1e-7:
+                collision_count += 1
+                collision_lines.append("{}: collision, overlap {:.6g} mm^3".format(obstacle.Label, overlap))
+            else:
+                collision_lines.append("{}: no cutter-envelope intersection; distance {:.6g} mm".format(
+                    obstacle.Label, distance))
+        except Exception as exc:
+            unavailable += 1
+            collision_lines.append("{}: check unavailable ({})".format(obstacle.Label, exc))
+    collision_report = doc.addObject("App::DocumentObjectGroup", "WaxMoldCAMCollisionReport")
+    collision_report.Label = "CAM selected-obstacle screening"
+    for name, kind, value in (
+        ("SweptCutterVolume", "App::PropertyLink", combined_sweep),
+        ("CollisionCount", "App::PropertyInteger", collision_count),
+        ("UnavailableCheckCount", "App::PropertyInteger", unavailable),
+        ("AnalysisStatus", "App::PropertyString",
+         "collision" if collision_count else "incomplete" if unavailable else "clear-for-selected-obstacles"),
+        ("Report", "App::PropertyStringList", collision_lines),
+        ("Limitation", "App::PropertyString",
+         "Only the generated nominal cutter sweep is checked against selected obstacle solids. The holder, spindle, and changing-axis interpolation are not included."),
+    ):
+        _add_property(collision_report, kind, name, value)
+    plan.addObject(collision_report)
+
     props = (
         ("SourceObject", "App::PropertyLink", source_obj),
-        ("StockObject", "App::PropertyLink", stock_obj) if stock_obj else
-            ("StockObject", "App::PropertyLink", None),
+        ("StockObject", "App::PropertyLink", stock_obj),
         ("AxisMode", "App::PropertyString", mode),
-        ("PrimaryTool", "App::PropertyLink", primary_tool),
-        ("OperationCount", "App::PropertyInteger", len(operations)),
+        ("PrimaryTool", "App::PropertyLink", unique_tools[0] if unique_tools else None),
+        ("ToolpathGroup", "App::PropertyLink", path_group),
+        ("SweptCutterGroup", "App::PropertyLink", sweep_group),
+        ("CollisionReport", "App::PropertyLink", collision_report),
+        ("OperationCount", "App::PropertyInteger", len(unique_tools)),
         ("PlanarFaceCount", "App::PropertyInteger", len(planar)),
         ("CurvedFaceCount", "App::PropertyInteger", len(curved)),
         ("BoreCandidateCount", "App::PropertyInteger", len(bores)),
-        ("SelectedToolCount", "App::PropertyInteger", len(set(
-            item.Name for item in selected_tools + [primary_tool]))),
-        ("GeneratedPathCount", "App::PropertyInteger", paths.PathCount),
-        ("CutterSweepSegmentCount", "App::PropertyInteger", sweep.SegmentCount),
+        ("SelectedToolCount", "App::PropertyInteger", len(unique_tools)),
+        ("GeneratedPathCount", "App::PropertyInteger", total_paths),
+        ("GeneratedPointCount", "App::PropertyInteger", total_points),
+        ("CutterSweepSegmentCount", "App::PropertyInteger", total_segments),
         ("RemainingStockReport", "App::PropertyLink", rest_report),
         ("OperationRecommendations", "App::PropertyStringList", recommendations),
-        ("AnalysisStatus", "App::PropertyString",
-         "cam-candidate-plan-generated" if paths.PathCount else "no-toolpaths-generated"),
+        ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
         ("ScopeLimitations", "App::PropertyStringList", [
-            "This planner generates sampled surface-finishing paths only; pocket clearing, adaptive roughing, true rest machining and drilling cycles are not automatically generated.",
-            "5-axis paths contain sampled surface-normal tool-axis vectors; there is no machine kinematic solver or continuous simultaneous-axis collision proof.",
-            "The cutter sweep uses conservative cylindrical cutting envelopes and straight translation per segment; it is not exact flute geometry.",
-            "Remaining stock is a Boolean estimate based on the supplied stock, part and cutter sweep; unmodeled operations are not included.",
-            "No feed/speed, cutting-force, deflection, chatter, thermal, tolerance, tool-life or surface-quality optimization is performed.",
+            "Generated paths are sampled surface-finishing candidates. Pocket clearing, adaptive roughing, offset-contour roughing, drilling cycles and tapping cycles are not generated.",
+            "5-axis paths store sampled face-normal orientations; continuous simultaneous-axis interpolation and machine kinematics are not solved.",
+            "Cutter sweeps use nominal cylindrical cutting envelopes and straight translation per segment; actual flute geometry and changing-axis interpolation are not modeled.",
+            "Remaining stock is a Boolean estimate based only on the supplied stock, target and generated sweeps; it is not a full rest-machining optimizer.",
+            "No feeds/speeds, cutting forces, deflection, chatter, thermal, tolerance, tool-life or surface-quality optimization is performed.",
             "No machine-specific NC/G-code or postprocessor output is generated."
         ]),
     )
@@ -570,3 +630,4 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         _add_property(plan, prop_type, name, value)
     doc.recompute()
     return plan
+
