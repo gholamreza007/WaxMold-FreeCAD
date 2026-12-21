@@ -90,3 +90,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 - **Analyze Cylindrical Machining Features**: select one source solid and choose the deep-bore L/D threshold and normal tolerance. Smoke test uses a box with a cylindrical through-bore and checks that a probable internal cylindrical face is identified. This does not prove blind/through-hole classification or tool reachability.\n
 - Cylindrical feature smoke cases include a simple through-bore, a simple blind bore, and a cutter-diameter mismatch. These tests are authored for FreeCAD execution; they have not been run in this environment.
+
+- **Analyze Narrow Machining Gaps**: a synthetic side-open narrow slot is used to check detection of opposing planar walls closer than the selected cutter envelope. This is a geometric screening test, not full slot or tool-access validation.
