@@ -4227,9 +4227,7 @@ class AnalyzePreloadedSliderJointCommand:
             mx = ask("Separating moment about local U (N·mm):", 0.0)
             my = ask("Separating moment about local V (N·mm):", 0.0)
             pattern = rectangular_bolt_pattern(width, height, columns, rows)
-            positions = [(center + axis_u*x + axis_v*y).sub(center)
-                         for x, y in pattern]
-            local_positions = [(point.x, point.y) for point in positions]
+            local_positions = pattern
             result = analyze_preloaded_bolt_joint(
                 local_positions, preload, bolt_k, member_k, force, (mx, my))
             obj = create_preloaded_joint_assessment_object(
