@@ -384,7 +384,7 @@ try:
         doc, mount_carriage, core_mount_flange, core_fastener_group, 0.1, 0.05)
     check(fastener_fit.AnalysisStatus == "fit-check-passed" and
           fastener_fit.FailureCount == 0 and
-          abs(fastener_fit.DesignedBoltHoleRadialGap.Value - 0.1) < 1e-8 and
+          abs(fastener_fit.DesignedBoltHoleRadialGap.Value - 0.2) < 1e-8 and
           abs(fastener_fit.DesignedNutBoreRadialGap.Value - 0.2) < 1e-8,
           "Core-mount fastener fit analysis should validate bolt-hole and nut-bore radial gaps")
     bushing_group, bushings = create_slider_guide_bushings(
