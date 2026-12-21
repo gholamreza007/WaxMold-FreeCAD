@@ -4,6 +4,7 @@ This module proposes and ranks candidate axes. It is a directional visibility
 heuristic, not a proof of demolding or a substitute for motion/collision checks.
 """
 import FreeCAD as App
+import Part
 from .pull_direction import normalized, face_normal_at_center
 from .undercut_analysis import analyze_undercuts
 
@@ -29,8 +30,7 @@ def generate_pull_direction_candidates(shape, max_face_normals=12):
     for index, face in enumerate(shape.Faces, 1):
         try:
             # Planar faces provide stable, geometry-derived opening candidates.
-            surface_name = face.Surface.__class__.__name__.lower()
-            if "plane" not in surface_name:
+            if not isinstance(face.Surface, Part.Plane):
                 continue
             normal = face_normal_at_center(face)
             planar.append((float(face.Area), index, normal))
