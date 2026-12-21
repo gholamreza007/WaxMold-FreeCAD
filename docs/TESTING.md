@@ -14,7 +14,7 @@ The macro checks:
 - Pull-direction draft screening.
 - Parting-plane preview creation.
 - Experimental two-plate blank Boolean operations.
-- Shrinkage factor arithmetic.
+- Separate wax/alloy shrinkage compensation arithmetic.
 - Core-action planning metadata.
 - Cylindrical feed primitive creation.
 
