@@ -152,3 +152,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Independent neck-relief location**: the smoke macro sets a non-default axial offset and checks that both single-direction and multi-direction reports preserve it. The relief must remain entirely within the cylindrical neck portion before the neck-to-shank taper. CI syntax compilation does not execute the FreeCAD B-rep fillet or collision operations.
 
 - Invalid relief configuration coverage: negative axial offset and a nonzero relief fillet without an enabled relief section must both raise `ValueError` before any B-rep access analysis is created.
+
+
+- **Helical flute preview**: create a preview from a clear planar machining report; verify the requested number of separate wires, positive pitch metadata, no solid geometry, and rejection of an invalid flute count. This is a syntax/smoke test definition; actual FreeCAD execution is required to validate the Part helix kernel behavior and display placement.
