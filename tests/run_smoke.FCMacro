@@ -68,7 +68,8 @@ from WaxMold.feed_system import make_cylindrical_feed
 from WaxMold.slider_bolt_group import (
     extract_bolt_hole_pattern, group_bolt_hole_radius_bands)
 from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
-from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,\n                                             analyze_nonlinear_preloaded_bolt_joint)
+from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,
+                                             analyze_nonlinear_preloaded_bolt_joint)
 
 
 def face_normal_z(face):
