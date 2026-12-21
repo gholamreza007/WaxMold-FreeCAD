@@ -60,7 +60,7 @@ def plan_s_curve_motion(stroke, maximum_velocity, maximum_acceleration,
     else:
         tv = 0.0
         q_accel = distance * jmax / (amax * amax)
-        if q_accel >= 2.0:
+        if vmax >= velocity_at_amax and q_accel >= 2.0:
             tj = tj_at_amax
             ratio = (-3.0 + math.sqrt(1.0 + 4.0 * q_accel)) / 2.0
             ta = tj * ratio
