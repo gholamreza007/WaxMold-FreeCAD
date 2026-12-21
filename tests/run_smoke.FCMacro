@@ -36,7 +36,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_slider_guide_alignment,
                                    analyze_core_mount_fastener_fit,
                                    analyze_core_mount_socket_access,
-                                   analyze_assembly_service_sequence,
+                                   analyze_assembly_service_sequence,\n                                   analyze_core_removal_serviceability,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -425,7 +425,33 @@ try:
     check(sequence_blocked.AnalysisStatus == "sequence-blocked" and
           sequence_blocked.BlockedStepCount == 1,
           "Assembly sequence should detect a prior component blocking the insertion corridor")
-    bushing_group, bushings = create_slider_guide_bushings(
+
+    # Core extraction serviceability: a clear corridor passes, while an
+    # obstacle intersecting the swept path must block removal.
+    service_core = doc.addObject("Part::Feature", "ServiceCore")
+    service_core.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(0, 0, 0))
+    service_core.addProperty("App::PropertyVector", "TravelDirection", "WaxMold")
+    service_core.TravelDirection = App.Vector(0, 0, 1)
+    service_core.addProperty("App::PropertyLength", "Travel", "WaxMold")
+    service_core.Travel = 20.0
+    service_clear_obstacle = doc.addObject("Part::Feature", "ServiceClearObstacle")
+    service_clear_obstacle.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(5, 5, 5))
+    service_clear = analyze_core_removal_serviceability(
+        doc, service_core, App.Vector(1, 0, 0), 10.0,
+        [service_clear_obstacle], None, 0.5)
+    check(service_clear.AnalysisStatus == "core-removal-clear" and
+          service_clear.BlockedObstacleCount == 0 and
+          service_clear.CoreInsert == service_core,
+          "Core removal should pass when the selected extraction corridor is clear")
+    service_blocker = doc.addObject("Part::Feature", "ServicePathBlocker")
+    service_blocker.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(5, 0, 0))
+    service_blocked = analyze_core_removal_serviceability(
+        doc, service_core, App.Vector(1, 0, 0), 10.0,
+        [service_blocker], None, 0.5)
+    check(service_blocked.AnalysisStatus == "core-removal-blocked" and
+          service_blocked.BlockedObstacleCount == 1,
+          "Core removal should detect an obstacle in the swept extraction path")
+\n    bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
     check(len(bushings) == 2 and len(bushing_group.Group) == 2,
           "Slider guide bushing layout should create two bushings")
