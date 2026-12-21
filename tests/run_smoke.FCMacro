@@ -471,7 +471,8 @@ try:
     machining_blocked = analyze_planar_machining_access(
         doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
         [machining_obstacle], 5.0, 0.0)
-    check(machining_blocked.BlockedFaceCount >= 1 and
+    check(machining_blocked.BlockedSampleCount >= 1 and
+          machining_blocked.PartiallyAccessibleFaceCount >= 1 and
           machining_blocked.AnalysisStatus == "machining-access-blocked",
           "Planar machining access should detect an obstacle in the cutter corridor")
 
@@ -484,7 +485,8 @@ try:
         doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
         [machining_holder_obstacle], 5.0, 0.0, 1e-7, 8.0, 5.0, 0.0)
     check(machining_holder_blocked.HolderBlockedFaceCount >= 1 and
-          machining_holder_blocked.BlockedFaceCount >= 1,
+          machining_holder_blocked.HolderBlockedSampleCount >= 1 and
+          machining_holder_blocked.PartiallyAccessibleFaceCount >= 1,
           "Planar machining access should detect a holder collision behind the cutter")
 
     # Non-flat cutter profiles: ball-nose and bullnose envelopes must
