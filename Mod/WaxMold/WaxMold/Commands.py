@@ -6,7 +6,7 @@ from .validation import validate_shape
 from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
-from .undercut_analysis import analyze_undercuts, create_undercut_review_object
+from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import create_planar_face_core
 from .pull_direction import project_bbox_corners
 
@@ -224,17 +224,20 @@ class AnalyzeUndercutsCommand:
             if not ok:
                 return
             result = analyze_undercuts(obj.Shape, direction, divisions)
-            review_obj = None
+            region_objects = []
             if result["potential_side_action_faces"]:
-                review_obj = create_undercut_review_object(App.ActiveDocument, obj, result)
+                region_objects = create_undercut_region_objects(App.ActiveDocument, obj, result)
                 Gui.activeDocument().activeView().fitAll()
             faces = ", ".join(str(i) for i in result["potential_side_action_faces"]) or "None"
             report = ["WaxMold — Directional undercut screening", "Object: {}".format(obj.Label),
                       "Faces checked: {}".format(result["face_count"]),
                       "Ray samples: {}".format(result["sample_count"]),
-                      "Potential side-action faces: {}".format(faces), "", result["note"]]
-            if review_obj is not None:
-                report.insert(4, "Review geometry created: {}".format(review_obj.Label))
+                      "Potential side-action faces: {}".format(faces),
+                      "Connected candidate regions: {}".format(len(region_objects))]
+            for region in region_objects:
+                report.append("Region {}: faces [{}], area {:.3f} mm²".format(
+                    region.RegionId, region.CandidateFaceIndices, region.Area.Value))
+            report.extend(["", result["note"]])
             QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
