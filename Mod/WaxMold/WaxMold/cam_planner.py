@@ -106,6 +106,7 @@ def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
             setattr(obj, name, kind)
         else:
             _add_property(obj, prop_type, name, value)
+    validate_tool_definition(obj)
     doc.recompute()
     return obj
 
@@ -134,6 +135,22 @@ def validate_tool_definition(tool):
         raise ValueError("{} requires a valid point angle.".format(kind))
     if kind in ("chamfer-mill", "dovetail") and not 0 < float(tool.IncludedAngle.Value) < 180:
         raise ValueError("{} requires a valid included angle.".format(kind))
+    if kind == "ball-endmill" and float(tool.CuttingLength.Value) < 0.5 * float(tool.Diameter.Value):
+        raise ValueError("Ball-endmill cutting length must include its spherical head radius.")
+    if kind in ("drill", "spot-drill", "chamfer-mill"):
+        angle = (float(tool.PointAngle.Value) if kind in ("drill", "spot-drill")
+                 else float(tool.IncludedAngle.Value))
+        cone_length = (0.5 * float(tool.Diameter.Value) /
+                       max(math.tan(math.radians(angle * 0.5)), 1e-8))
+        if cone_length > float(tool.CuttingLength.Value) + 1e-7:
+            raise ValueError("{} point/cone exceeds cutting length.".format(kind))
+    if kind == "dovetail":
+        half_angle = math.radians(0.5 * float(tool.IncludedAngle.Value))
+        taper_length = (0.5 * (float(tool.HeadDiameter.Value) -
+                               float(tool.NeckDiameter.Value)) /
+                        max(math.tan(half_angle), 1e-8))
+        if taper_length + float(tool.NeckLength.Value) > float(tool.CuttingLength.Value) + 1e-7:
+            raise ValueError("Dovetail taper and neck exceed cutting length.")
     if kind in ("lollipop", "t-slot", "dovetail"):
         head = float(tool.HeadDiameter.Value)
         neck = float(tool.NeckDiameter.Value)
