@@ -12,6 +12,7 @@ from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane, create_manual_parting_plane_from_face
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
+from .parting_optimizer import rank_planar_parting_candidates
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
@@ -2840,3 +2841,52 @@ class CreateManualPartingPlaneFromFaceCommand:
 
 Gui.addCommand("WaxMold_CreateManualPartingPlaneFromFace",
                CreateManualPartingPlaneFromFaceCommand())
+
+
+class RankAutomaticPartingCandidatesCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Rank Automatic Parting Candidates",
+            "ToolTip": "Generate and rank planar split candidates along a chosen pull direction",
+            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            source = _selected_part()
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            count, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Automatic parting",
+                "Number of planar candidates to evaluate:", 9, 1, 40, 1)
+            if not ok:
+                return
+            proposals, ranked = rank_planar_parting_candidates(
+                App.ActiveDocument, source, direction, count)
+            best = ranked[0]
+            Gui.activeDocument().activeView().fitAll()
+            lines = [
+                "Candidates created: {}".format(len(proposals)),
+                "Best heuristic candidate: #1",
+                "Volume balance ratio: {:.4f}".format(best["balance"]),
+                "Section edge length: {:.3f} mm".format(best["section_length"]),
+                "Score: {:.5f}".format(best["score"]),
+                "",
+                "Ranking uses volume balance and section-edge length only. "
+                "It does not yet prove demolding, undercut-free opening, "
+                "slider requirements or manufacturing suitability."
+            ]
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Automatic parting candidates",
+                "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Automatic parting", str(exc))
+
+
+Gui.addCommand("WaxMold_RankAutomaticPartingCandidates",
+               RankAutomaticPartingCandidatesCommand())
