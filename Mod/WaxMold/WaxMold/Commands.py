@@ -1060,7 +1060,11 @@ class SliderLiveMotionPreviewCommand:
                 App.ActiveDocument, moving, fixed, cores[0],
                 setups[0] if setups else None)
             Gui.activeDocument().activeView().fitAll()
-            _SliderMotionDialog(preview).exec_()
+            dialog = _SliderMotionDialog(preview)
+            if hasattr(dialog, "exec"):
+                dialog.exec()
+            else:
+                dialog.exec_()
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Live motion", str(exc))
 
