@@ -3083,7 +3083,7 @@ def analyze_planar_machining_directions(
     parent.Label = "Multi-direction machining access screening"
     reports, summary = [], []
     accessible_total = blocked_total = holder_blocked_total = 0
-    neck_blocked_total = shank_blocked_total = 0
+    neck_blocked_total = shank_blocked_total = shank_blocked_samples_total = 0
     failed = 0
     seen = set()
     for index, vector in enumerate(candidates, 1):
@@ -3111,6 +3111,7 @@ def analyze_planar_machining_directions(
             holder_blocked_total += int(child.HolderBlockedFaceCount)
             neck_blocked_total += int(child.NeckBlockedFaceCount)
             shank_blocked_total += int(child.ShankBlockedFaceCount)
+            shank_blocked_samples_total += int(child.ShankBlockedSampleCount)
             summary.append(
                 "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, shank-blocked={}, neck-blocked={}, holder-blocked={}.".format(
                     index, direction.x, direction.y, direction.z,
@@ -3134,12 +3135,15 @@ def analyze_planar_machining_directions(
         ("HolderBlockedFaceCountTotal", "App::PropertyInteger", holder_blocked_total),
         ("NeckBlockedFaceCountTotal", "App::PropertyInteger", neck_blocked_total),
         ("ShankBlockedFaceCountTotal", "App::PropertyInteger", shank_blocked_total),
+        ("ShankBlockedSampleCountTotal", "App::PropertyInteger", shank_blocked_samples_total),
         ("ToolReach", "App::PropertyLength", float(tool_reach)),
         ("EffectiveCuttingLength", "App::PropertyLength",
          float(tool_reach if flute_length is None else flute_length)),
         ("FluteLength", "App::PropertyLength",
          float(tool_reach if flute_length is None else flute_length)),
         ("ShankDiameter", "App::PropertyLength", float(shank_diameter)),
+        ("ShankLength", "App::PropertyLength",
+         max(0.0, float(tool_reach) - float(tool_reach if flute_length is None else flute_length))),
         ("ShankRadialClearance", "App::PropertyLength", float(shank_radial_clearance)),
         ("ToolReachMeaning", "App::PropertyString",
          "Total modeled exposed axial tool length from the contact point to the neck/holder transition. FluteLength is the cutting-edge portion; this is not a measured cavity depth or manufacturer tool specification."),
