@@ -106,3 +106,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 ## Cutter-profile internal-radius checks
 - The smoke macro confirms that flat, ball and bullnose profiles expose the expected corner-contact radii, while a full cylindrical through-bore remains excluded. It does not establish actual machining accessibility or shank clearance.
+
+
+## Tool-neck interference smoke test
+- A synthetic obstacle placed behind the exposed cutter corridor must be classified as a neck collision, separately from cutter and holder collisions. This validates modeled cylinder placement only; the macro must run inside FreeCAD for runtime validation.
