@@ -86,3 +86,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 - `analyze_cylindrical_machining_features`: identifies cylindrical B-rep faces, classifies likely internal bores by face-normal/radial orientation, and reports diameter, axial vertex span and L/D ratio. The classification is heuristic and cannot reliably determine blind/through-hole topology or prove drill accessibility.\n
 - Cylindrical machining feature screening now attempts conservative blind/through classification from adjacent planar end faces and checks an optional cutter diameter against bore diameter minus radial clearance. Complex intersecting/counterbored features remain ambiguous.
+
+- `analyze_narrow_machining_gaps`: screens opposing planar face pairs for gaps smaller than a selected cutter diameter plus radial-clearance envelope. It reports narrow-gap candidates, not definitive slot features; thin walls and other opposing geometry may also qualify.
