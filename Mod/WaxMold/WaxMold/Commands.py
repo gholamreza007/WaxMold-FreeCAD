@@ -2622,7 +2622,7 @@ class BuildIntegratedCAMPlanCommand:
     def GetResources(self):
         return {"MenuText": "Build Integrated CAM Plan",
                 "ToolTip": "Select target solid first, then WaxMold tools and optional stock/obstacles; generate an integrated 3/5-axis CAM candidate plan",
-                "Pixmap": "Path_Job"}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
