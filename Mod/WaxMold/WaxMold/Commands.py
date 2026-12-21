@@ -27,7 +27,8 @@ from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
-                                extract_bolt_hole_pattern)
+                                extract_bolt_hole_pattern,
+                                group_bolt_hole_radius_bands)
 from .slider_plate_bending import (analyze_simply_supported_plate,
                                    create_plate_bending_assessment_object,
                                    analyze_plate_with_bolt_springs,
@@ -4375,32 +4376,7 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                 if not raw_holes:
                     raise ValueError(
                         "No cylindrical hole candidates matched the diameter range and plate-normal direction.")
-                # Counterbores and stepped holes can expose multiple radii on
-                # one axis. Collapse them to one fastener center while keeping
-                # every radius band in the audit metadata.
-                detected_holes = []
-                for candidate in raw_holes:
-                    group = next((item for item in detected_holes
-                                  if math.hypot(candidate["x_mm"] - item["x_mm"],
-                                                candidate["y_mm"] - item["y_mm"]) <= 0.02),
-                                 None)
-                    if group is None:
-                        group = {
-                            "x_mm": candidate["x_mm"],
-                            "y_mm": candidate["y_mm"],
-                            "radius_candidates": []
-                        }
-                        detected_holes.append(group)
-                    group["radius_candidates"].append(candidate)
-                for group in detected_holes:
-                    group["radius_candidates"].sort(
-                        key=lambda item: (
-                            item["through_candidate"] is not True,
-                            -item["axial_coverage_mm"],
-                            item["radius_mm"]))
-                    preferred = group["radius_candidates"][0]
-                    group["selected_radius_mm"] = preferred["radius_mm"]
-                    group["selected_through_candidate"] = preferred["through_candidate"]
+                detected_holes = group_bolt_hole_radius_bands(raw_holes)
                 bolt_positions = [(item["x_mm"], item["y_mm"]) for item in detected_holes]
                 hole_lines = ["Detected cylindrical hole candidates:"]
                 for index, item in enumerate(detected_holes):
