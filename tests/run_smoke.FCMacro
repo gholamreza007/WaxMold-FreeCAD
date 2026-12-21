@@ -20,7 +20,13 @@ from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
+from WaxMold.core_geometry import create_planar_face_core
 from WaxMold.feed_system import make_cylindrical_feed
+
+def face_normal_z(face):
+    normal = face.normalAt(*face.Surface.parameter(face.CenterOfMass))
+    normal.normalize()
+    return normal.z
 
 def check(condition, message):
     if not condition:
@@ -83,6 +89,14 @@ try:
     spec = validate_core_spec("Test side core", 15.0, App.Vector(1, 0, 0), 0.2)
     core = add_core_plan_object(doc, spec, "SideCore")
     check(core.Travel.Value > 0, "Core plan travel should be stored")
+    core_face = next(face for face in pattern.Shape.Faces
+                     if face_normal_z(face) > 0.99)
+    generated_core, travel_envelope = create_planar_face_core(
+        doc, pattern, core_face, App.Vector(0, 0, 1), 5.0, 10.0, 0.2, "Smoke test")
+    check(generated_core.Shape.isValid() and generated_core.Shape.Solids,
+          "Planar face core should produce a valid solid")
+    check(travel_envelope.Shape.isValid() and travel_envelope.Shape.Solids,
+          "Core travel envelope should be a valid solid")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
