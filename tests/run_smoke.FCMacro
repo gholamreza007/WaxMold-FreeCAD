@@ -35,6 +35,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_slider_hardware_interference,
                                    analyze_slider_guide_alignment,
                                    analyze_core_mount_fastener_fit,
+                                   analyze_core_mount_socket_access,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -387,6 +388,22 @@ try:
           abs(fastener_fit.DesignedBoltHoleRadialGap.Value - 0.2) < 1e-8 and
           abs(fastener_fit.DesignedNutBoreRadialGap.Value - 0.2) < 1e-8,
           "Core-mount fastener fit analysis should validate bolt-hole and nut-bore radial gaps")
+    socket_access = analyze_core_mount_socket_access(
+        doc, mount_carriage, core_mount_flange, core_fastener_group,
+        [], 15.0, 1.5, 2.5)
+    check(socket_access.AnalysisStatus == "socket-access-clear" and
+          socket_access.EnvelopeCount == 8 and
+          socket_access.BlockedAccessCount == 0,
+          "Socket access envelopes should be clear against the mounting plates")
+    socket_blocker = doc.addObject("Part::Feature", "SocketAccessTestBlocker")
+    socket_blocker.Label = "Synthetic socket access blocker"
+    socket_blocker.Shape = socket_access.Group[0].Shape.copy()
+    blocked_socket_access = analyze_core_mount_socket_access(
+        doc, mount_carriage, core_mount_flange, core_fastener_group,
+        [socket_blocker], 15.0, 1.5, 2.5)
+    check(blocked_socket_access.AnalysisStatus == "socket-access-blocked" and
+          blocked_socket_access.BlockedAccessCount > 0,
+          "Socket access analysis should detect an obstacle intersecting the tool envelope")
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
     check(len(bushings) == 2 and len(bushing_group.Group) == 2,
