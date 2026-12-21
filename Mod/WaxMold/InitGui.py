@@ -29,6 +29,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_CreateHelicalFlutedCutter",
             "WaxMold_CreateConservativeToolEnvelope",
             "WaxMold_CreateConservativeToolAssemblyEnvelope",
+            "WaxMold_AnalyzeToolAssemblyApproachSweep",
             "WaxMold_AnalyzeHelicalFlutedCutter",
             "WaxMold_CompareSixMachiningDirections",
             "WaxMold_AnalyzeCylindricalMachiningFeatures",
