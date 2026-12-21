@@ -26,7 +26,7 @@ from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,
                                    create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
-                                   create_slider_guide_bushings)
+                                   create_slider_guide_bushings, create_slider_stop_collars)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -261,6 +261,17 @@ try:
           abs(bushing_group.BushingOuterDiameter.Value - 2.20) < 1e-8 and
           abs(bushing_group.BushingLength.Value - 6.0) < 1e-8,
           "Bushing diameters and extended length should reflect radial clearances")
+    stop_group, stop_collars = create_slider_stop_collars(
+        doc, guide_group, 5.0, 3.0, 0.05, 2.0)
+    check(len(stop_collars) == 2 and len(stop_group.Group) == 2,
+          "Slider stroke-stop layout should create two stop collars")
+    check(all(item.Shape.isValid() and len(item.Shape.Solids) == 1 and
+              item.GuideLayout == guide_group for item in stop_collars),
+          "Stop collars should be valid single solids linked to the guide layout")
+    check(abs(stop_group.InnerDiameter.Value - 2.10) < 1e-8 and
+          abs(stop_group.OuterDiameter.Value - 8.10) < 1e-8 and
+          abs(stop_group.CollarWidth.Value - 5.0) < 1e-8,
+          "Stop-collar diameters and axial width should match input clearances")
 
 
 
