@@ -115,12 +115,12 @@ def _tool_score(tool, feature_kind, feature):
             "ball-endmill", "bullnose-endmill", "lollipop") else None
     if feature_kind == "bore":
         bore_dia = feature["diameter"]
-        if diameter >= bore_dia - 1e-7:
+        if diameter > bore_dia + 1e-7:
             return None
         if kind == "drill":
-            return 120.0 - abs(bore_dia - diameter) * 0.1
+            return 120.0 - abs(bore_dia - diameter) * 10.0
         if kind == "reamer":
-            return 110.0 - abs(bore_dia - diameter) * 0.1
+            return 110.0 - abs(bore_dia - diameter) * 10.0
         if kind == "tap" and tool.ThreadDesignation:
             return 90.0
         return None
@@ -226,11 +226,19 @@ def _feature_inventory(source_obj):
                 if radial.Length > 1e-8:
                     radial.normalize()
                     if normal.dot(radial) < 0:
-                        cylindrical.append({
-                            "face_index": index,
-                            "diameter": 2.0 * float(surface.Radius),
-                            "radius": float(surface.Radius),
-                        })
+                        axial_values = [
+                            (vertex.Point - surface.Center).dot(surface.Axis)
+                            for vertex in face.Vertexes]
+                        if axial_values:
+                            cylindrical.append({
+                                "face_index": index,
+                                "diameter": 2.0 * float(surface.Radius),
+                                "radius": float(surface.Radius),
+                                "axis": App.Vector(surface.Axis),
+                                "origin": App.Vector(surface.Center),
+                                "axial_min": min(axial_values),
+                                "axial_max": max(axial_values),
+                            })
                     elif abs(float(surface.Radius)) > 1e-8:
                         radii.append({"face_index": index,
                                       "radius": float(surface.Radius)})
@@ -239,7 +247,8 @@ def _feature_inventory(source_obj):
     return planar, curved, cylindrical, radii
 
 
-def _make_path_object(doc, label, points, axes, mode, face_index, tool):
+def _make_path_object(doc, label, points, axes, mode, face_index, tool,
+                      operation_type="surface-finish"):
     if len(points) < 2:
         return None
     wire = Part.makePolygon(points)
@@ -248,7 +257,7 @@ def _make_path_object(doc, label, points, axes, mode, face_index, tool):
     obj = doc.addObject("Part::Feature", "WaxMoldGeneratedToolpath")
     obj.Label = label
     obj.Shape = wire
-    _add_property(obj, "App::PropertyString", "OperationType", "surface-finish")
+    _add_property(obj, "App::PropertyString", "OperationType", operation_type)
     _add_property(obj, "App::PropertyString", "AxisMode", mode)
     _add_property(obj, "App::PropertyInteger", "SourceFaceIndex", int(face_index))
     _add_property(obj, "App::PropertyLink", "ToolDefinition", tool)
@@ -359,6 +368,42 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     )
     for name, prop_type, value in props:
         _add_property(group, prop_type, name, value)
+    doc.recompute()
+    return group
+
+
+def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
+    """Create candidate axial paths for recognized cylindrical bores."""
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingCandidates")
+    group.Label = "Drilling and reaming centerline candidates"
+    lines, count = [], 0
+    for feature in bore_features:
+        tool = choose_tool_for_feature(tools, "bore", feature)
+        if tool is None or str(tool.ToolKind) not in ("drill", "reamer"):
+            lines.append("Face {}: no matching drill/reamer.".format(feature["face_index"]))
+            continue
+        axis = App.Vector(feature["axis"])
+        axis.normalize()
+        start = feature["origin"] + axis * feature["axial_max"]
+        end = feature["origin"] + axis * feature["axial_min"]
+        if (end - start).Length <= 1e-7:
+            lines.append("Face {}: axial span too small for a path.".format(feature["face_index"]))
+            continue
+        path = _make_path_object(
+            doc, "Bore {} — {}".format(feature["face_index"], tool.Label),
+            [start, end], [-axis, -axis], "3-axis", feature["face_index"],
+            tool, "drilling" if str(tool.ToolKind) == "drill" else "reaming")
+        if path is not None:
+            group.addObject(path)
+            count += 1
+            lines.append("Face {}: {} candidate with {} over {:.3f} mm.".format(
+                feature["face_index"], tool.ToolKind, tool.Label,
+                (end - start).Length))
+    _add_property(group, "App::PropertyLink", "SourceObject", source_obj)
+    _add_property(group, "App::PropertyInteger", "PathCount", count)
+    _add_property(group, "App::PropertyStringList", "Report", lines)
+    _add_property(group, "App::PropertyString", "Limitation",
+                  "Bore-axis centerline candidates only. Entry approach, drill-point geometry, breakthrough, peck cycles, thread pitch, tapping synchronization and holder access are not solved.")
     doc.recompute()
     return group
 
