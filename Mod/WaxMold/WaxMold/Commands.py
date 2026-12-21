@@ -21,6 +21,7 @@ from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
+from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -1087,6 +1088,97 @@ class AssessSliderThermalExpansionCommand:
 
 Gui.addCommand("WaxMold_AssessSliderThermalExpansion",
                AssessSliderThermalExpansionCommand())
+
+
+class AssessSliderClearanceToleranceCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Assess Slider Clearance Tolerances",
+            "ToolTip": "Calculate worst-case and statistical guide/bushing clearance including optional thermal shift",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")
+                    for obj in Gui.Selection.getSelection()))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected
+                          if hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")), None)
+            thermal = next((obj for obj in selected
+                            if hasattr(obj, "AssessmentJSON") and hasattr(obj, "HotDiametralClearance")), None)
+            if guide is None:
+                raise ValueError("Select a slider guide layout and optionally one thermal assessment object.")
+            if sum(1 for obj in selected if hasattr(obj, "HotDiametralClearance")) > 1:
+                raise ValueError("Select at most one thermal assessment object.")
+            d = float(guide.GuideDiameter.Value)
+            specs = [
+                ("Nominal bushing bore diameter (mm):", d + 0.05, 0.001, 1e9, 5),
+                ("Shaft upper deviation (mm; signed):", 0.0, -1e6, 1e6, 6),
+                ("Shaft lower deviation (mm; signed):", -0.01, -1e6, 1e6, 6),
+                ("Bore upper deviation (mm; signed):", 0.015, -1e6, 1e6, 6),
+                ("Bore lower deviation (mm; signed):", 0.0, -1e6, 1e6, 6),
+                ("Minimum required functional hot clearance (mm):", 0.01, 0.0, 1e6, 6),
+                ("Tolerance half-width / sigma factor (commonly 3):", 3.0, 0.001, 1000.0, 4),
+            ]
+            vals = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Clearance tolerances", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                vals.append(value)
+            thermal_change = 0.0
+            if thermal is not None:
+                thermal_data = json.loads(thermal.AssessmentJSON)
+                thermal_change = float(thermal_data["clearance"]["change_mm"])
+            result = analyze_slider_clearance_tolerance(
+                d, vals[0], vals[1], vals[2], vals[3], vals[4],
+                vals[5], thermal_change, vals[6])
+            obj = create_slider_tolerance_assessment_object(
+                App.ActiveDocument, guide, thermal, result)
+            limits = result["limits"]
+            stats = result["statistical_model"]
+            report = [
+                "SLIDER CLEARANCE TOLERANCE STACK",
+                "Guide layout: {}".format(guide.Label),
+                "Thermal assessment: {}".format(thermal.Label if thermal else "Not applied"),
+                "Assessment object: {}".format(obj.Name),
+                "",
+                "Nominal cold clearance: {:.6f} mm".format(
+                    result["nominal"]["cold_clearance_mm"]),
+                "Applied thermal clearance change: {:+.6f} mm".format(thermal_change),
+                "Worst-case hot clearance: {:.6f} to {:.6f} mm".format(
+                    limits["hot_minimum_clearance_mm"], limits["hot_maximum_clearance_mm"]),
+                "Required minimum: {:.6f} mm".format(limits["required_minimum_clearance_mm"]),
+                "Worst-case result: {}".format(limits["worst_case_status"]),
+                "",
+                "Clearance standard deviation (model): {:.6f} mm".format(
+                    stats["clearance_sigma_mm"]),
+                "Estimated probability of meeting minimum: {:.5%}".format(
+                    100.0 * stats["probability_clearance_meets_minimum"]),
+                "Estimated nonconformance probability: {:.5%}".format(
+                    100.0 * stats["estimated_nonconformance_probability"]),
+                "",
+                "OVERALL: {}".format(result["overall_status"]),
+                "",
+                stats["assumption"],
+                "",
+                result["limitations"],
+            ]
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Clearance tolerance", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Clearance tolerance", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderClearanceTolerances",
+               AssessSliderClearanceToleranceCommand())
 
 
 class CalculateSliderActuatorSizingCommand:
