@@ -179,3 +179,104 @@ def create_bolt_group_assessment_object(doc, guide_group, plate_obj, result):
         setattr(obj, name, value)
     doc.recompute()
     return obj
+
+def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_normal,
+                              minimum_radius_mm=1.0, maximum_radius_mm=50.0,
+                              angular_tolerance_deg=1.0,
+                              position_tolerance_mm=0.02):
+    """Extract cylindrical hole-axis centers from a CAD plate shape.
+
+    The supplied local basis defines the plate plane. Only cylindrical faces
+    whose axes are parallel to the plate normal and whose radii fall inside
+    the requested interval are considered. Coincident split faces are merged.
+    Coordinates in the result are measured from plate_origin_mm along axis_u
+    and axis_v. This identifies candidate holes; it does not prove that a
+    cylinder is a complete through-hole or distinguish every counterbore.
+    """
+    def vector3(value, name):
+        if hasattr(value, "x") and hasattr(value, "y") and hasattr(value, "z"):
+            result = (float(value.x), float(value.y), float(value.z))
+        else:
+            if len(value) != 3:
+                raise ValueError("{} must have three components.".format(name))
+            result = tuple(float(component) for component in value)
+        if not all(math.isfinite(component) for component in result):
+            raise ValueError("{} must be finite.".format(name))
+        return result
+
+    def dot(left, right):
+        return sum(left[i] * right[i] for i in range(3))
+
+    def subtract(left, right):
+        return tuple(left[i] - right[i] for i in range(3))
+
+    def norm(value):
+        return math.sqrt(dot(value, value))
+
+    if shape is None or not hasattr(shape, "Faces"):
+        raise ValueError("A valid CAD shape with faces is required.")
+    origin = vector3(plate_origin_mm, "Plate origin")
+    u = vector3(axis_u, "Plate X axis")
+    v = vector3(axis_v, "Plate Y axis")
+    normal = vector3(plate_normal, "Plate normal")
+    u_norm, v_norm, n_norm = norm(u), norm(v), norm(normal)
+    if min(u_norm, v_norm, n_norm) <= 1e-12:
+        raise ValueError("Plate basis vectors must be non-zero.")
+    u = tuple(value / u_norm for value in u)
+    v = tuple(value / v_norm for value in v)
+    normal = tuple(value / n_norm for value in normal)
+    if abs(dot(u, v)) > 1e-6 or abs(dot(u, normal)) > 1e-6 or abs(dot(v, normal)) > 1e-6:
+        raise ValueError("Plate local axes must form an orthogonal basis.")
+    rmin = _finite_positive(minimum_radius_mm, "Minimum hole radius")
+    rmax = _finite_positive(maximum_radius_mm, "Maximum hole radius")
+    if rmax < rmin:
+        raise ValueError("Maximum hole radius must not be smaller than minimum radius.")
+    angle = _finite_positive(angular_tolerance_deg, "Angular tolerance")
+    if angle >= 90.0:
+        raise ValueError("Angular tolerance must be below 90 degrees.")
+    position_tol = _finite_positive(position_tolerance_mm, "Position tolerance")
+    axis_limit = math.cos(math.radians(angle))
+    found = []
+    for face_index, face in enumerate(shape.Faces):
+        surface = getattr(face, "Surface", None)
+        if surface is None or not all(hasattr(surface, attr)
+                                      for attr in ("Radius", "Axis", "Center")):
+            continue
+        try:
+            radius = float(surface.Radius)
+            axis = vector3(surface.Axis, "Cylinder axis")
+            center = vector3(surface.Center, "Cylinder center")
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if not math.isfinite(radius) or radius < rmin or radius > rmax:
+            continue
+        axis_length = norm(axis)
+        if axis_length <= 1e-12:
+            continue
+        alignment = abs(dot(tuple(value / axis_length for value in axis), normal))
+        if alignment < axis_limit:
+            continue
+        offset = subtract(center, origin)
+        x = dot(offset, u)
+        y = dot(offset, v)
+        match = None
+        for item in found:
+            if (math.hypot(x - item["x_mm"], y - item["y_mm"]) <= position_tol and
+                    abs(radius - item["radius_mm"]) <= position_tol):
+                match = item
+                break
+        if match is None:
+            found.append({
+                "x_mm": x,
+                "y_mm": y,
+                "radius_mm": radius,
+                "face_indices": [face_index + 1],
+                "axis_alignment": alignment
+            })
+        else:
+            match["face_indices"].append(face_index + 1)
+            match["axis_alignment"] = max(match["axis_alignment"], alignment)
+    found.sort(key=lambda item: (item["y_mm"], item["x_mm"], item["radius_mm"]))
+    return found
+
+
