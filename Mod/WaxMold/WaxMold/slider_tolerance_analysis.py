@@ -148,8 +148,9 @@ def analyze_slider_clearance_tolerance(
             "Statistical probability is only as credible as the assumed independent "
             "normal distributions and tolerance-to-sigma factor. It is not measured "
             "process capability and does not account for correlation, selective assembly, "
-            "correlation between geometric error contributors, elastic deformation, "
-            "lubrication, wear, misalignment or measurement uncertainty. Include geometric "
+            "correlation between geometric error contributors, elastic deformation "
+            "other than the imported guide-deflection allowance, lubrication, wear, "
+            "time-varying misalignment or measurement uncertainty. Include geometric "
             "tolerances and datum strategy in the production drawing; verify with actual "
             "supplier/process data and a complete tolerance budget."
         )
