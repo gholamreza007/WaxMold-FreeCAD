@@ -126,3 +126,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Flute/shank parameter semantics**: the blind-pocket shank smoke test checks flute length, remaining shank length, shank diameter and shank interference. The multi-direction report exposes aggregate shank-blocked face counts. These are FreeCAD macro tests, not executed in this environment.
+
+
+- **Conical flute-to-shank transition**: the blind-pocket test includes a conical transition and checks its length and separate collision count, as well as the remaining cylindrical shank. This is a FreeCAD macro test authored but not executed in the current environment.
