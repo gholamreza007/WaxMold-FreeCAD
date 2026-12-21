@@ -3912,15 +3912,22 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                 if not ok:
                     return
                 loads.append(value)
+            core = getattr(guide, "CoreInsert", None)
+            if core is not None and hasattr(core, "Shape") and not core.Shape.isNull():
+                reference = core.Shape.BoundBox.Center
+            else:
+                reference = App.Vector(0, 0, 0)
             positions = []
             for side in (-0.5, 0.5):
                 for end in (-0.5, 0.5):
-                    point = e1 * (side * lateral_spacing) + axis_vector * (end * bearing_spacing)
+                    point = (reference + e1 * (side * lateral_spacing) +
+                             axis_vector * (end * bearing_spacing))
                     positions.append((point.x, point.y, point.z))
             result = analyze_bushing_support_rigidity(
                 positions,
                 (axis_vector.x, axis_vector.y, axis_vector.z),
-                radial_k, loads[:3], loads[3:])
+                radial_k, loads[:3], loads[3:],
+                (reference.x, reference.y, reference.z))
             obj = create_slider_support_rigidity_object(
                 App.ActiveDocument, guide, result)
             report = [
