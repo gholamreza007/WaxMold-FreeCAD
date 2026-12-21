@@ -18,6 +18,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_slider_assembly_motion,
                             analyze_slider_hardware_interference,
                             analyze_slider_guide_alignment,
+                            analyze_core_mount_fastener_fit,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1265,6 +1266,53 @@ class AnalyzeSliderGuideAlignmentCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Guide alignment", str(exc))
+
+
+class AnalyzeCoreMountFastenerFitCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Core-Mount Fastener Fit",
+                "ToolTip": "Check bolt-hole geometry, shank clearance and nut-bore alignment",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 3
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 3:
+                raise ValueError("Select core-mount carriage, matching flange and fastener group.")
+            roles = {getattr(item, "ComponentRole", ""): item for item in selected}
+            carriage = roles.get("core-mount-carriage")
+            flange = roles.get("core-mount-flange")
+            fasteners = next((item for item in selected
+                              if hasattr(item, "NominalBoltDiameter") and
+                              hasattr(item, "NutClearance")), None)
+            if carriage is None or flange is None or fasteners is None:
+                raise ValueError("Selection must contain one carriage, one flange and one fastener group.")
+            angular, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Fastener fit",
+                "Maximum axis angular error (degrees):", 0.1, 0.0, 10.0, 3)
+            if not ok:
+                return
+            radial, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Fastener fit",
+                "Maximum radial centerline error (mm):", 0.05, 0.0, 10.0, 3)
+            if not ok:
+                return
+            result = analyze_core_mount_fastener_fit(
+                App.ActiveDocument, carriage, flange, fasteners, angular, radial)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Fastener fit",
+                "Status: {}\n\n".format(result.AnalysisStatus) +
+                "\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Fastener fit", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeCoreMountFastenerFit",
+               AnalyzeCoreMountFastenerFitCommand())
 
 
 Gui.addCommand("WaxMold_AnalyzeSliderGuideAlignment",
