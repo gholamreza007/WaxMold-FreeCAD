@@ -2607,7 +2607,7 @@ Gui.addCommand("WaxMold_CreateCAMToolDefinition",
 class BuildIntegratedCAMPlanCommand:
     def GetResources(self):
         return {"MenuText": "Build Integrated CAM Plan",
-                "ToolTip": "Recognize features, select tools and generate sampled 3/5-axis surface-finish paths",
+                "ToolTip": "Select target solid first, then WaxMold tools and optional stock/obstacles; generate an integrated 3/5-axis CAM candidate plan",
                 "Pixmap": ""}
 
     def IsActive(self):
