@@ -683,11 +683,30 @@ def analyze_swept_tool_assembly_collisions(doc, swept_assemblies,
     targets = []
     if source_obj is not None:
         targets.append(("Target part", source_obj, True))
+    obstacle_objects, seen = [], set()
+    def collect_obstacle(obj):
+        if obj is None or obj == source_obj:
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect_obstacle(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        if obj.Shape.isNull():
+            return
+        if not obj.Shape.isValid() or not obj.Shape.Solids:
+            raise ValueError("Obstacle {} must contain valid solids.".format(obj.Label))
+        obstacle_objects.append(obj)
     for obstacle in obstacles or []:
-        if obstacle is None or obstacle == source_obj or not hasattr(obstacle, "Shape"):
-            continue
-        if obstacle.Shape.isNull() or not obstacle.Shape.isValid() or not obstacle.Shape.Solids:
-            raise ValueError("Obstacle {} must contain valid solids.".format(obstacle.Label))
+        collect_obstacle(obstacle)
+    for obstacle in obstacle_objects:
         targets.append((obstacle.Label, obstacle, False))
     for assembly in swept_assemblies:
         margin = float(assembly.AngularApproximationMargin.Value)
