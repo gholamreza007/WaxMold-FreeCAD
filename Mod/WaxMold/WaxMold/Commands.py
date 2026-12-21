@@ -1496,7 +1496,7 @@ class AnalyzePlanarMachiningAccessCommand:
             if not ok: return
             diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Cutter diameter (mm):", 6.0, 0.1, 500.0, 2)
             if not ok: return
-            reach, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Effective cutting length / exposed cutter reach (mm):", 30.0, 0.1, 5000.0, 2)
+            reach, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Total exposed tool length (mm):", 30.0, 0.1, 5000.0, 2)
             if not ok: return
             flute_length, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Machining access",
@@ -1559,7 +1559,7 @@ class AnalyzePlanarMachiningAccessCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
-                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nNeck-blocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
+                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nShank-blocked faces: {}\\nNeck-blocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
                     result.AnalysisStatus, result.AccessibleFaceCount,
                     result.PartiallyAccessibleFaceCount, result.BlockedFaceCount,
                     result.AccessibleSampleCount, result.TestedSampleCount,
@@ -1591,7 +1591,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 6.0, 0.1, 500.0, 2)
             if not ok: return
             reach, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold — Direction comparison", "Effective cutting length / exposed cutter reach (mm):",
+                None, "WaxMold — Direction comparison", "Total exposed tool length (mm):",
                 30.0, 0.1, 5000.0, 2)
             if not ok: return
             flute_length, ok = QtGui.QInputDialog.getDouble(
@@ -1666,7 +1666,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
-                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
+                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nShank-blocked results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
                     result.AnalysisStatus, result.CandidateDirectionCount,
                     result.AccessibleFaceCountTotal, result.BlockedFaceCountTotal,
                     result.ShankBlockedFaceCountTotal,
