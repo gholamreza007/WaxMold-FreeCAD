@@ -41,6 +41,10 @@ try:
 
     draft = analyze_draft(pattern.Shape, App.Vector(0, 0, 1), 1.0)
     check(draft["face_count"] == 6, "Draft screening should visit every face")
+    cylinder = Part.makeCylinder(5, 20)
+    cylinder_draft = analyze_draft(cylinder, App.Vector(0, 0, 1), 1.0)
+    check(cylinder_draft["sample_count"] > cylinder_draft["face_count"],
+          "Curved-face draft screening should use multiple valid samples")
 
     plane, proposal = create_parting_plane(
         doc, pattern.Shape, App.Vector(0, 0, 1))
