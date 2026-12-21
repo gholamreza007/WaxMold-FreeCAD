@@ -1270,6 +1270,9 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         recommendations.extend(
             "Face {}: curved surface excluded from fixed-axis 3-axis finishing.".format(index)
             for index, face in curved)
+    recommendations.extend(list(getattr(cyl_report, "Report", [])))
+    recommendations.extend(list(getattr(gap_report, "Report", [])))
+    recommendations.extend(list(getattr(radius_report, "Report", [])))
     for feature in bores:
         tool = choose_tool_for_feature(tool_list, "bore", feature)
         recommendations.append("Face {}: bore Ø{:.3f} mm — {}.".format(
