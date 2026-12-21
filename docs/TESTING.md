@@ -161,3 +161,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Helical-fluted cutter integrity**: after generating the approximate cutter, create its integrity report. The smoke test checks source linking, one-solid validity, positive removed volume, and a removed-volume fraction strictly between zero and one. It does not validate cutting performance, minimum web thickness or tool strength; actual FreeCAD/OpenCascade execution is still required.
+
+
+- **Conservative cutter collision envelope**: create an envelope from a machining-access report and verify valid single-solid geometry, source-report link, full nominal radius plus radial clearance, and retained tool reach. The test does not assess holder/spindle interference or a swept toolpath.
