@@ -373,10 +373,10 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
 
 
 def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
-    """Create candidate axial paths for recognized cylindrical bores."""
+    """Create candidate axial paths grouped by the selected drill/reamer."""
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingCandidates")
     group.Label = "Drilling and reaming centerline candidates"
-    lines, count = [], 0
+    tool_groups, lines, count = {}, [], 0
     for feature in bore_features:
         tool = choose_tool_for_feature(tools, "bore", feature)
         if tool is None or str(tool.ToolKind) not in ("drill", "reamer"):
@@ -389,12 +389,18 @@ def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
         if (end - start).Length <= 1e-7:
             lines.append("Face {}: axial span too small for a path.".format(feature["face_index"]))
             continue
+        if tool.Name not in tool_groups:
+            tool_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingToolPaths")
+            tool_group.Label = "Drilling paths — {}".format(tool.Label)
+            _add_property(tool_group, "App::PropertyLink", "ToolDefinition", tool)
+            tool_groups[tool.Name] = tool_group
+            group.addObject(tool_group)
         path = _make_path_object(
             doc, "Bore {} — {}".format(feature["face_index"], tool.Label),
             [start, end], [-axis, -axis], "3-axis", feature["face_index"],
             tool, "drilling" if str(tool.ToolKind) == "drill" else "reaming")
         if path is not None:
-            group.addObject(path)
+            tool_groups[tool.Name].addObject(path)
             count += 1
             lines.append("Face {}: {} candidate with {} over {:.3f} mm.".format(
                 feature["face_index"], tool.ToolKind, tool.Label,
@@ -406,7 +412,6 @@ def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
                   "Bore-axis centerline candidates only. Entry approach, drill-point geometry, breakthrough, peck cycles, thread pitch, tapping synchronization and holder access are not solved.")
     doc.recompute()
     return group
-
 
 def create_swept_cutter_volume(doc, path_group, tool, maximum_segment_length=None):
     """Create conservative translational cutter sweeps along generated wires."""
