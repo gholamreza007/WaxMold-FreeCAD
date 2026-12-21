@@ -1163,7 +1163,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     step_records = []
 
     def inspect_pair(shape_a, shape_b, label, position, category):
-        nonlocal minimum_distance, tested_pairs, first_issue_position, worst_pair
+        nonlocal tested_pairs, first_issue_position, worst_pair
         tested_pairs += 1
         boolean_ok = True
         try:
