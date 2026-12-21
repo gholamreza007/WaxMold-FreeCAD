@@ -15,7 +15,8 @@ from WaxMold.analysis import analyze_shape
 from WaxMold.machining_suite import (fibonacci_sphere_directions, analyze_comprehensive_machining)
 from WaxMold.cam_planner import (
     create_tool_definition, generate_surface_finish_paths,
-    generate_raster_stock_roughing_paths, create_swept_cutter_volume,
+    generate_raster_stock_roughing_paths, generate_drilling_centerlines,
+    create_swept_cutter_volume,
     create_swept_tool_assembly_volume,
     analyze_swept_tool_assembly_collisions, analyze_remaining_stock,
     build_integrated_cam_plan, _tool_cutting_components,
@@ -1189,6 +1190,21 @@ try:
             shape.isValid() and shape.Solids for shape, mode in profiles)
     check(specialty_profiles_valid,
           "Drill, chamfer, lollipop, dovetail, T-slot and tap profiles should build valid nominal B-reps")
+    tap_candidates = generate_drilling_centerlines(
+        doc, suite_source,
+        [{"face_index": 1, "diameter": 6.0, "radius": 3.0,
+          "axis": App.Vector(0, 0, 1), "origin": App.Vector(5, 5, 0),
+          "axial_min": 0.0, "axial_max": 10.0, "axial_length": 10.0}],
+        [next(item for item in specialty_tools if str(item.ToolKind) == "tap")],
+        {1: "M6x1"})
+    tap_path = next(
+        child for subgroup in tap_candidates.Group
+        for child in subgroup.Group)
+    check(tap_candidates.PathCount == 1 and
+          tap_path.OperationType == "tapping" and
+          tap_path.ThreadDesignation == "M6x1" and
+          abs(tap_path.ThreadPitch.Value - 1.0) < 1e-8,
+          "Explicit thread assignment should create a labeled tapping centerline candidate")
     finish_paths = generate_surface_finish_paths(
         doc, suite_source, cam_tool, "3-axis",
         App.Vector(0, 0, 1), 8, 5.0, 100)
