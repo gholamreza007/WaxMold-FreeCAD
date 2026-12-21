@@ -2,6 +2,7 @@
 import FreeCAD as App
 import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
+from .cam_planner import create_tool_definition, build_integrated_cam_plan, TOOL_KINDS
 from .validation import validate_shape
 from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
@@ -2471,3 +2472,143 @@ class RunComprehensiveMachiningAssessmentCommand:
 
 Gui.addCommand("WaxMold_RunComprehensiveMachiningAssessment",
                RunComprehensiveMachiningAssessmentCommand())
+
+
+class CreateCAMToolDefinitionCommand:
+    def GetResources(self):
+        return {"MenuText": "Create CAM Tool Definition",
+                "ToolTip": "Create a user-dimensioned WaxMold cutter-library entry",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        try:
+            kind, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Tool library", "Tool type:",
+                list(TOOL_KINDS), 0, False)
+            if not ok: return
+            diameter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool library", "Nominal diameter (mm):",
+                6.0, 0.01, 500.0, 3)
+            if not ok: return
+            cutting, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool library", "Cutting length (mm):",
+                20.0, 0.01, 5000.0, 3)
+            if not ok: return
+            reach, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool library", "Overall exposed reach (mm):",
+                max(30.0, cutting), cutting, 10000.0, 3)
+            if not ok: return
+            shank, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool library", "Shank diameter (mm):",
+                diameter, 0.01, 1000.0, 3)
+            if not ok: return
+            flutes, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Tool library", "Flute count (0 if not applicable):",
+                4, 0, 32, 1)
+            if not ok: return
+            corner = 0.0
+            if kind == "bullnose-endmill":
+                corner, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Corner radius (mm):",
+                    min(1.0, diameter * 0.2), 0.001, diameter * 0.5 - 0.001, 3)
+                if not ok: return
+            thread = ""
+            if kind == "tap":
+                thread, ok = QtGui.QInputDialog.getText(
+                    None, "WaxMold — Tool library", "Thread designation (e.g. M6x1):")
+                if not ok: return
+            holder_dia = holder_len = 0.0
+            add_holder = QtGui.QMessageBox.question(
+                None, "WaxMold — Tool library",
+                "Add a simplified holder envelope?",
+                QtGui.QMessageBox.Yes | QtGui.QMessageBox.No,
+                QtGui.QMessageBox.No) == QtGui.QMessageBox.Yes
+            if add_holder:
+                holder_dia, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Holder diameter (mm):",
+                    shank * 1.5, shank, 1000.0, 3)
+                if not ok: return
+                holder_len, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Tool library", "Holder length (mm):",
+                    30.0, 0.1, 5000.0, 3)
+                if not ok: return
+            tool = create_tool_definition(
+                App.ActiveDocument, "{} Ø{}".format(kind, diameter), kind,
+                diameter, cutting, reach, shank, flutes, corner,
+                holder_dia, holder_len, thread)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Tool library",
+                "Tool definition created: {}\\nAll dimensions are user-entered; no vendor specification was assumed.".format(
+                    tool.Label))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Tool library", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateCAMToolDefinition",
+               CreateCAMToolDefinitionCommand())
+
+
+class BuildIntegratedCAMPlanCommand:
+    def GetResources(self):
+        return {"MenuText": "Build Integrated CAM Plan",
+                "ToolTip": "Recognize features, select tools and generate sampled 3/5-axis surface-finish paths",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = list(Gui.Selection.getSelection())
+            source = next((item for item in selected
+                           if hasattr(item, "Shape") and item.Shape.Solids and
+                           not hasattr(item, "ToolKind")), None)
+            if source is None:
+                raise ValueError("Select the target solid, at least one WaxMold tool definition, and optionally stock/obstacles.")
+            tools = [item for item in selected if hasattr(item, "ToolKind")]
+            if not tools:
+                raise ValueError("Select at least one tool created by Create CAM Tool Definition.")
+            others = [item for item in selected if item != source and item not in tools]
+            stock = others[0] if others else None
+            obstacles = others[1:] if len(others) > 1 else []
+            mode, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Integrated CAM", "Axis strategy:",
+                ["3-axis", "5-axis"], 0, False)
+            if not ok: return
+            fixed_axis = App.Vector(0, 0, 1)
+            if mode == "3-axis":
+                axis_name, ok = QtGui.QInputDialog.getItem(
+                    None, "WaxMold — Integrated CAM", "Fixed tool axis:",
+                    ["+Z", "-Z", "+X", "-X", "+Y", "-Y"], 0, False)
+                if not ok: return
+                fixed_axis = {
+                    "+Z": App.Vector(0, 0, 1), "-Z": App.Vector(0, 0, -1),
+                    "+X": App.Vector(1, 0, 0), "-X": App.Vector(-1, 0, 0),
+                    "+Y": App.Vector(0, 1, 0), "-Y": App.Vector(0, -1, 0)
+                }[axis_name]
+            density, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Integrated CAM",
+                "Surface sampling density (4–128):", 24, 4, 128, 1)
+            if not ok: return
+            result = build_integrated_cam_plan(
+                App.ActiveDocument, source, tools, mode, fixed_axis,
+                density, stock, obstacles)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Integrated CAM",
+                "Status: {}\\nAxis strategy: {}\\nSelected tools: {}\\nGenerated paths: {}\\nPath points: {}\\nSweep segments: {}\\n".format(
+                    result.AnalysisStatus, result.AxisMode,
+                    result.SelectedToolCount, result.GeneratedPathCount,
+                    result.GeneratedPointCount, result.CutterSweepSegmentCount) +
+                "\\n".join(result.OperationRecommendations) +
+                "\\n\\nLimitations:\\n" + "\\n".join(result.ScopeLimitations))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Integrated CAM", str(exc))
+
+
+Gui.addCommand("WaxMold_BuildIntegratedCAMPlan",
+               BuildIntegratedCAMPlanCommand())
