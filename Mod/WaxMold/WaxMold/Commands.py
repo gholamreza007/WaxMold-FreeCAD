@@ -109,9 +109,17 @@ class CreatePartingPlaneCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            create_parting_plane(App.ActiveDocument, obj.Shape, direction)
+            projection_min, projection_max = project_bbox_corners(obj.Shape.BoundBox, direction)
+            projected_depth = projection_max - projection_min
+            distance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Plane distance from pull-side minimum (mm):",
+                projected_depth * 0.5, 0.001, max(projected_depth - 0.001, 0.002), 3)
+            if not ok:
+                return
+            create_parting_plane(App.ActiveDocument, obj.Shape, direction,
+                                 offset=projection_min + distance)
             Gui.activeDocument().activeView().fitAll()
-            QtGui.QMessageBox.information(None, "WaxMold", "A preliminary plane proposal was created. It is the midpoint of the projected bounding box, not an optimized parting surface.")
+            QtGui.QMessageBox.information(None, "WaxMold", "A user-positioned plane perpendicular to the pull direction was created. Its position is recorded in document properties. This is a planar proposal, not an optimized parting surface.")
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
