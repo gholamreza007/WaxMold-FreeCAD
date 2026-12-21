@@ -1,14 +1,17 @@
 """Parting-plane and edge-based silhouette candidate geometry."""
 import FreeCAD as App
 import Part
-from .pull_direction import normalized, project_bbox_corners
+from .pull_direction import normalized
 
 
 def propose_midplane(shape, pull_direction, offset=None):
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid non-null shape is required.")
     axis = normalized(pull_direction)
-    low, high = project_bbox_corners(shape.BoundBox, axis)
+    rotation = App.Rotation(App.Vector(0, 0, 1), axis)
+    local_shape = shape.copy()
+    local_shape.transformShape(rotation.inverted().toMatrix(), True)
+    low, high = local_shape.BoundBox.ZMin, local_shape.BoundBox.ZMax
     if offset is None:
         offset = (low + high) * 0.5
     else:
