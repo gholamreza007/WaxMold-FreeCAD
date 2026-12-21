@@ -651,11 +651,11 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
         _add_property(component_obj, "App::PropertyString", "ComponentType", kind)
         _add_property(component_obj, "App::PropertyLink", "ToolDefinition", tool)
         result.addObject(component_obj)
-    angular_margin = reach * math.sin(math.radians(min(max_angle, maximum_step)) )
-    if holder_radius > 0:
-        angular_margin = max(angular_margin,
-                             (reach + holder_length) *
-                             math.sin(math.radians(min(max_angle, maximum_step))))
+    maximum_extent = reach + holder_length + max(
+        cutter_radius, shank_radius, holder_radius)
+    bounded_angle = min(max_angle, maximum_step)
+    angular_margin = 2.0 * maximum_extent * math.sin(
+        math.radians(bounded_angle) * 0.5)
     _add_property(result, "App::PropertyLink", "PathGroup", path_group)
     _add_property(result, "App::PropertyLink", "ToolDefinition", tool)
     _add_property(result, "App::PropertyInteger", "SegmentCount", segment_count)
