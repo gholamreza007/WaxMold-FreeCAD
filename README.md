@@ -40,3 +40,5 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TEST
 
 ## License
 GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+The slider concept now includes a derivative carriage plate with a four-hole core-mount pattern and a separate matching frame flange. These are layout/prototype solids only; mechanical strength and fastener design are not validated.
