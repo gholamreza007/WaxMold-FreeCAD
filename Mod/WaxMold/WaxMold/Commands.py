@@ -1359,12 +1359,12 @@ class AnalyzeCylindricalMachiningFeaturesCommand:
                 tool_dia if tool_dia > 0 else None, clearance)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Cylindrical features",
-                "Status: {}\\nCylindrical faces: {}\\nProbable bores: {}\\nDeep-bore candidates: {}\\nSkipped: {}\\n\\n".format(
+                "Status: {}\nCylindrical faces: {}\nProbable bores: {}\nDeep-bore candidates: {}\nBlind candidates: {}\nThrough candidates: {}\nTool too large: {}\nSkipped: {}\n\n".format(
                     result.AnalysisStatus, result.CylindricalFaceCount,
                     result.ProbableBoreCount, result.DeepBoreCandidateCount,
                     result.ProbableBlindHoleCount, result.ProbableThroughHoleCount,
                     result.ToolTooLargeBoreCount, result.SkippedFaceCount) +
-                "\\n".join(result.Report))
+                "\n".join(result.Report)
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Cylindrical features", str(exc))
