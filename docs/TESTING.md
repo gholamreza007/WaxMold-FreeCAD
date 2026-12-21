@@ -1,7 +1,7 @@
 # Testing
 
 ## Single-run integration test in FreeCAD 1.0.x
-The repository includes `tests/run_smoke.FCMacro`. It creates a temporary document and exercises the initial geometry/planning modules in one run.
+The repository includes `tests/run_smoke.FCMacro`. It creates a temporary document and exercises the current geometry/planning modules in one run.
 
 1. Download or clone the complete repository.
 2. Open FreeCAD 1.0.x.
@@ -11,11 +11,11 @@ The repository includes `tests/run_smoke.FCMacro`. It creates a temporary docume
 
 The macro checks:
 - Part shape analysis and basic validation.
-- Pull-direction draft screening.
-- Parting-plane preview creation.
-- Experimental two-plate blank Boolean operations.
-- Separate wax/alloy shrinkage compensation arithmetic.
-- Core-action planning metadata.
+- Pull-direction draft screening and directional undercut candidate screening.
+- Parting-plane preview and B-rep silhouette edge candidate generation.
+- Two-plate blank Boolean operations, split-volume conservation and non-overlap.
+- Shrinkage arithmetic and uniform geometry scaling about the shape centre.
+- Core-action planning metadata and a planar core/travel-envelope proposal.
 - Cylindrical feed primitive creation.
 
 ## Manual GUI smoke test
@@ -24,17 +24,22 @@ The macro checks:
 3. Create or import a single closed solid and select it.
 4. Run **Analyze Pattern** and **Validate Shape**.
 5. Run **Analyze Draft**, enter a pull vector and minimum draft angle.
-6. Run **Create Parting Plane Proposal** and inspect its position and normal.
-7. Run **Create Experimental Mold Blank** with conservative dimensions.
-8. Confirm the generated objects appear and the source pattern was not changed.
+6. Run **Screen Potential Undercuts** and review the flagged faces as heuristic candidates.
+7. Run **Create Parting Plane Proposal** and inspect its position and normal.
+8. Run **Find Silhouette Edge Candidates** and inspect the highlighted B-rep edges.
+9. Run **Create Experimental Mold Blank** with conservative dimensions.
+10. Confirm generated objects appear and the source pattern was not changed.
 
 ## Automated testing status
-The macro has been added but has not yet been executed in a FreeCAD runtime. Integration testing is intentionally deferred until the workbench reaches a coherent milestone.
+The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions compiles the workbench Python files only; syntax success does not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
 
 ## Known prototype limitations
-- Draft screening samples only one normal per face; it does not detect visibility-based undercuts or local variation on curved faces.
-- Parting plane is based on a bounding-box projection midpoint, not geometric optimization.
-- Mold blank assumes a global XY parting plane and uses a global Z split; it does not yet use the proposed plane.
+- Draft screening uses finite UV sampling and is not a complete release solver.
+- Undercut screening uses heuristic ray occlusion; it does not prove mold release or fully classify side actions.
+- Parting-plane proposal is based on a bounding-box projection midpoint.
+- Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
+- Mold blank supports a user-selected pull direction and planar split fraction, but does not yet derive the split from the silhouette candidates.
 - Mold blank requires exactly one valid solid.
-- Core and feed helpers create planning metadata / primitives only.
+- Core geometry currently supports a selected planar face; guides, retainers, shutoffs and full motion/collision validation are not implemented.
+- Feed components are geometric primitives without validated sizing or flow simulation.
 - No wax-flow, pressure, thermal, solidification or structural simulation is implemented.
