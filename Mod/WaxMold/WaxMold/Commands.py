@@ -1546,6 +1546,7 @@ class AnalyzePlanarMachiningAccessCommand:
                 relief_available_length = max(0.0, neck_length - neck_transition_length)
                 neck_relief_diameter = neck_relief_length = 0.0
                 neck_relief_blend_radius = 0.0
+                neck_relief_blend_radius = 0.0
                 if relief_available_length > 0.01:
                     neck_relief_diameter, ok = QtGui.QInputDialog.getDouble(
                         None, "WaxMold — Machining access",
@@ -1722,6 +1723,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 if not ok: return
                 relief_available_length = max(0.0, neck_length - neck_transition_length)
                 neck_relief_diameter = neck_relief_length = 0.0
+                neck_relief_blend_radius = 0.0
                 if relief_available_length > 0.01:
                     neck_relief_diameter, ok = QtGui.QInputDialog.getDouble(
                         None, "WaxMold — Direction comparison",
@@ -1761,7 +1763,8 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 neck_diameter, neck_length, neck_clearance,
                 flute_length, shank_diameter, shank_clearance,
                 shank_transition_length, neck_transition_length,
-                neck_relief_diameter, neck_relief_length)
+                neck_relief_diameter, neck_relief_length,
+                neck_relief_blend_radius)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
