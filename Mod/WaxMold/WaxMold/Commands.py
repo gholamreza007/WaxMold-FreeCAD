@@ -2703,10 +2703,11 @@ class BuildIntegratedCAMPlanCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Integrated CAM",
-                "Status: {}\\nAxis strategy: {}\\nSelected tools: {}\\nGenerated paths: {}\\nPath points: {}\\nSweep segments: {}\\n".format(
+                "Status: {}\\nAxis strategy: {}\\nSelected tools: {}\\nGenerated paths: {}\\nPath points: {}\\nSweep segments: {}\\nTap paths: {}\\n".format(
                     result.AnalysisStatus, result.AxisMode,
                     result.SelectedToolCount, result.GeneratedPathCount,
-                    result.GeneratedPointCount, result.CutterSweepSegmentCount) +
+                    result.GeneratedPointCount, result.CutterSweepSegmentCount,
+                    result.TappingPathCount) +
                 "Tool assembly checks: {}\\n".format(result.ToolAssemblyCollisionReport.AnalysisStatus) +
                 "Inaccessible planar faces: {}\\n".format(result.InaccessibleFaceCount) +
                 "Unclassified faces: {}\\n".format(result.UnclassifiedFaceCount) +
