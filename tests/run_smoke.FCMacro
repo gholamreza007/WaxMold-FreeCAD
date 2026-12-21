@@ -531,6 +531,20 @@ try:
           machining_directions.AnalysisStatus == "multi-direction-access-found",
           "Six-axis machining screening should find accessible faces on a simple block")
 
+    # Multi-direction neck screening must pass the neck envelope parameters
+    # through to each direction-specific child report.
+    machining_directions_with_neck = analyze_planar_machining_directions(
+        doc, machining_source,
+        [App.Vector(0, 0, -1), App.Vector(0, 0, 1)],
+        2.0, 10.0, [machining_neck_obstacle], 5.0, 0.0,
+        0.0, 0.0, 0.0, 1e-7, "flat", 0.0, 4.0, 3.0, 0.0)
+    check(machining_directions_with_neck.NeckDiameter == 4.0 and
+          machining_directions_with_neck.NeckLength == 3.0 and
+          machining_directions_with_neck.NeckBlockedFaceCountTotal >= 1 and
+          any(report.NeckBlockedFaceCount >= 1
+              for report in machining_directions_with_neck.DirectionReports),
+          "Six-axis comparison should preserve per-direction neck collision screening")
+
     # Cylindrical machining feature smoke: a bored block should expose a
     # cylindrical face that the geometric classifier can inspect.
     bore_source = doc.addObject("Part::Feature", "BoreFeatureSource")
