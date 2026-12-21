@@ -14,7 +14,7 @@ if module_dir not in sys.path:
 from WaxMold.analysis import analyze_shape
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
-from WaxMold.undercut_analysis import analyze_undercuts, create_undercut_review_object
+from WaxMold.undercut_analysis import (analyze_undercuts, create_undercut_review_object,\n                                        group_adjacent_candidate_faces, create_undercut_region_objects)
 from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
@@ -68,6 +68,19 @@ try:
           "Potential undercut faces should create a valid review marker object")
     check(undercut_review.SourcePattern == pattern,
           "Undercut review geometry should retain its source pattern link")
+    regions = group_adjacent_candidate_faces(pattern.Shape, undercut)
+    check(sum(region["face_count"] for region in regions) ==
+          len(undercut["potential_side_action_faces"]),
+          "Connected regions should account for every candidate face exactly once")
+    check([region["region_id"] for region in regions] ==
+          sorted(region["region_id"] for region in regions),
+          "Undercut region IDs should be deterministic")
+    region_objects = create_undercut_region_objects(doc, pattern, undercut)
+    check(len(region_objects) == len(regions),
+          "One review object should be created per connected region")
+    check(all(item.Shape.isValid() and item.SourcePattern == pattern and
+              item.FaceCount > 0 for item in region_objects),
+          "Each region review object should be valid and source-linked")
 
     plane, proposal = create_parting_plane(doc, pattern.Shape, App.Vector(0, 0, 1))
     check(not plane.Shape.isNull() and plane.Shape.isValid(),
