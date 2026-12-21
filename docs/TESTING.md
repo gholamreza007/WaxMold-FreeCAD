@@ -59,3 +59,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 - **Create Matching Core-Mount Flange**: select the derivative carriage with its four-hole pattern. The command creates a frame flange with matching through-hole centers, a rectangular core aperture, configurable thickness, aperture clearance, outer edge margin and minimum web. Smoke tests check one-solid validity, links, hole count and the flange-to-carriage contact plane. Vertex-projection aperture sizing and all structural/fastener checks remain unverified.
 - The smoke test also checks that the carriage bolt-hole centers lie on the actual carriage plate mid-plane.
+
+- **Create Core-Mount Bolts and Nuts**: select the derivative carriage and its matching flange together. The command creates four hex-head bolt solids and four nut solids. Smoke checks cover object count, individual solid validity, source links and nominal shank diameter. This is not a thread, preload, torque, fatigue or strength test.
