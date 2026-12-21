@@ -25,6 +25,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeAssemblyServiceSequence",
             "WaxMold_AnalyzeCoreRemovalServiceability",
             "WaxMold_ScreenPlanarMachiningAccess",
+            "WaxMold_RunComprehensiveMachiningAssessment",
             "WaxMold_CreateHelicalFlutePreview",
             "WaxMold_CreateHelicalFlutedCutter",
             "WaxMold_CreateConservativeToolEnvelope",
