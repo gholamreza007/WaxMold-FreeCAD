@@ -16,7 +16,8 @@ The macro checks:
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
 - Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate, two plain guide bushings, two adjustable stop-collar layout solids and swept-envelope collision/clearance checks.
-- Slider STEP component collection, including nested group expansion, duplicate removal and source-geometry preservation.\n- Cylindrical feed primitive creation.
+- Slider STEP component collection, including nested group expansion, duplicate removal and source-geometry preservation.
+- Cylindrical feed primitive creation.
 
 ## Manual GUI smoke test
 1. Copy `Mod/WaxMold` into the FreeCAD user `Mod` directory.
@@ -69,4 +70,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Create Slider Assembly / Exploded Snapshot**: select at least two valid solid components and run the command. Choose `assembled` or `exploded`; the latter asks for a visual separation distance. The generated copies retain source links and visual-offset metadata. The smoke macro checks both modes and verifies source shape centers and volume remain unchanged. These are display snapshots, not a motion-capable assembly.
 
 - **Create Closed / Open Slider States**: select moving group, fixed group, generated core and optionally a motion setup. The command creates two groups of independent shape copies. Check that all moving parts receive the same translation, fixed-frame copies remain in place, and source objects are unchanged. The smoke macro verifies both configured positions and fixed-frame preservation.
-\n\n- **Export Slider Assembly as STEP**: select one or more solid components and/or assembly groups, then run the command and choose a new `.step` or `.stp` filename. Nested groups are expanded and duplicate source objects are exported once. Existing files are not overwritten. The smoke test checks component collection only; the actual STEP file export must be verified in the target FreeCAD 1.0.x runtime and in the receiving CAD system.\n
+
+
+- **Export Slider Assembly as STEP**: select one or more solid components and/or assembly groups, then run the command and choose a new `.step` or `.stp` filename. Nested groups are expanded and duplicate source objects are exported once. Existing files are not overwritten. The smoke test checks component collection only; the actual STEP file export must be verified in the target FreeCAD 1.0.x runtime and in the receiving CAD system.
