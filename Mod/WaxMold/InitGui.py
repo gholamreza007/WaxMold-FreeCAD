@@ -20,6 +20,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeSliderAssemblyMotion",
             "WaxMold_ValidateSliderHardwareInterference",
             "WaxMold_AnalyzeSliderGuideAlignment",
+            "WaxMold_AnalyzeCoreMountFastenerFit",
             "WaxMold_CreateSliderMotionSetup",
             "WaxMold_CreateSliderAssemblySnapshot",
             "WaxMold_CreateSliderMotionStates",
