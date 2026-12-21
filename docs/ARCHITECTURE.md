@@ -160,3 +160,11 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `Create Helical Flute Centerline Preview` creates a selectable group-like Part feature containing separate helical wire centerlines. Flute count, pitch and centerline radius are user inputs.
 - The curves are reference geometry only: they do not subtract grooves, model flute cross-sections, cutting lips, rake/relief angles, runout, or manufacturer-specific tool grinding.
 - Critical safety boundary: access and collision checks continue to use the conservative full cutter envelope. The empty regions between helix centerlines are never treated as available clearance.
+
+
+## Approximate helical-fluted cutter B-rep
+- `Create Approximate Helical-Fluted Cutter` builds a flat-end cylindrical cutter blank and subtracts one swept circular tube per flute. Each tube follows a helical spine generated with `Part.makeHelix` and a solid `Part.Wire.makePipeShell` sweep.
+- Inputs are flute count, helix pitch, groove-tool radius and approximate radial groove depth. The result is a single-solid B-rep only if every sweep and Boolean subtraction succeeds; otherwise creation aborts and does not return a purported valid cutter.
+- The first implementation is restricted to flat-end cylindrical tools. Ball-end and bullnose profiles are rejected rather than silently represented incorrectly.
+- This is an approximate groove geometry, not a production end mill. Rake/relief faces, true cutting lips, edge honing, flute runout, variable helix, variable pitch, material, strength and cutting-load checks are absent.
+- This generated shape is a visualization/concept object. It does not replace the full conservative cutter collision envelope used by machining-access analysis; no clearance is inferred from the flute valleys.
