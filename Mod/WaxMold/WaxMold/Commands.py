@@ -11,7 +11,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
                             create_slider_stop_collars,
-                            create_split_slider_stop_collars)
+                            create_split_slider_stop_collars,\n                            create_core_mount_carriage)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -620,3 +620,49 @@ class CreateSplitSliderStopCollarsCommand:
 
 Gui.addCommand("WaxMold_CreateSplitSliderStopCollars",
                CreateSplitSliderStopCollarsCommand())
+
+
+class CreateCoreMountCarriageCommand:
+    def GetResources(self):
+        return {"MenuText": "Add Core-Mount Bolt Pattern",
+                "ToolTip": "Create a derivative carriage with a four-hole core-mount pattern",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "GuideLayout"):
+                raise ValueError("Select exactly one WaxMold slider carriage plate.")
+            carriage = selected[0]
+            specs = [
+                ("Bolt nominal diameter (mm):", 5.0, 0.5, 100.0, 2),
+                ("Radial hole clearance (mm):", 0.2, 0.0, 10.0, 2),
+                ("Bolt pattern offset from core bounds (mm):", 5.0, 0.1, 500.0, 2),
+                ("Minimum plate edge distance (mm):", 3.0, 0.1, 100.0, 2),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Core mount", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            result = create_core_mount_carriage(
+                App.ActiveDocument, carriage, *values)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Core mount",
+                "Created derivative carriage with {} through-holes.\n"
+                "Hole diameter: {:.3f} mm\n{}"
+                .format(result.BoltHoleCount, result.BoltHoleDiameter.Value,
+                        result.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Core mount", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateCoreMountCarriage",
+               CreateCoreMountCarriageCommand())
