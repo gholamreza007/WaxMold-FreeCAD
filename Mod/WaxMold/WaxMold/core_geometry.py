@@ -1052,9 +1052,48 @@ def _flatten_group_shapes(group_obj):
     return found
 
 
+
+def create_slider_motion_setup(doc, core_obj, home_position=0.0,
+                               working_position=None, mechanical_minimum=0.0,
+                               mechanical_maximum=None):
+    """Create a validated motion-range configuration without moving geometry."""
+    if core_obj is None or not hasattr(core_obj, "TravelDirection") or not hasattr(core_obj, "Travel"):
+        raise ValueError("Select a generated WaxMold core with travel metadata.")
+    stroke = float(core_obj.Travel.Value)
+    home = float(home_position)
+    working = stroke if working_position is None else float(working_position)
+    lower = float(mechanical_minimum)
+    upper = stroke if mechanical_maximum is None else float(mechanical_maximum)
+    if stroke <= 0 or lower < 0 or upper > stroke or lower >= upper:
+        raise ValueError("Mechanical limits must satisfy 0 <= minimum < maximum <= core travel.")
+    if not (lower <= home <= upper and lower <= working <= upper):
+        raise ValueError("Home and working positions must lie inside mechanical limits.")
+    if home == working:
+        raise ValueError("Home and working positions must be different.")
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderMotionSetup")
+    group.Label = "Slider motion setup — {}".format(core_obj.Label)
+    properties = (
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("TravelDirection", "App::PropertyVector", normalized(core_obj.TravelDirection)),
+        ("AvailableStroke", "App::PropertyLength", stroke),
+        ("MechanicalMinimum", "App::PropertyLength", lower),
+        ("MechanicalMaximum", "App::PropertyLength", upper),
+        ("HomePosition", "App::PropertyLength", home),
+        ("WorkingPosition", "App::PropertyLength", working),
+        ("OperatingTravel", "App::PropertyLength", abs(working-home)),
+        ("MotionStatus", "App::PropertyString",
+         "Position configuration only; physical stops, sensors, actuator and force limits are not modelled."),
+    )
+    for prop, typ, value in properties:
+        group.addProperty(typ, prop, "WaxMold")
+        setattr(group, prop, value)
+    doc.recompute()
+    return group
+
+
 def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
                                    sample_count=21, required_clearance=0.0,
-                                   volume_tolerance=1e-7):
+                                   volume_tolerance=1e-7, motion_setup=None):
     """Sample a complete slider assembly translation against a fixed frame.
 
     The moving group must contain a generated WaxMold core with Travel and
@@ -1077,10 +1116,21 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         raise ValueError("Moving group must link to or contain a generated WaxMold core.")
     direction = normalized(core.TravelDirection)
     stroke = float(core.Travel.Value)
+    start_position = 0.0
+    end_position = stroke
+    if motion_setup is not None:
+        if getattr(motion_setup, 'CoreInsert', None) != core:
+            raise ValueError('Motion setup belongs to a different core insert.')
+        start_position = float(motion_setup.HomePosition.Value)
+        end_position = float(motion_setup.WorkingPosition.Value)
+        lower = float(motion_setup.MechanicalMinimum.Value)
+        upper = float(motion_setup.MechanicalMaximum.Value)
+        if not (lower <= start_position <= upper and lower <= end_position <= upper):
+            raise ValueError('Motion setup positions exceed its mechanical limits.')
     count = int(sample_count)
     clearance = float(required_clearance)
     tolerance = float(volume_tolerance)
-    if stroke <= 0 or count < 2 or clearance < 0 or tolerance < 0:
+    if stroke <= 0 or count < 2 or clearance < 0 or tolerance < 0 or start_position == end_position:
         raise ValueError("Stroke must be positive, sample count at least 2, and tolerances non-negative.")
     if set(obj.Name for obj in moving).intersection(obj.Name for obj in fixed):
         raise ValueError("An object cannot belong to both moving and fixed groups.")
@@ -1097,7 +1147,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     step_records = []
     for sample_index in range(count):
         fraction = float(sample_index) / float(count - 1)
-        position = stroke * fraction
+        position = start_position + (end_position - start_position) * fraction
         translation = direction * position
         step_collisions = 0
         step_clearances = 0
@@ -1145,7 +1195,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     else:
         status = "clear-at-sampled-positions"
     report_lines.insert(0, "Motion analysis status: {}".format(status))
-    report_lines.insert(1, "Stroke: {:.4f} mm; samples: {}".format(stroke, count))
+    report_lines.insert(1, "Available stroke: {:.4f} mm; analyzed range: {:.4f} to {:.4f} mm; samples: {}".format(stroke, start_position, end_position, count))
     report_lines.insert(2, "Moving shapes: {}; fixed shapes: {}".format(len(moving), len(fixed)))
     report_lines.insert(3, "Pair checks: {}; collision events: {}; clearance events: {}; unavailable distances: {}".format(
         tested_pairs, collision_count, clearance_count, distance_unavailable_count))
@@ -1167,6 +1217,9 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         ("CoreInsert", "App::PropertyLink", core),
         ("TravelDirection", "App::PropertyVector", direction),
         ("StrokeLength", "App::PropertyLength", stroke),
+        ("StartPosition", "App::PropertyLength", start_position),
+        ("EndPosition", "App::PropertyLength", end_position),
+        ("MotionSetup", "App::PropertyLink", motion_setup),
         ("SampleCount", "App::PropertyInteger", count),
         ("RequiredClearance", "App::PropertyLength", clearance),
         ("MovingShapeCount", "App::PropertyInteger", len(moving)),
