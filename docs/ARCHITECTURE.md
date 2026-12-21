@@ -116,8 +116,12 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 ## Effective cutting-length metadata
-- Planar machining access records `EffectiveCuttingLength` as an explicit alias of the legacy `ToolReach` input. The GUI labels this as effective cutting length / exposed cutter reach. It is the axial length of the modeled cutter envelope from the sampled contact point toward the approach side; it is not an independently measured cavity depth, a manufacturer flute-length record, or proof that a cutter can reach every point in a pocket. The legacy API argument remains unchanged for compatibility.
+- Planar machining access preserves the legacy `ToolReach` input as total exposed axial tool length. `FluteLength` / `EffectiveCuttingLength` now identify the cutting-edge portion and default to the full legacy reach when omitted. When flute length is shorter, a separate shank segment fills the remaining exposed length. Neither value is an independently measured cavity depth or a manufacturer specification.
 
 
 ## Separate flute and shank envelopes
 - Planar machining access now accepts an optional flute length independent of the total exposed axial tool reach. When the flute is shorter than the exposed reach, a separate coaxial shank cylinder fills the remaining axial segment; its diameter and radial clearance are independent of the cutter diameter. The flute envelope is checked against selected external obstacles, while the shank is checked against both obstacles and the source part because it must not intersect finished pocket walls. The existing neck and holder remain further back in the tool stack. A zero shank diameter is accepted only when flute length equals exposed reach. These are simplified cylindrical envelopes, not helical flute/tooth geometry, transitions, taper, collet or spindle geometry.
+
+
+## Flute and shank parameter semantics
+- `ToolReach` is the total exposed axial tool length from the sampled contact point to the neck/holder transition. `FluteLength` is the cutting-edge portion measured from the contact point back toward the approach side. The optional shank occupies the remaining segment `ToolReach - FluteLength`. A separate shank diameter and radial clearance are used for interference checks. The multi-direction parent report aggregates shank-blocked face counts from its child directions; aggregate counts are sums, not unique-face totals.
