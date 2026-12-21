@@ -110,3 +110,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 ## Tool-neck interference smoke test
 - A synthetic obstacle placed behind the exposed cutter corridor must be classified as a neck collision, separately from cutter and holder collisions. This validates modeled cylinder placement only; the macro must run inside FreeCAD for runtime validation.
+
+
+- **Six-direction tool-neck screening**: the smoke macro repeats a two-axis comparison with a known neck obstacle and checks that neck parameters reach each child report and at least one direction reports a neck-blocked face. The macro has not been executed in FreeCAD in this development session.
