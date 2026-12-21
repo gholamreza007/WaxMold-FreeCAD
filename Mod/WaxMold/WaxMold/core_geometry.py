@@ -1056,6 +1056,16 @@ def create_core_mount_fasteners(doc, mount_carriage_obj, flange_obj,
             item.MountFlange = flange_obj
             item.addProperty("App::PropertyInteger", "FastenerIndex", "WaxMold")
             item.FastenerIndex = index
+            item.addProperty("App::PropertyVector", "FastenerCenter", "WaxMold")
+            item.FastenerCenter = projected_centre
+        bolt.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+        bolt.ComponentRole = "core-mount-bolt"
+        bolt.addProperty("App::PropertyLength", "ShankDiameter", "WaxMold")
+        bolt.ShankDiameter = nominal
+        nut.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+        nut.ComponentRole = "core-mount-nut"
+        nut.addProperty("App::PropertyLength", "NutBoreDiameter", "WaxMold")
+        nut.NutBoreDiameter = 2.0 * (bolt_radius + nut_gap)
         group.addObject(bolt)
         group.addObject(nut)
         bolts.append(bolt)
@@ -1087,6 +1097,120 @@ def _flatten_group_shapes(group_obj):
     for child in getattr(group_obj, "Group", []):
         visit(child)
     return found
+
+
+
+
+def analyze_core_mount_fastener_fit(doc, mount_carriage_obj, flange_obj,
+                                    fastener_group,
+                                    angular_tolerance_degrees=0.1,
+                                    radial_tolerance=0.05):
+    """Check generated bolt/hole and nut/bore dimensions and coaxial geometry."""
+    if (mount_carriage_obj is None or flange_obj is None or fastener_group is None or
+            getattr(flange_obj, "MountCarriage", None) != mount_carriage_obj or
+            getattr(fastener_group, "MountCarriage", None) != mount_carriage_obj or
+            getattr(fastener_group, "MountFlange", None) != flange_obj):
+        raise ValueError("Select the matching core-mount carriage, flange and fastener group.")
+    angular_tol = float(angular_tolerance_degrees)
+    radial_tol = float(radial_tolerance)
+    if angular_tol < 0 or radial_tol < 0:
+        raise ValueError("Fastener fit tolerances cannot be negative.")
+    nominal = float(fastener_group.NominalBoltDiameter.Value)
+    hole_diameter = float(mount_carriage_obj.BoltHoleDiameter.Value)
+    nut_bore = float(fastener_group.NutAcrossFlats.Value)  # replaced below from actual nut metadata
+    nuts = [item for item in fastener_group.Group
+            if getattr(item, "ComponentRole", "") == "core-mount-nut"]
+    bolts = [item for item in fastener_group.Group
+             if getattr(item, "ComponentRole", "") == "core-mount-bolt"]
+    report = []
+    failures = 0
+    if len(bolts) != 4 or len(nuts) != 4:
+        failures += 1
+        report.append("Expected four bolts and four nuts; found {} and {}.".format(
+            len(bolts), len(nuts)))
+    radial_gap = 0.5 * (hole_diameter - nominal)
+    expected_radial_gap = 0.5 * (
+        hole_diameter - float(mount_carriage_obj.BoltDiameter.Value))
+    if radial_gap <= 0:
+        failures += 1
+        report.append("Bolt shank does not fit the nominal mounting-hole diameter.")
+    elif abs(radial_gap - expected_radial_gap) > radial_tol:
+        failures += 1
+        report.append("Bolt-to-hole radial gap differs from the designed value.")
+    else:
+        report.append("Bolt-to-hole radial gap: {:.6f} mm.".format(radial_gap))
+    expected_nut_gap = float(fastener_group.NutClearance.Value)
+    for index in range(1, 5):
+        bolt = next((item for item in bolts if item.FastenerIndex == index), None)
+        nut = next((item for item in nuts if item.FastenerIndex == index), None)
+        if bolt is None or nut is None:
+            failures += 1
+            report.append("Fastener position {} is missing a bolt or nut.".format(index))
+            continue
+        if (not bolt.Shape.isValid() or len(bolt.Shape.Solids) != 1 or
+                not nut.Shape.isValid() or len(nut.Shape.Solids) != 1):
+            failures += 1
+            report.append("Fastener position {} has invalid solid geometry.".format(index))
+            continue
+        bolt_cylinders = [face.Surface for face in bolt.Shape.Faces
+                          if hasattr(face.Surface, "Radius") and
+                          hasattr(face.Surface, "Axis")]
+        nut_cylinders = [face.Surface for face in nut.Shape.Faces
+                         if hasattr(face.Surface, "Radius") and
+                         hasattr(face.Surface, "Axis")]
+        bolt_matches = [surface for surface in bolt_cylinders
+                        if abs(float(surface.Radius) - 0.5*nominal) <= 1e-5]
+        nut_matches = [surface for surface in nut_cylinders
+                       if abs(float(surface.Radius) -
+                              0.5*float(nut.NutBoreDiameter.Value)) <= 1e-5]
+        if not bolt_matches or not nut_matches:
+            failures += 1
+            report.append("Fastener position {} is missing expected cylindrical shank/bore surfaces.".format(index))
+            continue
+        bolt_axis = normalized(bolt_matches[0].Axis)
+        nut_axis = normalized(nut_matches[0].Axis)
+        axis_dot = max(-1.0, min(1.0, abs(bolt_axis.dot(nut_axis))))
+        axis_angle = math.degrees(math.acos(axis_dot))
+        bolt_center = bolt.FastenerCenter
+        nut_center = nut.FastenerCenter
+        delta = nut_center - bolt_center
+        coaxial_error = (delta.cross(bolt_axis)).Length
+        actual_nut_gap = 0.5 * (
+            float(nut.NutBoreDiameter.Value) - float(bolt.ShankDiameter.Value))
+        if axis_angle > angular_tol or coaxial_error > radial_tol:
+            failures += 1
+            report.append("Fastener {} axis/center mismatch: {:.6f} deg, {:.6f} mm.".format(
+                index, axis_angle, coaxial_error))
+        if abs(actual_nut_gap - expected_nut_gap) > 1e-5:
+            failures += 1
+            report.append("Fastener {} nut-bore radial gap does not match its design value.".format(index))
+        else:
+            report.append("Fastener {}: nut-bore radial gap {:.6f} mm; axis angle {:.6f} deg; centerline offset {:.6f} mm.".format(
+                index, actual_nut_gap, axis_angle, coaxial_error))
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldCoreMountFastenerFit")
+    result.Label = "Core-mount fastener fit report"
+    status = "fit-check-passed" if failures == 0 else "fit-check-failed"
+    for prop, typ, value in (
+        ("MountCarriage", "App::PropertyLink", mount_carriage_obj),
+        ("MountFlange", "App::PropertyLink", flange_obj),
+        ("FastenerGroup", "App::PropertyLink", fastener_group),
+        ("BoltCount", "App::PropertyInteger", len(bolts)),
+        ("NutCount", "App::PropertyInteger", len(nuts)),
+        ("DesignedBoltHoleRadialGap", "App::PropertyLength", radial_gap),
+        ("DesignedNutBoreRadialGap", "App::PropertyLength", expected_nut_gap),
+        ("AngularToleranceDegrees", "App::PropertyFloat", angular_tol),
+        ("RadialTolerance", "App::PropertyLength", radial_tol),
+        ("FailureCount", "App::PropertyInteger", failures),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Checks nominal cylindrical geometry and coaxial placement metadata only. It does not validate thread engagement, thread class, wrench access, tightening torque, preload, fatigue, strength or real-world hole-position tolerances."),
+    ):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    doc.recompute()
+    return result
+
 
 
 
