@@ -1106,38 +1106,57 @@ def analyze_slider_guide_alignment(doc, guide_group,
     if angular_tol < 0 or spacing_tol < 0:
         raise ValueError("Alignment tolerances cannot be negative.")
     layout_axis = normalized(guide_group.GuideAxis)
-    axes = [normalized(rod.GuideAxis) for rod in rods]
+    axes, axis_points, measured_radii = [], [], []
+    geometry_errors = []
+    for rod in rods:
+        shape = rod.Shape
+        if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
+            geometry_errors.append("{}: invalid or non-single-solid geometry".format(rod.Label))
+            axes.append(normalized(rod.GuideAxis))
+            axis_points.append(shape.CenterOfMass if not shape.isNull() else rod.CenterlinePoint)
+            measured_radii.append(float(rod.GuideDiameter.Value) * 0.5)
+            continue
+        cylinders = []
+        for face in shape.Faces:
+            surface = face.Surface
+            if hasattr(surface, "Radius") and hasattr(surface, "Axis"):
+                cylinders.append((float(face.Area), surface))
+        if not cylinders:
+            geometry_errors.append("{}: no cylindrical guide surface found".format(rod.Label))
+            axes.append(normalized(rod.GuideAxis))
+            axis_points.append(shape.CenterOfMass)
+            measured_radii.append(float(rod.GuideDiameter.Value) * 0.5)
+        else:
+            surface = max(cylinders, key=lambda item: item[0])[1]
+            axes.append(normalized(surface.Axis))
+            axis_points.append(getattr(surface, "Center", shape.CenterOfMass))
+            measured_radii.append(float(surface.Radius))
+        axis = axes[-1]
+        projections = [vertex.Point.dot(axis) for vertex in shape.Vertexes]
+        measured_length = max(projections) - min(projections)
+        if abs(measured_length - float(rod.GuideLength.Value)) > 1e-4:
+            geometry_errors.append("{}: geometry length differs from stored guide length".format(rod.Label))
+        if abs(measured_radii[-1] - 0.5 * float(rod.GuideDiameter.Value)) > 1e-5:
+            geometry_errors.append("{}: cylindrical radius differs from stored guide diameter".format(rod.Label))
+        expected_volume = (3.141592653589793 *
+                           (0.5 * float(rod.GuideDiameter.Value)) ** 2 *
+                           float(rod.GuideLength.Value))
+        if abs(shape.Volume - expected_volume) > max(1e-5, expected_volume * 1e-6):
+            geometry_errors.append("{}: geometry volume differs from nominal cylinder".format(rod.Label))
     axis_deviations = []
     for axis in axes:
         dot = max(-1.0, min(1.0, abs(axis.dot(layout_axis))))
         axis_deviations.append(math.degrees(math.acos(dot)))
     rod_dot = max(-1.0, min(1.0, abs(axes[0].dot(axes[1]))))
     mutual_angle = math.degrees(math.acos(rod_dot))
-    average_axis = axes[0] + axes[1]
-    if average_axis.Length <= 1e-9:
-        average_axis = layout_axis
+    cross_axis = axes[0].cross(axes[1])
+    delta = axis_points[1] - axis_points[0]
+    if cross_axis.Length <= 1e-9:
+        measured_spacing = delta.cross(axes[0]).Length
     else:
-        average_axis.normalize()
-    delta = rods[1].CenterlinePoint - rods[0].CenterlinePoint
-    measured_spacing = (delta - average_axis * delta.dot(average_axis)).Length
+        measured_spacing = abs(delta.dot(cross_axis)) / cross_axis.Length
     expected_spacing = float(guide_group.GuideCenterlineSpacing.Value)
     spacing_error = abs(measured_spacing - expected_spacing)
-    geometry_errors = []
-    for rod in rods:
-        shape = rod.Shape
-        if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
-            geometry_errors.append("{}: invalid or non-single-solid geometry".format(rod.Label))
-            continue
-        axis = normalized(rod.GuideAxis)
-        projections = [vertex.Point.dot(axis) for vertex in shape.Vertexes]
-        measured_length = max(projections) - min(projections)
-        if abs(measured_length - float(rod.GuideLength.Value)) > 1e-4:
-            geometry_errors.append("{}: geometry length differs from stored guide length".format(rod.Label))
-        expected_volume = (3.141592653589793 *
-                           (0.5 * float(rod.GuideDiameter.Value)) ** 2 *
-                           float(rod.GuideLength.Value))
-        if abs(shape.Volume - expected_volume) > max(1e-5, expected_volume * 1e-6):
-            geometry_errors.append("{}: geometry volume differs from nominal cylinder".format(rod.Label))
     if max(axis_deviations + [mutual_angle]) > angular_tol:
         status = "angular-misalignment"
     elif spacing_error > spacing_tol:
