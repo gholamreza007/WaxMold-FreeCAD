@@ -443,6 +443,17 @@ try:
     check(abs(split_group.ClampBoltDiameter.Value - 4.0) < 1e-8 and
           abs(split_group.SlitWidth.Value - 1.0) < 1e-8,
           "Split clamp dimensions should be stored on the group")
+    check(all(item.ComponentRole == "split-stop-collar" and
+              abs(item.RodRadialClearance.Value - 0.05) < 1e-8
+              for item in split_collars),
+          "Split stop collars should expose role and radial guide-rod clearance")
+    split_fit = analyze_slider_hardware_interference(
+        doc, guide_rods + split_collars, 0.2)
+    check(split_fit.AnalysisStatus == "no-geometric-interference-detected" and
+          split_fit.ClearanceViolationPairCount == 0 and
+          any("designed-guide-rod-to-stop-collar-fit" in line
+              for line in split_fit.Report),
+          "Split stop collars should use their own radial guide-rod clearance")
 
 
 
