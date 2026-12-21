@@ -6,7 +6,7 @@ from .validation import validate_shape
 from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
-from .undercut_analysis import analyze_undercuts
+from .undercut_analysis import analyze_undercuts, create_undercut_review_object
 from .core_geometry import create_planar_face_core
 from .pull_direction import project_bbox_corners
 
@@ -224,6 +224,10 @@ class AnalyzeUndercutsCommand:
             if not ok:
                 return
             result = analyze_undercuts(obj.Shape, direction, divisions)
+            review_obj = None
+            if result["potential_side_action_faces"]:
+                review_obj = create_undercut_review_object(App.ActiveDocument, obj, result)
+                Gui.activeDocument().activeView().fitAll()
             faces = ", ".join(str(i) for i in result["potential_side_action_faces"]) or "None"
             report = ["WaxMold — Directional undercut screening", "Object: {}".format(obj.Label),
                       "Faces checked: {}".format(result["face_count"]),
