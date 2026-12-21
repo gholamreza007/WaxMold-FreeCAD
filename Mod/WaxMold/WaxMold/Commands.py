@@ -1,4 +1,4 @@
-"""GUI commands for the initial WaxMold workbench."""
+"""GUI commands for the WaxMold workbench."""
 import FreeCAD as App
 import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
