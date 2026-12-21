@@ -112,7 +112,10 @@ def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
 
 def validate_tool_definition(tool):
     required = ("ToolKind", "Diameter", "CuttingLength", "OverallReach",
-                "ShankDiameter", "StepoverFraction", "StepdownFraction")
+                "ShankDiameter", "StepoverFraction", "StepdownFraction",
+                "ThreadDesignation", "ThreadPitch", "IncludedAngle",
+                "PointAngle", "NeckDiameter", "NeckLength",
+                "HeadDiameter", "HeadLength")
     if tool is None or any(not hasattr(tool, item) for item in required):
         raise ValueError("Select WaxMold tool-definition objects.")
     kind = str(tool.ToolKind)
