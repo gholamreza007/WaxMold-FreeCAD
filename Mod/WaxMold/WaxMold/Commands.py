@@ -16,7 +16,7 @@ from .parting_optimizer import rank_planar_parting_candidates
 from .auto_pull_direction import (rank_pull_directions,
                                   create_pull_direction_ranking_object)
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
-from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)
+from .motion_analysis import (analyze_translation_motion,\n                              analyze_polyline_motion)\nfrom .opening_sequence import plan_mold_opening_sequence
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -3151,3 +3151,111 @@ class AnalyzeMoldPolylineMotionCommand:
 
 Gui.addCommand("WaxMold_AnalyzeMoldPolylineMotion",
                AnalyzeMoldPolylineMotionCommand())
+
+
+class PlanMoldOpeningSequenceCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Plan Mold Piece Opening Order",
+            "ToolTip": "Infer a removable-first order from exact linear swept envelopes for each selected mold component",
+            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = list(Gui.Selection.getSelection())
+            components = []
+            motion_paths = {}
+            seen = set()
+            for obj in selected:
+                if not hasattr(obj, "Shape") or not obj.Shape.Solids:
+                    raise ValueError(
+                        "Every selected component must contain valid solid geometry.")
+                if obj.Name in seen:
+                    continue
+                seen.add(obj.Name)
+                components.append((obj.Name, obj.Label, obj.Shape))
+            if len(components) < 2:
+                raise ValueError("Select at least two distinct mold components.")
+
+            for unique_id, label, shape in components:
+                default_path = "0,0,30"
+                path_text, ok = QtGui.QInputDialog.getMultiLineText(
+                    None, "WaxMold — Opening path: {}".format(label),
+                    "Enter incremental displacement vectors in mm, one segment per line. "
+                    "Use X,Y,Z. Example:\n0,0,25\n20,0,0",
+                    default_path)
+                if not ok:
+                    return
+                vectors = []
+                for line_number, line in enumerate(str(path_text).splitlines(), 1):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parts = [part.strip() for part in line.replace(";", ",").split(",")]
+                    if len(parts) != 3:
+                        raise ValueError(
+                            "{} — path line {} must contain exactly three comma-separated values.".format(
+                                label, line_number))
+                    vectors.append(tuple(float(value) for value in parts))
+                if not vectors:
+                    raise ValueError("A non-empty opening path is required for {}.".format(label))
+                motion_paths[unique_id] = vectors
+
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Opening sequence",
+                "Required minimum clearance (mm):", 0.0, 0.0, 1000.0, 5)
+            if not ok:
+                return
+            result = plan_mold_opening_sequence(
+                components, motion_paths, required_clearance=clearance)
+
+            lines = [
+                "Opening sequence status: {}".format(result["status"]),
+                "Components: {}".format(result["component_count"]),
+                "Successfully ordered: {}".format(result["removed_component_count"]),
+                "",
+                "PROPOSED REMOVAL ORDER:"
+            ]
+            for item in result["opening_sequence"]:
+                lines.append(
+                    "{}. {} — path {:.3f} mm, {} segment(s)".format(
+                        item["order"], item["component_label"],
+                        item["path_length"], item["path_segment_count"]))
+                if len(item["simultaneously_removable_choices"]) > 1:
+                    lines.append(
+                        "   Alternative choices at this stage: {}".format(
+                            ", ".join(item["simultaneously_removable_choices"])))
+            if result["unresolved_components"]:
+                lines.extend(["", "UNRESOLVED COMPONENTS:"])
+                for item in result["unresolved_components"]:
+                    lines.append("• {}".format(item["component_label"]))
+                if result["rounds"]:
+                    last = result["rounds"][-1]
+                    lines.append("")
+                    lines.append("BLOCKERS / INCOMPLETE CHECKS:")
+                    for assessment in last["candidate_assessments"]:
+                        details = []
+                        if assessment["blockers"]:
+                            details.append("blocked by: " + ", ".join(assessment["blockers"]))
+                        if assessment["unavailable_against"]:
+                            details.append(
+                                "geometry check unavailable against: " +
+                                ", ".join(assessment["unavailable_against"]))
+                        lines.append(
+                            "{} — {}".format(
+                                assessment["component_label"],
+                                "; ".join(details) if details else assessment["status"]))
+            lines.extend(["", result["method"]])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Opening sequence", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Opening sequence", str(exc))
+
+
+Gui.addCommand("WaxMold_PlanMoldOpeningSequence",
+               PlanMoldOpeningSequenceCommand())
