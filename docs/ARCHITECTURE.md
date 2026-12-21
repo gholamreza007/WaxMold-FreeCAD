@@ -102,3 +102,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Cutter-profile-aware internal radius screening
 - `analyze_internal_radius_candidates` accepts flat, ball and bullnose profiles. Concave partial cylindrical candidates are compared against the local corner-contact radius: zero for a nominal sharp flat end mill, effective cutter radius for a ball end mill, and bullnose corner radius. Radial clearance is included for ball/bullnose contact. The report explicitly leaves shank/neck and holder interference unresolved; full cylindrical bores remain excluded.
+
+
+## Tool-neck interference screening
+- `analyze_planar_machining_access` optionally models a coaxial cylindrical neck immediately behind the exposed cutter reach and before the holder. Neck diameter, length and radial clearance are independent inputs. Neck collision counts and markers are reported separately from cutter and holder collisions. The neck and holder remain simplified cylinders and are checked only against supplied obstacles.
