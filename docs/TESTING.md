@@ -147,3 +147,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Relief fillet execution counters**: the smoke macro now requires at least one successful B-rep shoulder fillet in both single-direction and multi-direction machining screening, and zero failed fillet attempts. This is intended to detect a case where metadata exists but the OpenCascade operation silently falls back or fails. CI still only syntax-compiles the macro; execute it in FreeCAD to validate the kernel operation.
+
+
+- **Independent neck-relief location**: the smoke macro sets a non-default axial offset and checks that both single-direction and multi-direction reports preserve it. The relief must remain entirely within the cylindrical neck portion before the neck-to-shank taper. CI syntax compilation does not execute the FreeCAD B-rep fillet or collision operations.
