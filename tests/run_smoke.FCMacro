@@ -36,6 +36,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_slider_guide_alignment,
                                    analyze_core_mount_fastener_fit,
                                    analyze_core_mount_socket_access,
+                                   analyze_assembly_service_sequence,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -404,6 +405,26 @@ try:
     check(blocked_socket_access.AnalysisStatus == "socket-access-blocked" and
           blocked_socket_access.BlockedAccessCount > 0,
           "Socket access analysis should detect an obstacle intersecting the tool envelope")
+    sequence_blocker = doc.addObject("Part::Feature", "SequenceBlocker")
+    sequence_blocker.Label = "Sequence blocker"
+    sequence_blocker.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(8.0, 0.0, 0.0))
+    sequence_moving = doc.addObject("Part::Feature", "SequenceMoving")
+    sequence_moving.Label = "Sequence moving part"
+    sequence_moving.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(4.0, 0.0, 0.0))
+    clear_sequence = analyze_assembly_service_sequence(
+        doc, [sequence_blocker, sequence_moving],
+        App.Vector(1, 0, 0), 8.0, 0.5)
+    check(clear_sequence.AnalysisStatus == "sequence-clear-for-selected-axis" and
+          clear_sequence.ComponentCount == 2 and
+          clear_sequence.BlockedStepCount == 0 and
+          clear_sequence.DisassemblyOrder[0] == sequence_moving,
+          "Assembly sequence should pass when the selected approach corridor is clear")
+    sequence_blocked = analyze_assembly_service_sequence(
+        doc, [sequence_blocker, sequence_moving],
+        App.Vector(-1, 0, 0), 8.0, 0.5)
+    check(sequence_blocked.AnalysisStatus == "sequence-blocked" and
+          sequence_blocked.BlockedStepCount == 1,
+          "Assembly sequence should detect a prior component blocking the insertion corridor")
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
     check(len(bushings) == 2 and len(bushing_group.Group) == 2,
