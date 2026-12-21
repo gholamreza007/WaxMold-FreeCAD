@@ -29,7 +29,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_slider_guide_bushings, create_slider_stop_collars,
                                    create_split_slider_stop_collars,
                                    create_core_mount_carriage,
-                                   create_core_mount_flange)
+                                   create_core_mount_flange,
+                                   create_core_mount_fasteners)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -292,6 +293,21 @@ try:
           "Core-mount flange contact plane should abut the carriage plate")
     check(core_mount_flange.Shape.Volume > 0,
           "Core-mount flange should have positive material volume")
+    core_fastener_group, core_bolts, core_nuts = create_core_mount_fasteners(
+        doc, mount_carriage, core_mount_flange, 3.5, 8.0, 4.0, 8.0, 0.2, 1.5)
+    check(len(core_bolts) == 4 and len(core_nuts) == 4 and
+          len(core_fastener_group.Group) == 8,
+          "Core-mount fastener set should contain four bolts and four nuts")
+    check(all(item.Shape.isValid() and len(item.Shape.Solids) == 1
+              for item in core_bolts + core_nuts),
+          "Core-mount bolts and nuts should be valid individual solids")
+    check(all(item.MountCarriage == mount_carriage and
+              item.MountFlange == core_mount_flange
+              for item in core_bolts + core_nuts),
+          "Core-mount fasteners should preserve carriage and flange links")
+    check(abs(core_fastener_group.NominalBoltDiameter.Value -
+              mount_carriage.BoltDiameter.Value) < 1e-8,
+          "Fastener shank diameter should match the nominal carriage bolt size")
     bushing_group, bushings = create_slider_guide_bushings(
         doc, carriage, 0.05, 0.05, 1.0)
     check(len(bushings) == 2 and len(bushing_group.Group) == 2,
