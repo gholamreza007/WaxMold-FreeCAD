@@ -73,6 +73,14 @@ def analyze_elastic_bolt_group(
     if not all(math.isfinite(x) for x in force + moment):
         raise ValueError("Applied force and moment must be finite.")
 
+    # Scale rotational generalized coordinates by a characteristic pattern radius.
+    # This keeps translational and rotational terms numerically comparable in the
+    # assembled stiffness matrix while preserving the exact linear spring model.
+    characteristic_length = max(
+        math.sqrt(sum(component * component for component in point))
+        for point in positions)
+    if characteristic_length <= 1e-12:
+        raise ValueError("Bolt positions must span a non-zero lever arm about the plate reference.")
     stiffness = [[0.0] * 6 for _ in range(6)]
     spring_records = []
     for bolt_index, point in enumerate(positions):
@@ -83,16 +91,18 @@ def analyze_elastic_bolt_group(
                 point[2] * direction[0] - point[0] * direction[2],
                 point[0] * direction[1] - point[1] * direction[0],
             ]
-            row = list(direction) + r_cross_d
+            row = list(direction) + [component / characteristic_length for component in r_cross_d]
             for i in range(6):
                 for j in range(6):
                     stiffness[i][j] += spring_k * row[i] * row[j]
             spring_records.append((bolt_index, component, spring_k, row))
 
-    wrench = force + moment
-    displacement = _solve_dense_system(stiffness, wrench)
+    wrench = force + [component / characteristic_length for component in moment]
+    generalized_displacement = _solve_dense_system(stiffness, wrench)
+    displacement = generalized_displacement[:3] + [
+        component / characteristic_length for component in generalized_displacement[3:]]
     residual = [
-        sum(stiffness[i][j] * displacement[j] for j in range(6)) - wrench[i]
+        sum(stiffness[i][j] * generalized_displacement[j] for j in range(6)) - wrench[i]
         for i in range(6)
     ]
     bolt_reactions = [{
@@ -124,6 +134,7 @@ def analyze_elastic_bolt_group(
         "equilibrium_residual": residual,
         "bolt_positions_mm": [list(map(float, p)) for p in bolt_positions_mm],
         "plate_normal_unit": normal,
+        "characteristic_length_mm": characteristic_length * 1000.0,
         "loads": {"force_n": force, "moment_n_m": moment},
         "assumptions": [
             "Support plate is a perfectly rigid body with six small-motion degrees of freedom.",
