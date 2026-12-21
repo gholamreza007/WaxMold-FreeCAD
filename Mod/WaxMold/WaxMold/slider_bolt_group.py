@@ -320,3 +320,34 @@ def extract_bolt_hole_pattern(shape, plate_origin_mm, axis_u, axis_v, plate_norm
     return found
 
 
+
+def group_bolt_hole_radius_bands(candidates, position_tolerance_mm=0.02):
+    """Collapse concentric cylindrical radius bands into unique fastener axes."""
+    tolerance = _finite_positive(position_tolerance_mm, "Hole-axis position tolerance")
+    groups = []
+    for candidate in candidates:
+        x = float(candidate["x_mm"])
+        y = float(candidate["y_mm"])
+        radius = _finite_positive(candidate["radius_mm"], "Hole radius")
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError("Hole-axis coordinates must be finite.")
+        group = next((item for item in groups
+                      if math.hypot(x - item["x_mm"], y - item["y_mm"]) <= tolerance),
+                     None)
+        if group is None:
+            group = {"x_mm": x, "y_mm": y, "radius_candidates": []}
+            groups.append(group)
+        group["radius_candidates"].append(dict(candidate))
+    for group in groups:
+        group["radius_candidates"].sort(
+            key=lambda item: (
+                item.get("through_candidate") is not True,
+                -float(item.get("axial_coverage_mm", 0.0)),
+                float(item["radius_mm"])))
+        preferred = group["radius_candidates"][0]
+        group["selected_radius_mm"] = float(preferred["radius_mm"])
+        group["selected_through_candidate"] = preferred.get("through_candidate")
+    groups.sort(key=lambda item: (item["y_mm"], item["x_mm"]))
+    return groups
+
+
