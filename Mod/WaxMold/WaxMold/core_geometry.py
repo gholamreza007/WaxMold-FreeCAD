@@ -576,3 +576,136 @@ def create_slider_stop_collars(doc, guide_group, collar_width=8.0,
         collars.append(obj)
     doc.recompute()
     return group, collars
+
+
+def create_split_slider_stop_collars(doc, guide_group, collar_width=8.0,
+                                     radial_wall=3.0, rod_clearance=0.05,
+                                     axial_position=0.0, slit_width=1.0,
+                                     lug_thickness=6.0, lug_projection=8.0,
+                                     bolt_diameter=4.0, bolt_clearance=0.2):
+    """Create split-clamp stop collars with paired ears and a modeled clamp bolt.
+
+    Geometry is a concept only: threads, preload, material strength, fatigue,
+    tightening access and impact-load capacity are not calculated.
+    """
+    if guide_group is None or not hasattr(guide_group, "GuideAxis"):
+        raise ValueError("Select a WaxMold slider guide-rod layout group.")
+    core_obj = getattr(guide_group, "CoreInsert", None)
+    if core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("Guide layout has no linked core insert.")
+    width, wall, clearance, offset, slit, lug, projection, bolt, bolt_gap = map(
+        float, (collar_width, radial_wall, rod_clearance, axial_position,
+                slit_width, lug_thickness, lug_projection, bolt_diameter,
+                bolt_clearance))
+    if min(width, wall, lug, projection, bolt) <= 0 or min(clearance, offset, bolt_gap) < 0 or slit <= 0:
+        raise ValueError("Positive dimensions are required; clearances and offset cannot be negative.")
+    if slit >= 2.0 * lug or bolt + 2.0 * bolt_gap >= lug:
+        raise ValueError("Slit or bolt clearance is too large for the clamp-lug dimensions.")
+    shape = core_obj.Shape
+    if shape.isNull() or not shape.isValid() or not shape.Solids or not shape.Vertexes:
+        raise ValueError("Linked core must be a valid solid.")
+    rod_radius = 0.5 * float(guide_group.GuideDiameter.Value)
+    inner_radius = rod_radius + clearance
+    outer_radius = inner_radius + wall
+    axis = normalized(guide_group.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    points = [vertex.Point for vertex in shape.Vertexes]
+    us = [p.dot(u_axis) for p in points]
+    vs = [p.dot(v_axis) for p in points]
+    aa = [p.dot(axis) for p in points]
+    v_mid = 0.5 * (min(vs) + max(vs))
+    centres = (min(us) - rod_radius - float(guide_group.LateralMargin.Value),
+               max(us) + rod_radius + float(guide_group.LateralMargin.Value))
+    start_axis = max(aa) + float(core_obj.Travel.Value) + offset
+    rotation = App.Rotation(u_axis, v_axis, axis, "ZXY")
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSplitStopCollars")
+    group.Label = "Split-clamp slider stop collars — {}".format(core_obj.Label)
+    props = (
+        ("GuideLayout", "App::PropertyLink", guide_group),
+        ("CoreInsert", "App::PropertyLink", core_obj),
+        ("CollarWidth", "App::PropertyLength", width),
+        ("RadialWall", "App::PropertyLength", wall),
+        ("RodClearance", "App::PropertyLength", clearance),
+        ("SlitWidth", "App::PropertyLength", slit),
+        ("LugThickness", "App::PropertyLength", lug),
+        ("LugProjection", "App::PropertyLength", projection),
+        ("ClampBoltDiameter", "App::PropertyLength", bolt),
+        ("BoltClearance", "App::PropertyLength", bolt_gap),
+        ("InnerDiameter", "App::PropertyLength", 2.0*inner_radius),
+        ("OuterDiameter", "App::PropertyLength", 2.0*outer_radius),
+        ("AxialPositionAfterStroke", "App::PropertyLength", offset),
+        ("DesignStatus", "App::PropertyString",
+         "Split-clamp layout with schematic bolt; no thread, preload, strength or impact validation."),
+    )
+    for prop, typ, value in props:
+        group.addProperty(typ, prop, "WaxMold")
+        setattr(group, prop, value)
+    collars, bolts = [], []
+    for index, u_centre in enumerate(centres, 1):
+        centre = u_axis*u_centre + v_axis*v_mid + axis*start_axis
+        ring_base = centre - axis*(width/2.0)
+        ring = Part.makeCylinder(outer_radius, width, ring_base, axis).cut(
+            Part.makeCylinder(inner_radius, width+2e-3, ring_base-axis*1e-3, axis))
+        # Local X is radial-outward, local Y is tangential, local Z is the rod axis.
+        slit_box = Part.makeBox(outer_radius + projection + 2.0, slit, width+2e-3,
+                                App.Vector(0, -slit/2.0, -width/2.0-1e-3))
+        lug_a = Part.makeBox(projection+1.0, lug, width,
+                             App.Vector(outer_radius-0.5, -slit/2.0-lug, -width/2.0))
+        lug_b = Part.makeBox(projection+1.0, lug, width,
+                             App.Vector(outer_radius-0.5, slit/2.0, -width/2.0))
+        local_parts = [ring, slit_box, lug_a, lug_b]
+        transformed = []
+        for part in local_parts:
+            part = part.copy()
+            part.transformShape(rotation.toMatrix(), True)
+            part.translate(centre)
+            transformed.append(part)
+        body = transformed[0].fuse(transformed[2]).fuse(transformed[3])
+        body = body.cut(transformed[1])
+        hole_radius = 0.5*bolt + bolt_gap
+        hole_start = centre + u_axis*(outer_radius+projection/2.0) - v_axis*(lug+slit/2.0+1.0)
+        hole = Part.makeCylinder(hole_radius, 2.0*lug+slit+2.0, hole_start, v_axis)
+        body = body.cut(hole).removeSplitter()
+        if body.isNull() or not body.isValid() or len(body.Solids) != 1:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Split stop collar {} did not produce one valid solid.".format(index))
+        collar_obj = doc.addObject("Part::Feature", "WaxMoldSplitStopCollar")
+        collar_obj.Label = "Split stop collar {}".format(index)
+        collar_obj.Shape = body
+        collar_obj.ViewObject.ShapeColor = (0.78, 0.42, 0.28)
+        collar_obj.addProperty("App::PropertyLink", "StopCollarSet", "WaxMold")
+        collar_obj.StopCollarSet = group
+        collar_obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
+        collar_obj.GuideLayout = guide_group
+        group.addObject(collar_obj)
+        collars.append(collar_obj)
+
+        # Schematic clamp fastener: shank, head and nut represented as coaxial cylinders.
+        bolt_axis = v_axis
+        bolt_centre = centre + u_axis*(outer_radius+projection/2.0)
+        shaft_length = 2.0*lug + slit + 2.0
+        shaft_start = bolt_centre - bolt_axis*(lug+slit/2.0+1.0)
+        shaft = Part.makeCylinder(max(0.1, bolt*0.48), shaft_length, shaft_start, bolt_axis)
+        head = Part.makeCylinder(bolt*0.9, bolt*0.6,
+                                 shaft_start-bolt_axis*(bolt*0.6), bolt_axis)
+        nut = Part.makeCylinder(bolt*0.85, bolt*0.65,
+                                shaft_start+bolt_axis*(shaft_length), bolt_axis)
+        fastener_shape = shaft.fuse(head).fuse(nut).removeSplitter()
+        if fastener_shape.isNull() or not fastener_shape.isValid():
+            doc.removeObject(group.Name)
+            raise RuntimeError("Clamp fastener {} is invalid.".format(index))
+        fastener = doc.addObject("Part::Feature", "WaxMoldStopClampBolt")
+        fastener.Label = "Stop collar clamp fastener {}".format(index)
+        fastener.Shape = fastener_shape
+        fastener.ViewObject.ShapeColor = (0.72, 0.72, 0.76)
+        fastener.addProperty("App::PropertyLink", "StopCollar", "WaxMold")
+        fastener.StopCollar = collar_obj
+        group.addObject(fastener)
+        bolts.append(fastener)
+    doc.recompute()
+    return group, collars, bolts
