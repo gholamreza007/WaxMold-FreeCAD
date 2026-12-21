@@ -17,10 +17,11 @@ def _direction_key(vector, digits=9):
 
 
 def generate_pull_direction_candidates(shape, samples_per_axis=5):
-    """Build axes from world axes and sampled normals across every trimmed face.
+    """Build axes from world axes and interior/boundary normals on every face.
 
-    Sampling the face parameter domain captures changing normals on curved
-    surfaces; center-only normals can miss useful opening directions.
+    Sampling the trimmed parameter domain captures changing normals on curved
+    surfaces and boundary transitions; center-only normals can miss useful
+    opening directions. Opposite directions remain distinct.
     """
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid pattern shape is required.")
@@ -55,11 +56,11 @@ def generate_pull_direction_candidates(shape, samples_per_axis=5):
     return list(unique.values())
 
 
-def rank_pull_directions(shape, samples_per_axis=3):
-    """Rank candidate axes by screened side-action area and face count.
+def rank_pull_directions(shape, samples_per_axis=5):
+    """Rank candidate axes using boundary-aware sampled directional occlusion.
 
     The score penalizes area-weighted directional occlusion first, then the
-    number of flagged faces. This is only a coarse screening metric.
+    number of flagged faces. This remains a screening metric, not release proof.
     """
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid pattern shape is required.")
