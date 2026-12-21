@@ -2913,12 +2913,15 @@ class RankAutomaticPullDirectionsCommand:
             source = _selected_part()
             if len(source.Shape.Solids) != 1:
                 raise ValueError("Select one object containing exactly one solid.")
-            samples, ok = QtGui.QInputDialog.getInt(
+            samples_text, ok = QtGui.QInputDialog.getText(
                 None, "WaxMold — Pull direction screening",
-                "Surface samples per parameter axis (minimum 2; higher values increase accuracy and computation):",
-                5, 2, 2147483647, 1)
+                "Surface samples per parameter axis (integer >= 2; no software ceiling):",
+                text="5")
             if not ok:
                 return
+            samples = int(str(samples_text).strip())
+            if samples < 2:
+                raise ValueError("Surface samples per parameter axis must be at least 2.")
             ranked = rank_pull_directions(
                 source.Shape, samples_per_axis=samples)
             best = ranked[0]
