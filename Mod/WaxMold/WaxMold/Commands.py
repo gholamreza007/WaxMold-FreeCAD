@@ -1260,8 +1260,8 @@ class AnalyzeSliderGuideAlignmentCommand:
                 App.ActiveDocument, selected[0], angular, spacing)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Guide alignment",
-                "Status: {}\\n\\n".format(result.AnalysisStatus) +
-                "\\n".join(result.Report))
+                "Status: {}\n\n".format(result.AnalysisStatus) +
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Guide alignment", str(exc))
