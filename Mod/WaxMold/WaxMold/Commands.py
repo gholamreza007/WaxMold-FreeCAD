@@ -1563,8 +1563,8 @@ class AnalyzePlanarMachiningAccessCommand:
                     result.AnalysisStatus, result.AccessibleFaceCount,
                     result.PartiallyAccessibleFaceCount, result.BlockedFaceCount,
                     result.AccessibleSampleCount, result.TestedSampleCount,
-                    result.NeckBlockedFaceCount, result.HolderBlockedFaceCount,
-                    result.SkippedFaceCount) +
+                    result.ShankBlockedFaceCount, result.NeckBlockedFaceCount,
+                    result.HolderBlockedFaceCount, result.SkippedFaceCount) +
                 "\\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Machining access", str(exc))
@@ -1669,6 +1669,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
                     result.AnalysisStatus, result.CandidateDirectionCount,
                     result.AccessibleFaceCountTotal, result.BlockedFaceCountTotal,
+                    result.ShankBlockedFaceCountTotal,
                     result.NeckBlockedFaceCountTotal,
                     result.HolderBlockedFaceCountTotal) +
                 "\\n".join(result.Report))
