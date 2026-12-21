@@ -19,6 +19,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_slider_hardware_interference,
                             analyze_slider_guide_alignment,
                             analyze_core_mount_fastener_fit,
+                            analyze_core_mount_socket_access,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1309,6 +1310,61 @@ class AnalyzeCoreMountFastenerFitCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Fastener fit", str(exc))
+
+
+class AnalyzeCoreMountSocketAccessCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Core-Mount Socket Access",
+                "ToolTip": "Check socket access envelopes around bolt heads and nuts",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 3
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            roles = {getattr(item, "ComponentRole", ""): item for item in selected}
+            carriage = roles.get("core-mount-carriage")
+            flange = roles.get("core-mount-flange")
+            fasteners = next((item for item in selected
+                              if hasattr(item, "NominalBoltDiameter") and
+                              hasattr(item, "NutClearance")), None)
+            if carriage is None or flange is None or fasteners is None:
+                raise ValueError("Select carriage, matching flange and fastener group; optionally select surrounding obstacles.")
+            obstacles = [item for item in selected
+                         if item not in (carriage, flange, fasteners)]
+            depth, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Socket access",
+                "Axial socket approach depth (mm):", 15.0, 0.1, 500.0, 2)
+            if not ok:
+                return
+            radial, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Socket access",
+                "Radial clearance around fastener corners (mm):", 1.5, 0.0, 50.0, 2)
+            if not ok:
+                return
+            wall, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Socket access",
+                "Socket wall thickness (mm):", 2.5, 0.1, 30.0, 2)
+            if not ok:
+                return
+            result = analyze_core_mount_socket_access(
+                App.ActiveDocument, carriage, flange, fasteners,
+                obstacles, depth, radial, wall)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Socket access",
+                "Status: {}\\n".format(result.AnalysisStatus) +
+                "Blocked envelopes: {} / {}\\n\\n".format(
+                    result.BlockedAccessCount, result.EnvelopeCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Socket access", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeCoreMountSocketAccess",
+               AnalyzeCoreMountSocketAccessCommand())
 
 
 Gui.addCommand("WaxMold_AnalyzeCoreMountFastenerFit",
