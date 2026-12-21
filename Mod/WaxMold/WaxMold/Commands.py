@@ -2546,14 +2546,26 @@ class CreateCAMToolDefinitionCommand:
                     None, "WaxMold — Tool library", "Neck diameter (mm):",
                     min(shank, head_dia * 0.5), 0.01, head_dia - 0.001, 3)
                 if not ok: return
+                neck_max = cutting
+                if kind == "lollipop":
+                    neck_max = cutting - head_dia * 0.5
+                elif kind == "dovetail":
+                    taper = ((head_dia - neck_dia) * 0.5 /
+                             max(__import__("math").tan(
+                                 __import__("math").radians(included_angle * 0.5)), 1e-8))
+                    neck_max = cutting - taper
+                elif kind == "t-slot":
+                    neck_max = cutting - 0.01
+                if neck_max <= 0.01:
+                    raise ValueError("Selected head/angle leaves no valid neck length within the cutting length.")
                 neck_len, ok = QtGui.QInputDialog.getDouble(
                     None, "WaxMold — Tool library", "Neck length (mm):",
-                    5.0, 0.01, cutting, 3)
+                    min(5.0, neck_max), 0.01, neck_max, 3)
                 if not ok: return
                 if kind == "t-slot":
                     head_len, ok = QtGui.QInputDialog.getDouble(
                         None, "WaxMold — Tool library", "Head thickness (mm):",
-                        2.0, 0.01, cutting - neck_len, 3)
+                        min(2.0, cutting - neck_len), 0.01, cutting - neck_len, 3)
                     if not ok: return
             holder_dia = holder_len = 0.0
             add_holder = QtGui.QMessageBox.question(
