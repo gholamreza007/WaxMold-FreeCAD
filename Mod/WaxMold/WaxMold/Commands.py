@@ -1314,6 +1314,56 @@ class AnalyzeCoreMountFastenerFitCommand:
 
 
 
+
+
+class AnalyzePlanarMachiningAccessCommand:
+    def GetResources(self):
+        return {"MenuText": "Screen Planar Machining Access",
+                "ToolTip": "Screen planar faces for straight axial cutter access",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            source = next((item for item in selected if hasattr(item, "Shape")), None)
+            if source is None:
+                raise ValueError("Select a source solid and optional surrounding obstacle components/groups.")
+            obstacles = [item for item in selected if item != source]
+            x, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Tool approach X:", 0.0, -1e6, 1e6, 3)
+            if not ok: return
+            y, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Tool approach Y:", 0.0, -1e6, 1e6, 3)
+            if not ok: return
+            z, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Tool approach Z:", 1.0, -1e6, 1e6, 3)
+            if not ok: return
+            diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Cutter diameter (mm):", 6.0, 0.1, 500.0, 2)
+            if not ok: return
+            reach, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Axial tool reach (mm):", 30.0, 0.1, 5000.0, 2)
+            if not ok: return
+            angle, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Face-normal angular tolerance (degrees):", 5.0, 0.0, 89.0, 1)
+            if not ok: return
+            clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Radial tool-envelope clearance (mm):", 0.5, 0.0, 50.0, 2)
+            if not ok: return
+            result = analyze_planar_machining_access(
+                App.ActiveDocument, source, App.Vector(x, y, z),
+                diameter, reach, obstacles, angle, clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Machining access",
+                "Status: {}\\nAccessible faces: {}\\nBlocked faces: {}\\nSkipped faces: {}\\n\\n".format(
+                    result.AnalysisStatus, result.AccessibleFaceCount,
+                    result.BlockedFaceCount, result.SkippedFaceCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Machining access", str(exc))
+
+
+Gui.addCommand("WaxMold_ScreenPlanarMachiningAccess",
+               AnalyzePlanarMachiningAccessCommand())
+
+
 class AnalyzeCoreRemovalServiceabilityCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core Removal / Serviceability",
