@@ -67,6 +67,12 @@ try:
     plane, proposal = create_parting_plane(doc, pattern.Shape, App.Vector(0, 0, 1))
     check(not plane.Shape.isNull() and plane.Shape.isValid(),
           "Parting preview should be a valid face")
+    positioned_plane, positioned_proposal = create_parting_plane(
+        doc, pattern.Shape, App.Vector(0, 0, 1), offset=2.0)
+    check(abs(positioned_plane.DistanceFromProjectionMinimum.Value - 2.0) < 1e-8,
+          "User-positioned parting plane should preserve its requested offset")
+    check(abs(positioned_proposal["offset"] - 2.0) < 1e-8,
+          "Parting-plane proposal should report its projection coordinate")
 
     silhouette, silhouette_details = find_silhouette_edge_candidates(
         pattern.Shape, App.Vector(0, 0, 1))
