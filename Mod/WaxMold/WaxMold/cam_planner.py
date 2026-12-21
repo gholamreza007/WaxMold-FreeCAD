@@ -34,7 +34,10 @@ def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
                            corner_radius=0.0, holder_diameter=0.0,
                            holder_length=0.0, thread_designation="",
                            tool_number=0, stepover_fraction=0.35,
-                           stepdown_fraction=0.5):
+                           stepdown_fraction=0.5, included_angle=0.0,
+                           point_angle=0.0, neck_diameter=0.0,
+                           neck_length=0.0, head_diameter=0.0,
+                           head_length=0.0, thread_pitch=0.0):
     """Create a parametric, user-defined tool record; no vendor data is assumed."""
     kind = str(tool_kind).strip().lower()
     diameter, cutting_length, reach, shank = map(
@@ -42,20 +45,33 @@ def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
     corner, holder_dia, holder_len = map(
         float, (corner_radius, holder_diameter, holder_length))
     stepover, stepdown = map(float, (stepover_fraction, stepdown_fraction))
+    included, point, neck_dia, neck_len, head_dia, head_len, pitch = map(
+        float, (included_angle, point_angle, neck_diameter, neck_length,
+                head_diameter, head_length, thread_pitch))
     if kind not in TOOL_KINDS:
         raise ValueError("Unsupported tool kind: {}".format(kind))
     if (diameter <= 0 or cutting_length <= 0 or reach < cutting_length or
             shank <= 0 or flute_count < 0 or corner < 0 or
             holder_dia < 0 or holder_len < 0 or
             ((holder_dia == 0) != (holder_len == 0)) or
-            not 0 < stepover <= 0.9 or not 0 < stepdown <= 0.9):
+            not 0 < stepover <= 0.9 or not 0 < stepdown <= 0.9 or
+            min(included, point, neck_dia, neck_len, head_dia, head_len, pitch) < 0):
         raise ValueError("Invalid tool dimensions, holder pair or step fractions.")
     if kind == "bullnose-endmill" and not 0 < corner < diameter * 0.5:
         raise ValueError("Bullnose corner radius must be between zero and cutter radius.")
     if kind != "bullnose-endmill" and corner != 0:
         raise ValueError("Corner radius is only used for bullnose tools.")
-    if kind == "tap" and not str(thread_designation).strip():
-        raise ValueError("Tap definition requires a thread designation.")
+    if kind == "tap" and (not str(thread_designation).strip() or pitch <= 0):
+        raise ValueError("Tap definition requires a thread designation and positive pitch.")
+    if kind in ("drill", "spot-drill") and not 0 < point < 180:
+        raise ValueError("Drill/spot-drill requires a point angle between 0 and 180 degrees.")
+    if kind in ("chamfer-mill", "dovetail") and not 0 < included < 180:
+        raise ValueError("Chamfer/dovetail tool requires an included angle between 0 and 180 degrees.")
+    if kind in ("lollipop", "t-slot", "dovetail"):
+        if (head_dia <= 0 or neck_dia <= 0 or neck_dia >= head_dia or neck_len <= 0):
+            raise ValueError("This form tool requires head diameter, smaller neck diameter and positive neck length.")
+    if kind == "t-slot" and (head_len <= 0 or head_len >= cutting_length):
+        raise ValueError("T-slot tool requires positive head length shorter than cutting length.")
     obj = doc.addObject("App::FeaturePython", "WaxMoldToolDefinition")
     obj.Label = str(label).strip() or kind
     props = (
@@ -69,6 +85,13 @@ def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
         ("HolderDiameter", "App::PropertyLength", holder_dia),
         ("HolderLength", "App::PropertyLength", holder_len),
         ("ThreadDesignation", "App::PropertyString", str(thread_designation)),
+        ("ThreadPitch", "App::PropertyLength", pitch),
+        ("IncludedAngle", "App::PropertyAngle", included),
+        ("PointAngle", "App::PropertyAngle", point),
+        ("NeckDiameter", "App::PropertyLength", neck_dia),
+        ("NeckLength", "App::PropertyLength", neck_len),
+        ("HeadDiameter", "App::PropertyLength", head_dia),
+        ("HeadLength", "App::PropertyLength", head_len),
         ("ToolNumber", "App::PropertyInteger", int(tool_number)),
         ("StepoverFraction", "App::PropertyFloat", stepover),
         ("StepdownFraction", "App::PropertyFloat", stepdown),
