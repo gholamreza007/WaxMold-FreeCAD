@@ -454,6 +454,50 @@ try:
           abs(fixed_obstacle.Shape.BoundBox.Center.x - source_fixed_center.x) < 1e-8,
           "Editing live-preview copies must not alter source assembly geometry")
 
+    # Every moving component receives the same rigid translation, so
+    # moving/moving interference is invariant and must be detected once.
+    moving_aux = doc.addObject("Part::Feature", "TestSliderMovingAux")
+    moving_aux.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0.5, 0, 0))
+    moving_group.addObject(moving_aux)
+    moving_pair_clear_frame = doc.addObject("App::DocumentObjectGroup", "TestMovingPairClearFrame")
+    moving_pair_obstacle = doc.addObject("Part::Feature", "TestMovingPairObstacle")
+    moving_pair_obstacle.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
+    moving_pair_clear_frame.addObject(moving_pair_obstacle)
+    moving_pair_collision = analyze_slider_assembly_motion(
+        doc, moving_group, moving_pair_clear_frame, 5, 0.0)
+    check(moving_pair_collision.AnalysisStatus == "collision" and
+          moving_pair_collision.MovingMovingPairCount == 1 and
+          moving_pair_collision.MovingMovingCollisionCount == 1 and
+          moving_pair_collision.FirstIssuePosition.Value == 0.0,
+          "Slider analysis should detect persistent moving/moving interference")
+
+    # Fixed/fixed screening is opt-in and reports a stationary-frame collision.
+    fixed_pair_group = doc.addObject("App::DocumentObjectGroup", "TestFixedPairFrame")
+    fixed_pair_a = doc.addObject("Part::Feature", "TestFixedPairA")
+    fixed_pair_a.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
+    fixed_pair_b = doc.addObject("Part::Feature", "TestFixedPairB")
+    fixed_pair_b.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0.5, 5, 0))
+    fixed_pair_group.addObject(fixed_pair_a)
+    fixed_pair_group.addObject(fixed_pair_b)
+    fixed_pair_moving = doc.addObject("App::DocumentObjectGroup", "TestFixedPairMoving")
+    fixed_pair_core = doc.addObject("Part::Feature", "TestFixedPairCore")
+    fixed_pair_core.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))
+    fixed_pair_core.addProperty("App::PropertyVector", "TravelDirection", "WaxMold")
+    fixed_pair_core.TravelDirection = App.Vector(1, 0, 0)
+    fixed_pair_core.addProperty("App::PropertyLength", "Travel", "WaxMold")
+    fixed_pair_core.Travel = 10.0
+    fixed_pair_moving.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+    fixed_pair_moving.CoreInsert = fixed_pair_core
+    fixed_pair_moving.addObject(fixed_pair_core)
+    fixed_pair_result = analyze_slider_assembly_motion(
+        doc, fixed_pair_moving, fixed_pair_group, 5, 0.0,
+        check_fixed_fixed=True)
+    check(fixed_pair_result.AnalysisStatus == "collision" and
+          fixed_pair_result.FixedFixedCheckEnabled and
+          fixed_pair_result.FixedFixedCollisionCount == 1 and
+          "Fixed/fixed enabled: True" in fixed_pair_result.Report[5],
+          "Optional fixed/fixed analysis should detect stationary frame interference")
+
     clear_group = doc.addObject("App::DocumentObjectGroup", "TestClearSliderFrame")
     clear_fixed = doc.addObject("Part::Feature", "TestClearSliderObstacle")
     clear_fixed.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
