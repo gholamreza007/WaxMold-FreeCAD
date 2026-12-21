@@ -1115,12 +1115,22 @@ class AssessSliderClearanceToleranceCommand:
                             if hasattr(obj, "AssessmentJSON") and hasattr(obj, "HotDiametralClearance")), None)
             structural = next((obj for obj in selected
                                if hasattr(obj, "AssessmentJSON") and hasattr(obj, "GuideRodDeflection")), None)
+            support_rigidity = next((obj for obj in selected
+                                     if hasattr(obj, "AssessmentJSON") and
+                                     hasattr(obj, "MaxSupportRadialDisplacement")), None)
             if guide is None:
-                raise ValueError("Select a slider guide layout and optionally one thermal and one structural assessment object.")
+                raise ValueError("Select a slider guide layout and optionally one thermal and one structural/support-rigidity assessment object.")
             if sum(1 for obj in selected if hasattr(obj, "HotDiametralClearance")) > 1:
                 raise ValueError("Select at most one thermal assessment object.")
             if sum(1 for obj in selected if hasattr(obj, "GuideRodDeflection")) > 1:
                 raise ValueError("Select at most one structural assessment object.")
+            if sum(1 for obj in selected if hasattr(obj, "MaxSupportRadialDisplacement")) > 1:
+                raise ValueError("Select at most one 6-DOF support rigidity assessment object.")
+            if structural is not None and support_rigidity is not None:
+                raise ValueError(
+                    "Select either the guide-rod structural assessment or the 6-DOF "
+                    "support-rigidity assessment, not both. The latter replaces the "
+                    "former as the guide elastic displacement input.")
             d = float(guide.GuideDiameter.Value)
             specs = [
                 ("Nominal bushing bore diameter (mm):", d + 0.05, 0.001, 1e9, 5),
@@ -1157,9 +1167,11 @@ class AssessSliderClearanceToleranceCommand:
                 angular_misalignment_deg=vals[10],
                 bushing_length_mm=vals[11],
                 guide_elastic_deflection_mm=(
-                    float(structural.GuideRodDeflection.Value) if structural is not None else 0.0))
+                    float(support_rigidity.MaxSupportRadialDisplacement.Value)
+                    if support_rigidity is not None else
+                    (float(structural.GuideRodDeflection.Value) if structural is not None else 0.0)))
             obj = create_slider_tolerance_assessment_object(
-                App.ActiveDocument, guide, thermal, result, structural)
+                App.ActiveDocument, guide, thermal, result, structural, support_rigidity)
             limits = result["limits"]
             stats = result["statistical_model"]
             report = [
@@ -1167,6 +1179,8 @@ class AssessSliderClearanceToleranceCommand:
                 "Guide layout: {}".format(guide.Label),
                 "Thermal assessment: {}".format(thermal.Label if thermal else "Not applied"),
                 "Structural assessment: {}".format(structural.Label if structural else "Not applied"),
+                "6-DOF support rigidity: {}".format(
+                    support_rigidity.Label if support_rigidity else "Not applied"),
                 "Assessment object: {}".format(obj.Name),
                 "",
                 "Nominal cold clearance: {:.6f} mm".format(
