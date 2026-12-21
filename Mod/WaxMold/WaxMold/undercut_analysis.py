@@ -56,8 +56,8 @@ def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
         raise ValueError("Undercut screening currently requires exactly one solid.")
     axis = normalized(pull_direction)
     divisions = int(samples_per_axis)
-    if divisions < 2 or divisions > 12:
-        raise ValueError("Samples per axis must be between 2 and 12.")
+    if divisions < 2:
+        raise ValueError("Samples per axis must be at least 2.")
 
     diagonal = max(shape.BoundBox.DiagonalLength, 1.0)
     epsilon = max(diagonal * 1e-7, float(occlusion_tolerance))
