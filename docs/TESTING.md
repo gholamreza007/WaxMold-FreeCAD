@@ -76,3 +76,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Export Slider Assembly as STEP**: select one or more solid components and/or assembly groups, then run the command and choose a new `.step` or `.stp` filename. Nested groups are expanded and duplicate source objects are exported once. Existing files are not overwritten. The smoke test checks component collection only; the actual STEP file export must be verified in the target FreeCAD 1.0.x runtime and in the receiving CAD system.
 
 - Slider hardware pair checker: a known overlapping pair must be reported as a collision; a measured 0.1 mm gap with 0.2 mm required clearance must be reported as a clearance violation. This is geometric pair screening, not an engineering fit or strength validation.
+
+- Slider fit-rule coverage: generated rods, bushings and carriage are checked together with a deliberately larger global fallback. The three linked interfaces must use their own stored radial clearance and produce no false clearance violations; the report must identify each recognized interface rule.
