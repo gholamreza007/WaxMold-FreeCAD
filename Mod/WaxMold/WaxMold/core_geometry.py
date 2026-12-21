@@ -901,3 +901,126 @@ def create_core_mount_flange(doc, mount_carriage_obj, flange_thickness=8.0,
         setattr(obj, prop, value)
     doc.recompute()
     return obj
+
+
+
+
+def create_core_mount_fasteners(doc, mount_carriage_obj, flange_obj,
+                                head_height=3.5, head_across_flats=8.0,
+                                nut_height=4.0, nut_across_flats=8.0,
+                                nut_clearance=0.2, protrusion=1.5):
+    """Create four schematic hex-head bolts and nuts through flange + carriage.
+
+    Bolt shanks are sized from the carriage's nominal bolt diameter. The bolt
+    and nut solids are independent parts. Threads, washers, preload, torque,
+    material strength and locking method are intentionally not modelled.
+    """
+    if mount_carriage_obj is None or flange_obj is None:
+        raise ValueError("A core-mount carriage and its matching flange are required.")
+    if getattr(flange_obj, "MountCarriage", None) != mount_carriage_obj:
+        raise ValueError("Selected flange is not linked to the selected carriage.")
+    base = getattr(mount_carriage_obj, "BaseCarriage", None)
+    layout = getattr(mount_carriage_obj, "GuideLayout", None)
+    if base is None or layout is None:
+        raise ValueError("Core-mount carriage is missing its base plate or guide layout.")
+    nominal = float(mount_carriage_obj.BoltDiameter.Value)
+    flange_thickness = float(flange_obj.FlangeThickness.Value)
+    plate_thickness = float(base.PlateThickness.Value)
+    head_h, head_af, nut_h, nut_af, nut_gap, extra = map(
+        float, (head_height, head_across_flats, nut_height,
+                nut_across_flats, nut_clearance, protrusion))
+    if (nominal <= 0 or min(head_h, head_af, nut_h, nut_af) <= 0 or
+            nut_gap < 0 or extra < 0):
+        raise ValueError("Fastener dimensions must be positive; clearances and protrusion cannot be negative.")
+    if head_af <= nominal or nut_af <= nominal:
+        raise ValueError("Hex head and nut across-flats dimensions must exceed bolt diameter.")
+    axis = normalized(layout.GuideAxis)
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0), App.Vector(0, 0, 1)),
+                    key=lambda item: abs(item.dot(axis)))
+    u_axis = axis.cross(reference)
+    u_axis.normalize()
+    v_axis = axis.cross(u_axis)
+    v_axis.normalize()
+    contact_a = float(flange_obj.ContactPlaneCoordinate.Value)
+    flange_start = contact_a - flange_thickness
+    plate_end = contact_a + plate_thickness
+    nut_start = plate_end + nut_gap
+    bolt_end = nut_start + nut_h + extra
+    hole_radius = 0.5 * float(mount_carriage_obj.BoltHoleDiameter.Value)
+    bolt_radius = 0.5 * nominal
+    if bolt_radius >= hole_radius:
+        raise ValueError("Nominal bolt diameter does not fit the carriage/flange hole diameter.")
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldCoreMountFasteners")
+    group.Label = "Core-mount fasteners — {}".format(
+        getattr(mount_carriage_obj.CoreInsert, "Label", "core"))
+    for prop, typ, value in (
+        ("MountCarriage", "App::PropertyLink", mount_carriage_obj),
+        ("MountFlange", "App::PropertyLink", flange_obj),
+        ("BoltCount", "App::PropertyInteger", 4),
+        ("NominalBoltDiameter", "App::PropertyLength", nominal),
+        ("BoltShankLength", "App::PropertyLength", bolt_end-flange_start),
+        ("HeadHeight", "App::PropertyLength", head_h),
+        ("HeadAcrossFlats", "App::PropertyLength", head_af),
+        ("NutHeight", "App::PropertyLength", nut_h),
+        ("NutAcrossFlats", "App::PropertyLength", nut_af),
+        ("NutClearance", "App::PropertyLength", nut_gap),
+        ("EndProtrusion", "App::PropertyLength", extra),
+        ("DesignStatus", "App::PropertyString",
+         "Schematic four-bolt set only; no threads, washers, preload, torque, locking or structural verification."),
+    ):
+        group.addProperty(typ, prop, "WaxMold")
+        setattr(group, prop, value)
+
+    def hex_prism(centre, start, height, across_flats):
+        circumradius = across_flats / (3.0 ** 0.5)
+        vertices = []
+        for index in range(6):
+            angle = index * 3.141592653589793 / 3.0
+            vertices.append(centre + u_axis*(circumradius*__import__("math").cos(angle)) +
+                            v_axis*(circumradius*__import__("math").sin(angle)) +
+                            axis*start)
+        wire = Part.makePolygon(vertices + [vertices[0]])
+        return Part.Face(Part.Wire(wire.Edges)).extrude(axis*height)
+
+    bolts, nuts = [], []
+    for index, centre in enumerate(mount_carriage_obj.BoltHoleCenters, 1):
+        cu = centre.dot(u_axis)
+        cv = centre.dot(v_axis)
+        projected_centre = u_axis*cu + v_axis*cv
+        shank_start = flange_start
+        shank = Part.makeCylinder(bolt_radius, bolt_end-shank_start,
+                                  projected_centre+axis*shank_start, axis)
+        head = hex_prism(projected_centre, flange_start-head_h,
+                         head_h, head_af)
+        bolt_shape = shank.fuse(head).removeSplitter()
+        if bolt_shape.isNull() or not bolt_shape.isValid() or len(bolt_shape.Solids) != 1:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Could not create valid core-mount bolt {}.".format(index))
+        nut_outer = hex_prism(projected_centre, nut_start, nut_h, nut_af)
+        nut_hole = Part.makeCylinder(bolt_radius+nut_gap, nut_h+2e-3,
+                                     projected_centre+axis*(nut_start-1e-3), axis)
+        nut_shape = nut_outer.cut(nut_hole).removeSplitter()
+        if nut_shape.isNull() or not nut_shape.isValid() or len(nut_shape.Solids) != 1:
+            doc.removeObject(group.Name)
+            raise RuntimeError("Could not create valid core-mount nut {}.".format(index))
+        bolt = doc.addObject("Part::Feature", "WaxMoldCoreMountBolt")
+        bolt.Label = "Core-mount hex bolt {}".format(index)
+        bolt.Shape = bolt_shape
+        bolt.ViewObject.ShapeColor = (0.68, 0.70, 0.73)
+        nut = doc.addObject("Part::Feature", "WaxMoldCoreMountNut")
+        nut.Label = "Core-mount hex nut {}".format(index)
+        nut.Shape = nut_shape
+        nut.ViewObject.ShapeColor = (0.76, 0.68, 0.48)
+        for item in (bolt, nut):
+            item.addProperty("App::PropertyLink", "MountCarriage", "WaxMold")
+            item.MountCarriage = mount_carriage_obj
+            item.addProperty("App::PropertyLink", "MountFlange", "WaxMold")
+            item.MountFlange = flange_obj
+            item.addProperty("App::PropertyInteger", "FastenerIndex", "WaxMold")
+            item.FastenerIndex = index
+        group.addObject(bolt)
+        group.addObject(nut)
+        bolts.append(bolt)
+        nuts.append(nut)
+    doc.recompute()
+    return group, bolts, nuts
