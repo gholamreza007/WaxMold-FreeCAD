@@ -21,6 +21,7 @@ from .motion_analysis import (analyze_translation_motion,\n                     
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
+from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
 from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
 from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
@@ -3755,3 +3756,94 @@ class PlanMoldOpeningSequenceCommand:
 
 Gui.addCommand("WaxMold_PlanMoldOpeningSequence",
                PlanMoldOpeningSequenceCommand())
+
+
+class AssessSliderAssemblyStiffnessCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Assess Complete Slider Assembly Stiffness",
+            "ToolTip": "Estimate combined guide, support plate, bushing and bolt compliance",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")
+                    for obj in Gui.Selection.getSelection()))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected
+                          if hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")), None)
+            structural = next((obj for obj in selected
+                               if hasattr(obj, "GuideRodDeflection") and hasattr(obj, "AssessmentJSON")), None)
+            if guide is None:
+                raise ValueError("Select a slider guide layout.")
+            specs = [
+                ("Total transverse load (N):", 500.0, 0.0, 1e12, 2),
+                ("Total axial load (N):", 1000.0, 0.0, 1e12, 2),
+                ("Guide support span (mm):", float(guide.GuideLength.Value), 0.001, 1e9, 3),
+                ("Guide diameter (mm):", float(guide.GuideDiameter.Value), 0.001, 1e6, 3),
+                ("Guide elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+                ("Number of guide rods:", 2.0, 1.0, 1000000.0, 0),
+                ("Support plate effective span (mm):", 100.0, 0.001, 1e9, 3),
+                ("Support plate effective width (mm):", 80.0, 0.001, 1e9, 3),
+                ("Support plate thickness (mm):", 20.0, 0.001, 1e6, 3),
+                ("Support plate elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+                ("Total number of load-sharing bushings:", 4.0, 1.0, 1000000.0, 0),
+                ("Bushing outer diameter (mm):", 20.0, 0.001, 1e6, 3),
+                ("Bushing effective compression length (mm):", 12.0, 0.001, 1e6, 3),
+                ("Bushing effective compression modulus (GPa):", 5.0, 0.001, 1e6, 3),
+                ("Number of load-sharing mounting bolts:", 4.0, 1.0, 1000000.0, 0),
+                ("Bolt nominal diameter (mm):", 8.0, 0.001, 1e6, 3),
+                ("Bolt grip length (mm):", 25.0, 0.001, 1e6, 3),
+                ("Bolt elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Assembly stiffness", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            result = assess_slider_assembly_stiffness(
+                values[0], values[1], values[2], values[3], values[4],
+                int(values[5]), values[6], values[7], values[8], values[9],
+                int(values[10]), values[11], values[12], values[13],
+                int(values[14]), values[15], values[16], values[17])
+            obj = create_slider_assembly_stiffness_object(
+                App.ActiveDocument, guide, structural, result)
+            report = [
+                "FIRST-ORDER SLIDER ASSEMBLY COMPLIANCE",
+                "Guide layout: {}".format(guide.Label),
+                "Structural assessment linked: {}".format("Yes" if structural else "No"),
+                "Assessment object: {}".format(obj.Name),
+                "",
+                "Transverse deflection: {:.6f} mm".format(result["transverse_deflection_mm"]),
+                "Axial deflection: {:.6f} mm".format(result["axial_deflection_mm"]),
+                "Resultant displacement estimate: {:.6f} mm".format(
+                    result["combined_resultant_deflection_mm"]),
+                "",
+                "COMPONENT DEFLECTION CONTRIBUTIONS",
+            ]
+            for key, label in (
+                ("guide_rods", "Guide rods"),
+                ("support_plate", "Support plate"),
+                ("bushings", "Bushings"),
+                ("mounting_bolts", "Mounting bolts (axial)"),
+            ):
+                item = result["component_stiffness"][key]
+                report.append("{}: {:.6f} mm; stiffness {:.3f} N/m".format(
+                    label, item["deflection_mm"], item["stiffness_n_m"]))
+            report.extend(["", result["limitations"]])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Assembly stiffness", "\\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Assembly stiffness", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderAssemblyStiffness",
+               AssessSliderAssemblyStiffnessCommand())
