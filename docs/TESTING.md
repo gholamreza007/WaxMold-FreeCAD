@@ -179,3 +179,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Continuous rotary sweep**: create a conservative tool assembly envelope and analyze a non-zero angle about a fixed pivot/axis. Confirm one swept B-rep is generated per component, cutter-to-source engagement is excluded, and non-cutting components plus external obstacles are checked. Exercise positive and negative angles and invalid zero-axis input in FreeCAD 1.0.x. CI syntax compilation alone does not validate the OpenCascade revolve result.
+
+
+- Integrated machining suite smoke coverage: deterministic Fibonacci-sphere vectors must be unit length and cover both hemispheres; a simple block then runs the combined multi-direction, cylindrical-feature, narrow-gap and internal-radius screens and verifies all child reports are linked and a best sampled axis is recorded. The macro must be executed in FreeCAD 1.0.x; CI syntax compilation does not exercise Part/OpenCascade geometry.
