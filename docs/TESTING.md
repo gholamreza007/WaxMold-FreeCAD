@@ -12,7 +12,7 @@ The repository includes `tests/run_smoke.FCMacro`. It creates a temporary docume
 The macro checks:
 - Part shape analysis and basic validation.
 - Pull-direction draft screening and directional undercut candidate screening.
-- Parting-plane preview and B-rep silhouette edge candidate generation.
+- Parting-plane preview, source-pattern association, and B-rep silhouette edge candidate generation. It also passes a positioned plane into mold generation and checks the retained source link and valid halves.
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
 - Core-action planning metadata and a planar core/travel-envelope proposal.
@@ -28,7 +28,7 @@ The macro checks:
 7. Run **Create Parting Plane Proposal**, enter a distance from the pull-side minimum, and inspect its position and normal.
 8. Run **Find Silhouette Edge Candidates** and inspect the highlighted B-rep edges.
 9. Run **Create Experimental Mold Blank** with conservative dimensions.
-10. Confirm generated objects appear and the source pattern was not changed.
+10. To use a specific plane proposal, select both the source pattern and its WaxMold parting-plane object, then run **Create Mold Blank from Parting Plane**. Confirm generated objects appear and the source pattern was not changed.
 
 ## Automated testing status
 The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions compiles the workbench Python files only; syntax success does not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
@@ -38,7 +38,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Undercut screening uses heuristic ray occlusion; it does not prove mold release or fully classify side actions.
 - Parting-plane proposal is a user-positioned plane perpendicular to the selected pull direction; its coordinate is based on the pattern's bounding-box projection.
 - Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
-- Mold blank supports a user-selected pull direction and either a split fraction or an explicit distance from the minimum projected coordinate. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
+- Mold blank supports a user-selected pull direction and either a split fraction, an explicit distance from the minimum projected coordinate, or a validated WaxMold parting-plane proposal linked to the same source pattern. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
 - Mold blank requires exactly one valid solid.
 - Core geometry currently supports a selected planar face; guides, retainers, shutoffs and full motion/collision validation are not implemented.
 - Feed components are geometric primitives without validated sizing or flow simulation.
