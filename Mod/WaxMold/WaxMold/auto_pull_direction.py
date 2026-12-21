@@ -3,6 +3,7 @@
 This module proposes and ranks candidate axes. It is a directional visibility
 heuristic, not a proof of demolding or a substitute for motion/collision checks.
 """
+import json
 import FreeCAD as App
 from .pull_direction import normalized, face_normal_at_center
 from .undercut_analysis import analyze_undercuts, _sample_face
@@ -106,3 +107,34 @@ def rank_pull_directions(shape, samples_per_axis=5):
         item["face_count_used"] = face_count_used
         item["normal_samples_per_face_axis"] = int(samples_per_axis)
     return results
+
+
+
+def create_pull_direction_ranking_object(doc, source_obj, ranked,
+                                         samples_per_axis):
+    """Persist a complete, inspectable pull-direction ranking in the document."""
+    if doc is None or source_obj is None or not ranked:
+        raise ValueError("Document, source pattern and ranked directions are required.")
+    best = ranked[0]
+    obj = doc.addObject("App::DocumentObjectGroup",
+                        "WaxMoldPullDirectionRanking")
+    obj.Label = "WaxMold — Automatic Pull Direction Ranking"
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_obj
+    obj.addProperty("App::PropertyVector", "RecommendedPullDirection", "WaxMold")
+    obj.RecommendedPullDirection = App.Vector(*best["direction"])
+    obj.addProperty("App::PropertyFloat", "RecommendedScore", "WaxMold")
+    obj.RecommendedScore = float(best["score"])
+    obj.addProperty("App::PropertyInteger", "CandidateDirectionCount", "WaxMold")
+    obj.CandidateDirectionCount = len(ranked)
+    obj.addProperty("App::PropertyInteger", "SamplesPerParameterAxis", "WaxMold")
+    obj.SamplesPerParameterAxis = int(samples_per_axis)
+    obj.addProperty("App::PropertyString", "RankingDataJSON", "WaxMold")
+    obj.RankingDataJSON = json.dumps(ranked, sort_keys=True, separators=(",", ":"))
+    obj.addProperty("App::PropertyString", "Assessment", "WaxMold")
+    obj.Assessment = (
+        "Heuristic directional visibility screening only. This ranking does not "
+        "prove demolding, slider travel, parting topology or collision-free opening."
+    )
+    doc.recompute()
+    return obj
