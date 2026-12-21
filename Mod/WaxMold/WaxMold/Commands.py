@@ -8,7 +8,7 @@ from .parting import create_parting_plane, create_silhouette_candidates, propose
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
-                            create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate)
+                            create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,\n                            create_slider_guide_bushings)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -481,3 +481,47 @@ class CreateSliderCarriageCommand:
 
 
 Gui.addCommand("WaxMold_CreateSliderCarriage", CreateSliderCarriageCommand())
+
+
+class CreateSliderGuideBushingsCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Slider Guide Bushings",
+                "ToolTip": "Create two conceptual plain bushings for the carriage guide bores",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "BoreDiameter"):
+                raise ValueError("Select exactly one WaxMold slider carriage plate.")
+            carriage = selected[0]
+            inner_clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Radial running clearance to guide rod (mm):",
+                0.05, 0.0, 10.0, 3)
+            if not ok: return
+            outer_clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Radial clearance to carriage bore (mm):",
+                0.05, 0.0, 10.0, 3)
+            if not ok: return
+            extension, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Bushing extension beyond each plate face (mm):",
+                0.0, 0.0, 500.0, 2)
+            if not ok: return
+            group, bushings = create_slider_guide_bushings(
+                App.ActiveDocument, carriage, inner_clearance, outer_clearance, extension)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Guide bushings",
+                "Created {} conceptual bushings.\nInner diameter: {:.3f} mm\n"
+                "Outer diameter: {:.3f} mm\nLength: {:.3f} mm\n{}"
+                .format(len(bushings), group.BushingInnerDiameter.Value,
+                        group.BushingOuterDiameter.Value, group.BushingLength.Value,
+                        group.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Guide bushings", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderGuideBushings", CreateSliderGuideBushingsCommand())
