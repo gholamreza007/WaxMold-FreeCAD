@@ -2663,7 +2663,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         try:
             normal = normalized(surface.Axis)
             centre = face.CenterOfMass
-            alignment = abs(normal.dot(direction))
+            alignment = -normal.dot(direction)
             deviation = math.degrees(math.acos(max(-1.0, min(1.0, alignment))))
         except Exception:
             skipped += 1
