@@ -2035,7 +2035,7 @@ Gui.addCommand("WaxMold_AnalyzeToolAssemblyApproachSweep",
 class AnalyzeToolAssemblyPolylineFeedCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Polyline Feed",
-                "ToolTip": "Check cutter, shank, neck and holder along a selected straight-segment feed wire",
+                "ToolTip": "Check cutter, shank, neck and holder along a connected feed wire, including discretized curves",
                 "Pixmap": ""}
 
     def IsActive(self):
@@ -2058,8 +2058,15 @@ class AnalyzeToolAssemblyPolylineFeedCommand:
                 "Required clearance (mm):", 0.0, 0.0, 1000.0, 3)
             if not ok:
                 return
+            deflection, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Polyline feed sweep",
+                "Maximum curve chord deflection (mm):",
+                0.25, 0.001, 100.0, 3)
+            if not ok:
+                return
             result = analyze_tool_assembly_polyline_sweep(
-                App.ActiveDocument, envelope, path, obstacles, clearance)
+                App.ActiveDocument, envelope, path, obstacles, clearance,
+                curve_deflection=deflection)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Polyline feed sweep",
