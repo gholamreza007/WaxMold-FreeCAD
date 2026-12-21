@@ -21,6 +21,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_CreateSliderMotionSetup",
             "WaxMold_CreateSliderAssemblySnapshot",
             "WaxMold_CreateSliderMotionStates",
+            "WaxMold_LiveSliderMotionPreview",
             "WaxMold_ExportSliderAssemblySTEP",
             "WaxMold_CreatePlanarCore",
             "WaxMold_AnalyzeCoreTravel",
