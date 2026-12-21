@@ -898,6 +898,107 @@ def generate_raster_stock_roughing_paths(doc, stock_obj, part_obj, tool,
     return group
 
 
+def optimize_toolpath_order(doc, root_group):
+    """Greedy nearest-endpoint ordering within each operation/tool group.
+
+    Paths are reversed when that reduces the next inter-path transfer. This
+    minimizes a geometric travel proxy only; it does not create safe rapids,
+    retracts, fixture avoidance or machine-specific linking moves.
+    """
+    if root_group is None or not hasattr(root_group, "Group"):
+        raise ValueError("Select a WaxMold generated toolpath group.")
+    report = doc.addObject("App::DocumentObjectGroup", "WaxMoldToolpathOptimizationReport")
+    report.Label = "Toolpath order optimization"
+    group_count = path_count = 0
+    original_total = optimized_total = 0.0
+    lines = []
+
+    def optimize_group(group):
+        nonlocal group_count, path_count, original_total, optimized_total
+        children = list(getattr(group, "Group", []))
+        direct_paths = [
+            child for child in children
+            if hasattr(child, "ContactPointSequence") and
+               hasattr(child, "ToolAxisSequence") and
+               len(child.ContactPointSequence) >= 2
+        ]
+        if direct_paths:
+            original = list(direct_paths)
+            original_travel = sum(
+                (list(a.ContactPointSequence)[-1] -
+                 list(b.ContactPointSequence)[0]).Length
+                for a, b in zip(original, original[1:]))
+            remaining = list(original)
+            ordered = []
+            current = None
+            while remaining:
+                if current is None:
+                    chosen = remaining.pop(0)
+                    points = list(chosen.ContactPointSequence)
+                    axes = list(chosen.ToolAxisSequence)
+                else:
+                    best = None
+                    for candidate in remaining:
+                        pts = list(candidate.ContactPointSequence)
+                        d_start = (pts[0] - current).Length
+                        d_end = (pts[-1] - current).Length
+                        score = min(d_start, d_end)
+                        if best is None or score < best[0]:
+                            best = (score, candidate, d_start <= d_end)
+                    _, chosen, forward = best
+                    remaining.remove(chosen)
+                    points = list(chosen.ContactPointSequence)
+                    axes = list(chosen.ToolAxisSequence)
+                    if not forward:
+                        points.reverse()
+                        axes.reverse()
+                        chosen.Shape = Part.makePolygon(points)
+                        chosen.ContactPointSequence = points
+                        chosen.ToolAxisSequence = axes
+                ordered.append(chosen)
+                current = points[-1]
+            optimized_travel = sum(
+                (list(a.ContactPointSequence)[-1] -
+                 list(b.ContactPointSequence)[0]).Length
+                for a, b in zip(ordered, ordered[1:]))
+            try:
+                group.Group = ordered
+            except Exception:
+                for child in original:
+                    group.removeObject(child)
+                for child in ordered:
+                    group.addObject(child)
+            _add_property(group, "App::PropertyBool", "PathOrderOptimized", True)
+            _add_property(group, "App::PropertyLength",
+                          "OriginalInterPathTravel", original_travel)
+            _add_property(group, "App::PropertyLength",
+                          "OptimizedInterPathTravel", optimized_travel)
+            group_count += 1
+            path_count += len(ordered)
+            original_total += original_travel
+            optimized_total += optimized_travel
+            lines.append("{}: {} paths; inter-path transfer {:.3f} → {:.3f} mm.".format(
+                group.Label, len(ordered), original_travel, optimized_travel))
+            return
+        for child in children:
+            if hasattr(child, "Group"):
+                optimize_group(child)
+
+    optimize_group(root_group)
+    _add_property(report, "App::PropertyLink", "ToolpathGroup", root_group)
+    _add_property(report, "App::PropertyInteger", "OptimizedGroupCount", group_count)
+    _add_property(report, "App::PropertyInteger", "PathCount", path_count)
+    _add_property(report, "App::PropertyLength", "OriginalInterPathTravel", original_total)
+    _add_property(report, "App::PropertyLength", "OptimizedInterPathTravel", optimized_total)
+    _add_property(report, "App::PropertyLength", "TravelReduction",
+                  max(0.0, original_total - optimized_total))
+    _add_property(report, "App::PropertyStringList", "Report", lines)
+    _add_property(report, "App::PropertyString", "Limitation",
+                  "Greedy nearest-endpoint ordering and path reversal only. Does not create safe rapids/retracts, avoid obstacles during non-cutting travel, account for rotary reorientation time or optimize machining time.")
+    doc.recompute()
+    return report
+
+
 def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                               fixed_axis=None, sample_density=24,
                               stock_obj=None, obstacles=None,
@@ -1071,6 +1172,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             total_segments += int(tool_sweep.SegmentCount)
     if not total_paths:
         raise ValueError("No surface-finishing paths could be generated for this mode and tool library.")
+    optimization_report = optimize_toolpath_order(doc, path_group)
     combined_sweep = doc.addObject("Part::Feature", "WaxMoldCombinedCutterSweep")
     combined_sweep.Label = "Combined cutter sweep — all generated paths"
     combined_sweep.Shape = Part.makeCompound(sweep_shapes)
@@ -1102,6 +1204,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     plan.addObject(radius_report)
     if access_report is not None:
         plan.addObject(access_report)
+    plan.addObject(optimization_report)
 
     collision_lines, collision_count, unavailable = [], 0, 0
     for obstacle in obstacles or []:
@@ -1172,6 +1275,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("CutterSweepSegmentCount", "App::PropertyInteger", total_segments),
         ("RemainingStockReport", "App::PropertyLink", rest_report),
         ("ComprehensiveAccessReport", "App::PropertyLink", access_report),
+        ("PathOptimizationReport", "App::PropertyLink", optimization_report),
         ("InaccessibleFaceCount", "App::PropertyInteger",
          int(access_report.InaccessibleFaceCountAllSampledDirections) if access_report else -1),
         ("UnclassifiedFaceCount", "App::PropertyInteger",
@@ -1181,8 +1285,9 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             "1. Coarse 2.5D stock raster roughing when a stock solid and flat-endmill are supplied.",
             "2. Geometric remaining-stock estimation from all generated cutter sweeps (not adaptive rest roughing).",
             "3. Bore drilling / reaming candidates where recognized.",
-            "4. Semi-finishing paths with user-specified stock allowance when enabled, followed by final surface finishing paths.",
-            "5. Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
+            "4. Greedy nearest-endpoint path ordering and path reversal within each tool/operation group.",
+            "5. Semi-finishing paths with user-specified stock allowance when enabled, followed by final surface finishing paths.",
+            "6. Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
         ]),
         ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
         ("ScopeLimitations", "App::PropertyStringList", [
