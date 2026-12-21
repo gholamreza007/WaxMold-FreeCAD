@@ -335,7 +335,8 @@ class AnalyzeCoreTravelCommand:
 
 
 Gui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
-\nGui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
+
+Gui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
 Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
 Gui.addCommand("WaxMold_AnalyzePattern", AnalyzePatternCommand())
 Gui.addCommand("WaxMold_ValidateShape", ValidateShapeCommand())
