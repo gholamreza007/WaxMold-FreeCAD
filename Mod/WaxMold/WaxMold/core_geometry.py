@@ -2672,15 +2672,21 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     corner = float(corner_radius)
     neck_dia, neck_len, neck_clearance = map(
         float, (neck_diameter, neck_length, neck_radial_clearance))
+    flute_len = reach if flute_length is None else float(flute_length)
+    shank_dia, shank_clearance = map(float, (shank_diameter, shank_radial_clearance))
+    shank_len = reach - flute_len
     if profile not in ("flat", "ball", "bullnose"):
         raise ValueError("Cutter profile must be flat, ball or bullnose.")
     if (diameter <= 0 or reach <= 0 or angle < 0 or angle >= 90 or
             clearance < 0 or tolerance < 0 or holder_dia < 0 or corner < 0 or
             holder_len < 0 or holder_clearance < 0 or
             neck_dia < 0 or neck_len < 0 or neck_clearance < 0 or
+            flute_len <= 0 or flute_len > reach or
+            shank_dia < 0 or shank_clearance < 0 or
+            (shank_len > 1e-7 and shank_dia <= 0) or
             ((neck_dia == 0) != (neck_len == 0)) or
             ((holder_dia == 0) != (holder_len == 0)) or
-            (profile == "ball" and reach < 0.5 * diameter) or
+            (profile == "ball" and flute_len < 0.5 * diameter) or
             (profile == "bullnose" and not (0 < corner < 0.5 * diameter)) or
             (profile != "bullnose" and corner != 0)):
         raise ValueError("Tool diameter/reach must be positive; holder diameter and length must both be zero or both positive; clearances cannot be negative.")
@@ -2714,8 +2720,9 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     report, accessible, blocked, partial, skipped, markers, cutters = [], 0, 0, 0, 0, [], []
     holder_markers, holder_envelopes = [], []
     neck_markers, neck_envelopes = [], []
-    holder_blocked = neck_blocked = 0
-    neck_blocked_samples = 0
+    shank_markers, shank_envelopes = [], []
+    holder_blocked = neck_blocked = shank_blocked = 0
+    neck_blocked_samples = shank_blocked_samples = 0
     tested_samples = accessible_samples = blocked_samples = holder_blocked_samples = 0
     radius = 0.5 * diameter + clearance
     holder_radius = 0.5 * holder_dia + holder_clearance if holder_dia > 0 else 0.0
@@ -2754,14 +2761,14 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             except Exception:
                 skipped += 1
                 continue
-        face_clear = face_blocked = face_holder_blocked = face_neck_blocked = 0
+        face_clear = face_blocked = face_holder_blocked = face_neck_blocked = face_shank_blocked = 0
         face_reasons = set()
         for sample_index, point in enumerate(points, 1):
             tested_samples += 1
             start = point - direction * reach
             try:
                 cutter = _make_cutter_access_envelope(
-                    direction, point, reach, radius, profile, corner)
+                    direction, point, flute_len, radius, profile, corner)
                 if cutter.isNull() or not cutter.isValid():
                     raise ValueError("invalid cutter envelope")
                 cutters.append(cutter)
@@ -2770,6 +2777,20 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 face_blocked += 1
                 face_reasons.add("cutter-envelope-unavailable: {}".format(exc))
                 continue
+            shank_envelope = None
+            sample_shank_blocked = False
+            if shank_len > 1e-7:
+                try:
+                    shank_start = point - direction * reach
+                    shank_envelope = Part.makeCylinder(
+                        0.5 * shank_dia + shank_clearance,
+                        shank_len, shank_start, direction)
+                    if shank_envelope.isNull() or not shank_envelope.isValid():
+                        raise ValueError("invalid shank envelope")
+                    shank_envelopes.append(shank_envelope)
+                except Exception as exc:
+                    sample_shank_blocked = True
+                    face_reasons.add("shank-envelope-unavailable: {}".format(exc))
             neck_envelope = None
             sample_neck_blocked = False
             if neck_dia > 0 and neck_len > 0:
@@ -2812,6 +2833,20 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                     sample_blocked = True
                     face_reasons.add("{} (cutter check unavailable: {})".format(
                         obstacle.Label, exc))
+                if shank_envelope is not None:
+                    try:
+                        shank_common = shank_envelope.common(obstacle.Shape)
+                        shank_overlap = (float(shank_common.Volume)
+                                         if not shank_common.isNull() else 0.0)
+                        if shank_overlap > tolerance:
+                            sample_shank_blocked = True
+                            face_reasons.add("{} (shank)".format(obstacle.Label))
+                            if not shank_common.isNull():
+                                shank_markers.append(shank_common)
+                    except Exception as exc:
+                        sample_shank_blocked = True
+                        face_reasons.add("{} (shank check unavailable: {})".format(
+                            obstacle.Label, exc))
                 if neck_envelope is not None:
                     try:
                         neck_common = neck_envelope.common(obstacle.Shape)
@@ -2843,6 +2878,19 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             # The source part is intentionally excluded from cutter checks:
             # cutter/stock intersection is expected during material removal.
             # Neck and holder, however, must clear the finished part geometry.
+            if shank_envelope is not None:
+                try:
+                    source_shank_common = shank_envelope.common(shape)
+                    source_shank_overlap = (float(source_shank_common.Volume)
+                                             if not source_shank_common.isNull() else 0.0)
+                    if source_shank_overlap > tolerance:
+                        sample_shank_blocked = True
+                        face_reasons.add("source part (shank interference)")
+                        if not source_shank_common.isNull():
+                            shank_markers.append(source_shank_common)
+                except Exception as exc:
+                    sample_shank_blocked = True
+                    face_reasons.add("source part (shank check unavailable: {})".format(exc))
             if neck_envelope is not None:
                 try:
                     source_neck_common = neck_envelope.common(shape)
@@ -2869,13 +2917,16 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                 except Exception as exc:
                     sample_holder_blocked = True
                     face_reasons.add("source part (holder check unavailable: {})".format(exc))
+            if sample_shank_blocked:
+                shank_blocked_samples += 1
+                face_shank_blocked += 1
             if sample_neck_blocked:
                 neck_blocked_samples += 1
                 face_neck_blocked += 1
             if sample_holder_blocked:
                 holder_blocked_samples += 1
                 face_holder_blocked += 1
-            if sample_blocked or sample_neck_blocked or sample_holder_blocked:
+            if sample_blocked or sample_shank_blocked or sample_neck_blocked or sample_holder_blocked:
                 blocked_samples += 1
                 face_blocked += 1
             else:
@@ -2885,6 +2936,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             holder_blocked += 1
         if face_neck_blocked:
             neck_blocked += 1
+        if face_shank_blocked:
+            shank_blocked += 1
         if face_blocked == 0:
             accessible += 1
             report.append("Face {}: all {} sampled tool/holder corridors clear.".format(
@@ -2904,6 +2957,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         cutter_obj.ViewObject.ShapeColor = (0.2, 0.65, 0.95)
         cutter_obj.ViewObject.Transparency = 88
         result.addObject(cutter_obj)
+    if shank_envelopes:
+        shank_obj = doc.addObject("Part::Feature", "WaxMoldShankEnvelopes")
+        shank_obj.Label = "Tool shank clearance envelopes"
+        shank_obj.Shape = Part.makeCompound(shank_envelopes)
+        shank_obj.ViewObject.ShapeColor = (0.25, 0.8, 0.55)
+        shank_obj.ViewObject.Transparency = 84
+        result.addObject(shank_obj)
     if neck_envelopes:
         neck_obj = doc.addObject("Part::Feature", "WaxMoldNeckEnvelopes")
         neck_obj.Label = "Tool neck clearance envelopes"
@@ -2924,6 +2984,12 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         marker.Shape = Part.makeCompound(markers)
         marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
         result.addObject(marker)
+    if shank_markers:
+        shank_marker = doc.addObject("Part::Feature", "WaxMoldShankCollisionMarkers")
+        shank_marker.Label = "Tool shank collision markers"
+        shank_marker.Shape = Part.makeCompound(shank_markers)
+        shank_marker.ViewObject.ShapeColor = (0.1, 0.75, 0.45)
+        result.addObject(shank_marker)
     if neck_markers:
         neck_marker = doc.addObject("Part::Feature", "WaxMoldNeckCollisionMarkers")
         neck_marker.Label = "Tool neck collision markers"
@@ -2944,7 +3010,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("ApproachDirection", "App::PropertyVector", direction),
         ("ToolDiameter", "App::PropertyLength", diameter),
         ("ToolReach", "App::PropertyLength", reach),
-        ("EffectiveCuttingLength", "App::PropertyLength", reach),
+        ("EffectiveCuttingLength", "App::PropertyLength", flute_len),
+        ("FluteLength", "App::PropertyLength", flute_len),
+        ("ShankDiameter", "App::PropertyLength", shank_dia),
+        ("ShankLength", "App::PropertyLength", max(0.0, shank_len)),
+        ("ShankRadialClearance", "App::PropertyLength", shank_clearance),
+        ("ShankBlockedFaceCount", "App::PropertyInteger", shank_blocked),
+        ("ShankBlockedSampleCount", "App::PropertyInteger", shank_blocked_samples),
         ("ToolReachMeaning", "App::PropertyString",
          "Axial modeled cutter length from the sampled contact point toward the approach side; not a measured cavity depth or guaranteed flute specification."),
         ("ToolProfile", "App::PropertyEnumeration", profile),
@@ -2990,7 +3062,8 @@ def analyze_planar_machining_directions(
         holder_diameter=0.0, holder_length=0.0,
         holder_radial_clearance=0.5, volume_tolerance=1e-7,
         tool_profile="flat", corner_radius=0.0,
-        neck_diameter=0.0, neck_length=0.0, neck_radial_clearance=0.5):
+        neck_diameter=0.0, neck_length=0.0, neck_radial_clearance=0.5,
+        flute_length=None, shank_diameter=0.0, shank_radial_clearance=0.5):
     """Screen planar-face access from multiple independent tool directions.
 
     Each direction gets a full cutter/optional-holder corridor report. This
@@ -3024,7 +3097,8 @@ def analyze_planar_machining_directions(
                 obstacles, angular_tolerance, radial_clearance,
                 volume_tolerance, holder_diameter, holder_length,
                 holder_radial_clearance, tool_profile, corner_radius,
-                neck_diameter, neck_length, neck_radial_clearance)
+                neck_diameter, neck_length, neck_radial_clearance,
+                flute_length, shank_diameter, shank_radial_clearance)
             child.Label = "Machining access — direction {} ({:.3f}, {:.3f}, {:.3f})".format(
                 index, direction.x, direction.y, direction.z)
             parent.addObject(child)
@@ -3055,7 +3129,12 @@ def analyze_planar_machining_directions(
         ("BlockedFaceCountTotal", "App::PropertyInteger", blocked_total),
         ("HolderBlockedFaceCountTotal", "App::PropertyInteger", holder_blocked_total),
         ("NeckBlockedFaceCountTotal", "App::PropertyInteger", neck_blocked_total),
-        ("EffectiveCuttingLength", "App::PropertyLength", float(tool_reach)),
+        ("EffectiveCuttingLength", "App::PropertyLength",
+         float(tool_reach if flute_length is None else flute_length)),
+        ("FluteLength", "App::PropertyLength",
+         float(tool_reach if flute_length is None else flute_length)),
+        ("ShankDiameter", "App::PropertyLength", float(shank_diameter)),
+        ("ShankRadialClearance", "App::PropertyLength", float(shank_radial_clearance)),
         ("ToolReachMeaning", "App::PropertyString",
          "Axial modeled cutter length from the sampled contact point toward the approach side; not a measured cavity depth or guaranteed flute specification."),
         ("NeckDiameter", "App::PropertyLength", float(neck_diameter)),
