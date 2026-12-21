@@ -41,6 +41,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_planar_machining_access,
                                    create_helical_flute_centerline_preview,
                                    create_helical_fluted_cutter,
+                                   create_conservative_tool_collision_envelope,
                                    analyze_helical_fluted_cutter,
                                    analyze_planar_machining_directions,
                                    analyze_cylindrical_machining_features,
@@ -480,6 +481,15 @@ try:
           helical_cutter.GrooveDepth.Value > 0 and
           "not a production tool model" in helical_cutter.GeometryMeaning,
           "Helical groove cutter should be a valid approximate single-solid B-rep")
+    conservative_envelope = create_conservative_tool_collision_envelope(
+        doc, machining_access)
+    check(conservative_envelope.Shape.isValid() and
+          len(conservative_envelope.Shape.Solids) == 1 and
+          conservative_envelope.MachiningReport == machining_access and
+          abs(conservative_envelope.EnvelopeRadius.Value - 1.0) < 1e-9 and
+          abs(conservative_envelope.ToolReach.Value - machining_access.ToolReach.Value) < 1e-9 and
+          "flute valleys are ignored" in conservative_envelope.GeometryMeaning,
+          "Conservative cutter envelope should preserve full radius and report clearance")
     cutter_integrity = analyze_helical_fluted_cutter(doc, helical_cutter)
     check(cutter_integrity.AnalysisStatus == "geometric-integrity-passed" and
           cutter_integrity.BRepValid and cutter_integrity.SolidCount == 1 and
