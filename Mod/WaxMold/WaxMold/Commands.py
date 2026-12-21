@@ -2510,6 +2510,17 @@ class CreateCAMToolDefinitionCommand:
                 None, "WaxMold — Tool library", "Flute count (0 if not applicable):",
                 4, 0, 32, 1)
             if not ok: return
+            tool_number, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Tool library", "Tool number:", 1, 0, 9999, 1)
+            if not ok: return
+            stepover_fraction, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool library", "Stepover fraction of diameter:",
+                0.35, 0.05, 0.9, 3)
+            if not ok: return
+            stepdown_fraction, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool library", "Stepdown fraction of cutting length:",
+                0.5, 0.05, 0.9, 3)
+            if not ok: return
             corner = 0.0
             if kind == "bullnose-endmill":
                 corner, ok = QtGui.QInputDialog.getDouble(
@@ -2590,6 +2601,9 @@ class CreateCAMToolDefinitionCommand:
                 included_angle=included_angle, point_angle=point_angle,
                 neck_diameter=neck_dia, neck_length=neck_len,
                 head_diameter=head_dia, head_length=head_len,
+                tool_number=tool_number,
+                stepover_fraction=stepover_fraction,
+                stepdown_fraction=stepdown_fraction,
                 thread_pitch=thread_pitch)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
