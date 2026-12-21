@@ -236,6 +236,19 @@ def analyze_bushing_support_rigidity(
     ]
     translation_mm = [v * 1000.0 for v in translation_m]
     rotation_mrad = [v * 1000.0 for v in rotation_rad]
+    support_displacements = []
+    for p in positions:
+        omega_cross_r = [
+            rotation_rad[1] * p[2] - rotation_rad[2] * p[1],
+            rotation_rad[2] * p[0] - rotation_rad[0] * p[2],
+            rotation_rad[0] * p[1] - rotation_rad[1] * p[0],
+        ]
+        movement = [translation_m[i] + omega_cross_r[i] for i in range(3)]
+        axial_movement = sum(movement[i] * axis[i] for i in range(3))
+        radial_movement = [movement[i] - axial_movement * axis[i] for i in range(3)]
+        magnitude_mm = math.sqrt(sum(v * v for v in radial_movement)) * 1000.0
+        support_displacements.append(magnitude_mm)
+    max_support_displacement = max(support_displacements)
     return {
         "support_count": len(positions),
         "radial_stiffness_each_n_mm": k_each / 1000.0,
@@ -243,6 +256,8 @@ def analyze_bushing_support_rigidity(
         "rotation_mrad": rotation_mrad,
         "translation_magnitude_mm": math.sqrt(sum(v * v for v in translation_mm)),
         "rotation_magnitude_mrad": math.sqrt(sum(v * v for v in rotation_mrad)),
+        "support_radial_displacements_mm": support_displacements,
+        "max_support_radial_displacement_mm": max_support_displacement,
         "generalized_equilibrium_residual": residual,
         "support_positions_mm": [list(map(float, p)) for p in support_positions_mm],
         "guide_axis_unit": axis,
@@ -275,6 +290,7 @@ def create_slider_support_rigidity_object(doc, guide_group, result):
         ("RadialStiffnessEach", "App::PropertyFloat", result["radial_stiffness_each_n_mm"]),
         ("TranslationMagnitude", "App::PropertyLength", result["translation_magnitude_mm"]),
         ("RotationMagnitude", "App::PropertyFloat", result["rotation_magnitude_mrad"]),
+        ("MaxSupportRadialDisplacement", "App::PropertyLength", result["max_support_radial_displacement_mm"]),
         ("TranslationX", "App::PropertyLength", result["translation_mm"][0]),
         ("TranslationY", "App::PropertyLength", result["translation_mm"][1]),
         ("TranslationZ", "App::PropertyLength", result["translation_mm"][2]),
