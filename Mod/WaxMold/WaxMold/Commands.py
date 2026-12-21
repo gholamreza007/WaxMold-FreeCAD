@@ -4,7 +4,7 @@ import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
 from .validation import validate_shape
 from .draft_analysis import analyze_draft
-from .parting import create_parting_plane, create_silhouette_candidates
+from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts
 from .core_geometry import create_planar_face_core
@@ -109,7 +109,8 @@ class CreatePartingPlaneCommand:
             direction = _ask_pull_direction()
             if direction is None:
                 return
-            projection_min, projection_max = project_bbox_corners(obj.Shape.BoundBox, direction)
+            projection = propose_midplane(obj.Shape, direction)
+            projection_min, projection_max = projection["projection_min"], projection["projection_max"]
             projected_depth = projection_max - projection_min
             distance, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold", "Plane distance from pull-side minimum (mm):",
@@ -163,7 +164,8 @@ class CreateMoldBlankCommand:
             thickness, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            projection_min, projection_max = project_bbox_corners(obj.Shape.BoundBox, direction)
+            projection = propose_midplane(obj.Shape, direction)
+            projection_min, projection_max = projection["projection_min"], projection["projection_max"]
             pattern_depth = projection_max - projection_min
             split_distance, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold", "Split distance from pull-side minimum (mm):",
