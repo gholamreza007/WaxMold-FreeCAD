@@ -15,6 +15,8 @@ class WaxMoldWorkbench(Gui.Workbench):
         commands = [
             "WaxMold_AnalyzePattern",
             "WaxMold_ValidateShape",
+            "WaxMold_AnalyzeDraft",
+            "WaxMold_CreatePartingPlane",
             "WaxMold_CreateMoldBlank",
         ]
         self.appendToolbar("WaxMold", commands)
