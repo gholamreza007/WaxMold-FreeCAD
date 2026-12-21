@@ -74,3 +74,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - `analyze_slider_guide_alignment`: checks the two generated guide rods for mutual angular alignment, deviation from the guide-layout axis, centerline spacing and consistency of their nominal cylindrical geometry. Stop collars and split stop collars now carry role and radial-clearance metadata; the pairwise interference checker recognizes their guide-rod fit. Core-mount flange and carriage roles are tagged so their intended mating contact is not assigned a nonzero minimum clearance.
+
+- Guide alignment is measured from the actual cylindrical B-rep surfaces (axis, centerline point and radius), not only from stored layout vectors. The smoke macro physically shifts one guide rod and verifies that the spacing mismatch is detected. This remains a nominal geometry check and does not validate installed supports, bearing preload or loaded deflection.
