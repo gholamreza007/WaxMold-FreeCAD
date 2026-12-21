@@ -10,16 +10,21 @@
 ## Current modules
 - `analysis.py`: read-only topology and bounding-box inspection.
 - `validation.py`: basic solid and B-rep checks.
+- `pull_direction.py`: vector normalization, face-normal sampling and projection helpers.
+- `draft_analysis.py`: approximate per-face draft screening.
+- `parting.py`: bounding-box mid-projection plane proposal.
 - `shrinkage.py`: explicit, independent linear scaling helpers; no process defaults.
+- `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
+- `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
 - `mold_blank.py`: deliberately limited two-plate geometric prototype.
-- `Commands.py`: thin FreeCAD GUI command layer.
+- `Commands.py`: FreeCAD GUI command layer.
 
 ## Planned subsystem boundaries
-1. Pattern import and healing diagnostics.
-2. Pull-direction and draft analysis.
-3. Parting-line / parting-surface proposals.
-4. Core, side-core, slider and lifter planning.
-5. Wax feed system: sprue, runner, gate and vent.
+1. Pattern import, topology diagnostics and healing suggestions.
+2. Visibility-aware pull-direction, draft and undercut analysis.
+3. Parting-line / parting-surface proposals with user-editable boundaries.
+4. Core, side-core, slider and lifter geometry with travel envelopes.
+5. Wax feed system: sprue, runner, gate and vent sizing/layout.
 6. Ejection and cooling layout.
 7. Mold base, guides, fasteners and tolerances.
 8. Motion, collision and assembly validation.
