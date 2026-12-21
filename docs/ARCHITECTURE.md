@@ -174,3 +174,9 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `analyze_helical_fluted_cutter` checks that the selected approximate cutter is one valid solid and compares its B-rep volume with an ideal cylindrical blank of the same nominal diameter and flute length.
 - The report records actual/blank/removed volume, removed-volume fraction, vertex-projected axial span and bounding-box dimensions, with a source link to the cutter.
 - This is a geometry sanity check only. It does not calculate minimum web thickness, cutting-edge geometry, tool strength, balance, runout or manufacturing conformity.
+
+
+## Conservative cutter collision envelope
+- `create_conservative_tool_collision_envelope` creates a separate final-position collision solid from a machining-access report. It uses the full nominal cutter radius plus the report's radial clearance and deliberately ignores flute valleys.
+- The envelope retains a link to its machining report and records profile, effective radius, clearance, reach, axis and preview tip point. It is displayed translucent to distinguish it from the approximate helical-fluted visual B-rep.
+- Scope is intentionally limited to the cutter body at one preview position. It does not include shank transitions, neck, holder, spindle or a swept toolpath. It must not be described as a complete machine collision model.
