@@ -1545,6 +1545,7 @@ class AnalyzePlanarMachiningAccessCommand:
                 if not ok: return
                 relief_available_length = max(0.0, neck_length - neck_transition_length)
                 neck_relief_diameter = neck_relief_length = 0.0
+                neck_relief_blend_radius = 0.0
                 if relief_available_length > 0.01:
                     neck_relief_diameter, ok = QtGui.QInputDialog.getDouble(
                         None, "WaxMold — Machining access",
@@ -1557,6 +1558,30 @@ class AnalyzePlanarMachiningAccessCommand:
                             "Neck-relief axial length (mm):",
                             min(2.0, relief_available_length), 0.01,
                             relief_available_length, 2)
+                        if not ok: return
+                        max_blend_radius = min(
+                            0.5 * (neck_diameter - neck_relief_diameter),
+                            0.5 * neck_relief_length,
+                            max(0.0, relief_available_length - neck_relief_length)
+                            if relief_available_length - neck_relief_length > 0.01
+                            else neck_transition_length)
+                        neck_relief_blend_radius, ok = QtGui.QInputDialog.getDouble(
+                            None, "WaxMold — Direction comparison",
+                            "Relief shoulder fillet radius (mm; 0 disables):",
+                            min(0.2, max_blend_radius * 0.5),
+                            0.0, max(0.0, max_blend_radius - 0.001), 2)
+                        if not ok: return
+                        max_blend_radius = min(
+                            0.5 * (neck_diameter - neck_relief_diameter),
+                            0.5 * neck_relief_length,
+                            max(0.0, relief_available_length - neck_relief_length)
+                            if relief_available_length - neck_relief_length > 0.01
+                            else neck_transition_length)
+                        neck_relief_blend_radius, ok = QtGui.QInputDialog.getDouble(
+                            None, "WaxMold — Machining access",
+                            "Relief shoulder fillet radius (mm; 0 disables):",
+                            min(0.2, max_blend_radius * 0.5),
+                            0.0, max(0.0, max_blend_radius - 0.001), 2)
                         if not ok: return
             else:
                 neck_transition_length = 0.0
@@ -1587,7 +1612,8 @@ class AnalyzePlanarMachiningAccessCommand:
                 profile, corner_radius, neck_diameter, neck_length,
                 neck_clearance, flute_length, shank_diameter, shank_clearance,
                 shank_transition_length, neck_transition_length,
-                neck_relief_diameter, neck_relief_length)
+                neck_relief_diameter, neck_relief_length,
+                neck_relief_blend_radius)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
