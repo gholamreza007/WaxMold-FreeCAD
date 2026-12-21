@@ -3,6 +3,8 @@ import FreeCAD as App
 import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
 from .validation import validate_shape
+from .draft_analysis import analyze_draft
+from .parting import create_parting_plane
 from .mold_blank import create_two_plate_blank
 
 try:
@@ -19,6 +21,22 @@ def _selected_part():
     if not hasattr(obj, "Shape"):
         raise ValueError("Selected object does not contain a Part Shape.")
     return obj
+
+
+def _ask_pull_direction():
+    x, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Pull direction X:", 0.0, -1e6, 1e6, 3)
+    if not ok:
+        return None
+    y, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Pull direction Y:", 0.0, -1e6, 1e6, 3)
+    if not ok:
+        return None
+    z, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Pull direction Z:", 1.0, -1e6, 1e6, 3)
+    if not ok:
+        return None
+    vector = App.Vector(x, y, z)
+    if vector.Length <= 1e-9:
+        raise ValueError("Pull direction cannot be the zero vector.")
+    return vector
 
 
 class AnalyzePatternCommand:
@@ -56,6 +74,63 @@ class ValidateShapeCommand:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
 
+class AnalyzeDraftCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Draft",
+                "ToolTip": "Screen face orientation and low-draft candidates",
+                "Pixmap": ""}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        try:
+            obj = _selected_part()
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            minimum, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Minimum draft angle (degrees):", 1.0, 0.0, 89.9, 1)
+            if not ok:
+                return
+            result = analyze_draft(obj.Shape, direction, minimum)
+            lines = [
+                "WaxMold — Draft screening",
+                "Object: {}".format(obj.Label),
+                "Faces checked: {}".format(result["face_count"]),
+                "Low-draft face indices: {}".format(
+                    ", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
+                "",
+                result["note"],
+            ]
+            QtGui.QMessageBox.information(None, "WaxMold — Draft", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
+
+
+class CreatePartingPlaneCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Parting Plane Proposal",
+                "ToolTip": "Create a reviewable bounding-box mid-projection plane",
+                "Pixmap": ""}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        try:
+            obj = _selected_part()
+            direction = _ask_pull_direction()
+            if direction is None:
+                return
+            plane, proposal = create_parting_plane(
+                App.ActiveDocument, obj.Shape, direction)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold",
+                "A preliminary plane proposal was created.\n"
+                "It is only the midpoint of the projected bounding box, not an "
+                "automatically detected optimal parting surface. Review it manually.")
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
+
+
 class CreateMoldBlankCommand:
     def GetResources(self):
         return {"MenuText": "Create Experimental Mold Blank",
@@ -74,8 +149,7 @@ class CreateMoldBlankCommand:
                 None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            group, lower, upper = create_two_plate_blank(
-                App.ActiveDocument, obj, margin, thickness)
+            create_two_plate_blank(App.ActiveDocument, obj, margin, thickness)
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
@@ -88,4 +162,6 @@ class CreateMoldBlankCommand:
 
 Gui.addCommand("WaxMold_AnalyzePattern", AnalyzePatternCommand())
 Gui.addCommand("WaxMold_ValidateShape", ValidateShapeCommand())
+Gui.addCommand("WaxMold_AnalyzeDraft", AnalyzeDraftCommand())
+Gui.addCommand("WaxMold_CreatePartingPlane", CreatePartingPlaneCommand())
 Gui.addCommand("WaxMold_CreateMoldBlank", CreateMoldBlankCommand())
