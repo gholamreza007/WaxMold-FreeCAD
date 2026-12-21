@@ -7,7 +7,7 @@ from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
-from .core_geometry import create_planar_face_core
+from .core_geometry import create_planar_face_core, analyze_swept_envelope
 from .pull_direction import project_bbox_corners
 
 try:
@@ -288,7 +288,54 @@ class CreatePlanarCoreCommand:
             QtGui.QMessageBox.warning(None, "WaxMold — Core", str(exc))
 
 
-Gui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
+
+
+class AnalyzeCoreTravelCommand:
+    def GetResources(self):
+        return {"MenuText": "Check Core Travel vs Obstacles",
+                "ToolTip": "Check a selected core travel envelope against selected obstacle solids",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            envelopes = [item for item in selected
+                         if hasattr(item, "EnvelopeMeaning") and hasattr(item, "Shape")]
+            if len(envelopes) != 1:
+                raise ValueError("Select exactly one WaxMold core travel envelope and at least one obstacle solid.")
+            envelope = envelopes[0]
+            obstacles = [item for item in selected
+                         if item is not envelope and hasattr(item, "Shape")]
+            if not obstacles:
+                raise ValueError("Select at least one obstacle solid in addition to the travel envelope.")
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Required minimum clearance (mm):",
+                0.2, 0.0, 1000.0, 3)
+            if not ok:
+                return
+            reports = analyze_swept_envelope(
+                envelope.Shape, [(item.Label, item.Shape) for item in obstacles],
+                clearance)
+            lines = ["Core travel envelope: {}".format(envelope.Label),
+                     "Required clearance: {:.3f} mm".format(clearance)]
+            for item in reports:
+                distance = ("unknown" if item["distance"] is None
+                            else "{:.4f} mm".format(item["distance"]))
+                lines.append("{}: {} | collision volume {:.6g} mm³ | distance {}".format(
+                    item["label"], item["status"], item["collision_volume"], distance))
+            lines.append("")
+            lines.append("This check covers only the selected obstacle shapes and the stored swept envelope.")
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Core travel check", "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Core travel", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
+\nGui.addCommand("WaxMold_CreatePlanarCore", CreatePlanarCoreCommand())
 Gui.addCommand("WaxMold_AnalyzeUndercuts", AnalyzeUndercutsCommand())
 Gui.addCommand("WaxMold_AnalyzePattern", AnalyzePatternCommand())
 Gui.addCommand("WaxMold_ValidateShape", ValidateShapeCommand())
