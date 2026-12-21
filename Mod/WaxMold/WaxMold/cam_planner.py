@@ -1469,6 +1469,14 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         _add_property(collision_report, kind, name, value)
     plan.addObject(collision_report)
 
+    tap_path_count = sum(
+        1 for tool_group in drilling_group.Group
+        for path in getattr(tool_group, "Group", [])
+        if getattr(path, "OperationType", "") == "tapping")
+    thread_assignment_lines = [
+        "Face {} = {}".format(int(face_index), str(designation))
+        for face_index, designation in sorted((thread_assignments or {}).items())
+    ]
     selected_tool_objects = list(unique_tools)
     if roughing_group is not None and roughing_group.PathCount:
         rough_tool_obj = roughing_group.ToolDefinition
@@ -1511,6 +1519,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("SelectedToolCount", "App::PropertyInteger", len(selected_tool_objects)),
         ("GeneratedPathCount", "App::PropertyInteger", total_paths),
         ("DrillingPathCount", "App::PropertyInteger", drilling_group.PathCount),
+        ("TappingPathCount", "App::PropertyInteger", tap_path_count),
+        ("ThreadAssignments", "App::PropertyStringList", thread_assignment_lines),
         ("GeneratedPointCount", "App::PropertyInteger", total_points),
         ("CutterSweepSegmentCount", "App::PropertyInteger", total_segments),
         ("RemainingStockReport", "App::PropertyLink", rest_report),
