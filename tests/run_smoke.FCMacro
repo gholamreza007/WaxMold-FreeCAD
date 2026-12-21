@@ -390,8 +390,21 @@ try:
         doc, moving_group, fixed_group, 11, 0.0)
     check(slider_motion_collision.AnalysisStatus == "collision" and
           slider_motion_collision.CollisionEventCount > 0 and
-          abs(slider_motion_collision.FirstIssuePosition.Value - 5.0) < 1e-6,
-          "Slider motion analysis should locate a known mid-stroke collision")
+          abs(slider_motion_collision.FirstIssuePosition.Value - 4.0) < 2e-5,
+          "Exact swept analysis should refine first contact for a known mid-stroke collision")
+
+    # The obstacle lies between the two endpoint positions. A two-position
+    # endpoint-only test would miss it; the exact swept solid must not.
+    between_group = doc.addObject("App::DocumentObjectGroup", "TestBetweenEndpointObstacle")
+    between_obstacle = doc.addObject("Part::Feature", "TestBetweenEndpointObstacleSolid")
+    between_obstacle.Shape = Part.makeBox(0.25, 1.0, 1.0, App.Vector(4.5, 0, 0))
+    between_group.addObject(between_obstacle)
+    between_endpoint_result = analyze_slider_assembly_motion(
+        doc, moving_group, between_group, 20, 0.0)
+    check(between_endpoint_result.AnalysisStatus == "collision" and
+          between_endpoint_result.MovingFixedCollisionCount == 1 and
+          abs(between_endpoint_result.FirstIssuePosition.Value - 3.5) < 2e-5,
+          "Exact swept envelope should detect collision between endpoint positions")
 
     motion_setup_test = create_slider_motion_setup(
         doc, synthetic_core, 1.0, 9.0, 0.5, 9.5)
