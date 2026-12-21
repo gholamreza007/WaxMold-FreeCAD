@@ -87,6 +87,9 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     extent = max(stock.BoundBox.DiagonalLength, 10.0)
 
     validated = [_valid_plane_object(item, pattern_obj) for item in planes]
+    pattern_in_stock = stock.common(pattern)
+    if pattern_in_stock.isNull() or abs(float(pattern_in_stock.Volume) - float(pattern.Volume)) > max(1e-5, float(pattern.Volume) * 1e-7):
+        raise RuntimeError("Generated stock does not fully contain the selected pattern.")
     cells = [stock]
     split_count = 0
     for index, (point, normal) in enumerate(validated, 1):
@@ -111,6 +114,18 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
             raise RuntimeError("The selected split planes removed all stock; check plane positions.")
         cells = next_cells
 
+    partition_volume = sum(float(cell.Volume) for cell in cells)
+    stock_volume = float(stock.Volume)
+    partition_tolerance = max(1e-5, stock_volume * 1e-7)
+    if abs(partition_volume - stock_volume) > partition_tolerance:
+        raise RuntimeError("The split planes did not conserve stock volume; review plane geometry.")
+
+    for i, first in enumerate(cells):
+        for second in cells[i + 1:]:
+            overlap = first.common(second)
+            if not overlap.isNull() and float(overlap.Volume) > partition_tolerance:
+                raise RuntimeError("Two generated stock regions overlap volumetrically.")
+
     output_shapes = []
     for index, cell in enumerate(cells, 1):
         try:
@@ -132,6 +147,10 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
 
     # Reject duplicate/overlapping cells and verify the partition conserves stock.
     total_volume = sum(float(s.Volume) for s in output_shapes)
+    expected_body_volume = stock_volume - float(pattern.Volume)
+    body_tolerance = max(1e-5, stock_volume * 1e-7)
+    if abs(total_volume - expected_body_volume) > body_tolerance:
+        raise RuntimeError("Mold-body volume does not match stock minus pattern volume.")
     if total_volume <= 0:
         raise RuntimeError("No usable mold-body volume was generated.")
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldMultiPieceBody")
@@ -163,8 +182,6 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
         obj.Shape = shape
         obj.addProperty("App::PropertyInteger", "BodyPieceIndex", "WaxMold")
         obj.BodyPieceIndex = index
-        obj.addProperty("App::PropertyLink", "SourceMoldBody", "WaxMold")
-        obj.SourceMoldBody = group
         obj.ViewObject.ShapeColor = (0.78, 0.82, 0.88)
         group.addObject(obj)
 
