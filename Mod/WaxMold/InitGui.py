@@ -16,6 +16,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzePattern",
             "WaxMold_ValidateShape",
             "WaxMold_AnalyzeDraft",
+            "WaxMold_AnalyzeUndercuts",
             "WaxMold_CreatePartingPlane",
             "WaxMold_CreateMoldBlank",
         ]
