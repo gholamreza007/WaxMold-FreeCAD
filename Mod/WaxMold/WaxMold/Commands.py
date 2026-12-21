@@ -1486,15 +1486,26 @@ class AnalyzePlanarMachiningAccessCommand:
             if not ok: return
             clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Radial tool-envelope clearance (mm):", 0.5, 0.0, 50.0, 2)
             if not ok: return
+            holder_diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder diameter (mm; 0 disables):", 0.0, 0.0, 1000.0, 2)
+            if not ok: return
+            holder_length = 0.0
+            holder_clearance = 0.5
+            if holder_diameter > 0:
+                holder_length, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder length behind exposed cutter (mm):", 20.0, 0.1, 5000.0, 2)
+                if not ok: return
+                holder_clearance, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder radial clearance (mm):", 0.5, 0.0, 50.0, 2)
+                if not ok: return
             result = analyze_planar_machining_access(
                 App.ActiveDocument, source, App.Vector(x, y, z),
-                diameter, reach, obstacles, angle, clearance)
+                diameter, reach, obstacles, angle, clearance,
+                1e-7, holder_diameter, holder_length, holder_clearance)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
-                "Status: {}\\nAccessible faces: {}\\nBlocked faces: {}\\nSkipped faces: {}\\n\\n".format(
+                "Status: {}\\nAccessible faces: {}\\nBlocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
                     result.AnalysisStatus, result.AccessibleFaceCount,
-                    result.BlockedFaceCount, result.SkippedFaceCount) +
+                    result.BlockedFaceCount, result.HolderBlockedFaceCount,
+                    result.SkippedFaceCount) +
                 "\\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Machining access", str(exc))
