@@ -1135,7 +1135,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                               fixed_axis=None, sample_density=24,
                               stock_obj=None, obstacles=None,
                               angular_tolerance_degrees=5.0,
-                              semi_finish_allowance=0.0):
+                              semi_finish_allowance=0.0,
+                              direction_sample_count=24):
     """Run feature recognition, tool selection, operation planning and path generation."""
     if source_obj is None or not hasattr(source_obj, "Shape"):
         raise ValueError("Select one target solid.")
@@ -1184,7 +1185,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         access_corner = float(access_tool.CornerRadius.Value)
         access_report = analyze_comprehensive_machining(
             doc, source_obj, float(access_tool.Diameter.Value),
-            float(access_tool.OverallReach.Value), 24, obstacles,
+            float(access_tool.OverallReach.Value), int(direction_sample_count), obstacles,
             5.0, 0.0, access_profile, access_corner,
             float(access_tool.CuttingLength.Value),
             float(access_tool.ShankDiameter.Value),
@@ -1420,6 +1421,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("RemainingStockReport", "App::PropertyLink", rest_report),
         ("ComprehensiveAccessReport", "App::PropertyLink", access_report),
         ("PathOptimizationReport", "App::PropertyLink", optimization_report),
+        ("DirectionSampleCount", "App::PropertyInteger",
+         int(access_report.DirectionSampleCount) if access_report else 0),
         ("InaccessibleFaceCount", "App::PropertyInteger",
          int(access_report.InaccessibleFaceCountAllSampledDirections) if access_report else -1),
         ("UnclassifiedFaceCount", "App::PropertyInteger",
