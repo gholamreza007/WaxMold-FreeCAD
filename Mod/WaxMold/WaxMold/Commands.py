@@ -2543,6 +2543,7 @@ class CreateCAMToolDefinitionCommand:
                     None, "WaxMold — Tool library", "Head / maximum cutting diameter (mm):",
                     diameter, diameter * 0.1, 1000.0, 3)
                 if not ok: return
+                diameter = head_dia
                 neck_dia, ok = QtGui.QInputDialog.getDouble(
                     None, "WaxMold — Tool library", "Neck diameter (mm):",
                     min(shank, head_dia * 0.5), 0.01, head_dia - 0.001, 3)
