@@ -7,7 +7,8 @@ from .draft_analysis import analyze_draft
 from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane
 from .mold_blank import create_two_plate_blank
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
-from .core_geometry import (create_planar_face_core, analyze_swept_envelope,\n                            create_slider_guide_rods)
+from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
+                            create_slider_guide_rods)
 from .pull_direction import project_bbox_corners
 
 try:
