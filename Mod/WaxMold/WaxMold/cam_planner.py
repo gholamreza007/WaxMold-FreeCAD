@@ -974,6 +974,19 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                         roughing_group.PathCount, rough_tool.Label,
                         roughing_group.ActualRasterPitch.Value,
                         roughing_group.ActualStepdown.Value))
+    drilling_group = generate_drilling_centerlines(doc, source_obj, bores, tool_list)
+    if drilling_group.PathCount:
+        path_group.addObject(drilling_group)
+        for drill_tool_group in drilling_group.Group:
+            drill_tool = drill_tool_group.ToolDefinition
+            drill_sweep = create_swept_cutter_volume(doc, drill_tool_group, drill_tool)
+            sweep_group.addObject(drill_sweep)
+            sweep_shapes.extend(drill_sweep.Shape.Solids)
+            toolpath_tool_pairs.append((drill_tool_group, drill_tool))
+            total_segments += int(drill_sweep.SegmentCount)
+        total_paths += int(drilling_group.PathCount)
+        total_points += 2 * int(drilling_group.PathCount)
+        recommendations.extend(list(drilling_group.Report))
     for tool in unique_tools:
         face_ids = [index for index, selected in face_tool_map.items()
                     if selected.Name == tool.Name]
@@ -989,19 +1002,6 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             sweep_shapes.extend(tool_sweep.Shape.Solids)
             toolpath_tool_pairs.append((tool_paths, tool))
             total_segments += int(tool_sweep.SegmentCount)
-    drilling_group = generate_drilling_centerlines(doc, source_obj, bores, tool_list)
-    if drilling_group.PathCount:
-        path_group.addObject(drilling_group)
-        for drill_tool_group in drilling_group.Group:
-            drill_tool = drill_tool_group.ToolDefinition
-            drill_sweep = create_swept_cutter_volume(doc, drill_tool_group, drill_tool)
-            sweep_group.addObject(drill_sweep)
-            sweep_shapes.extend(drill_sweep.Shape.Solids)
-            toolpath_tool_pairs.append((drill_tool_group, drill_tool))
-            total_segments += int(drill_sweep.SegmentCount)
-        total_paths += int(drilling_group.PathCount)
-        total_points += 2 * int(drilling_group.PathCount)
-        recommendations.extend(list(drilling_group.Report))
     if not total_paths:
         raise ValueError("No surface-finishing paths could be generated for this mode and tool library.")
     combined_sweep = doc.addObject("Part::Feature", "WaxMoldCombinedCutterSweep")
