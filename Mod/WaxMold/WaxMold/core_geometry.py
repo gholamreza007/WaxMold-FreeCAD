@@ -1208,8 +1208,11 @@ def analyze_core_mount_fastener_fit(doc, mount_carriage_obj, flange_obj,
         axis_angle = math.degrees(math.acos(axis_dot))
         bolt_center = bolt.FastenerCenter
         nut_center = nut.FastenerCenter
-        delta = nut_center - bolt_center
-        coaxial_error = (delta.cross(bolt_axis)).Length
+        bolt_surface_offset = ((bolt_center - bolt_matches[0].Center).cross(
+            bolt_axis)).Length
+        nut_surface_offset = ((nut_center - nut_matches[0].Center).cross(
+            nut_axis)).Length
+        coaxial_error = max(bolt_surface_offset, nut_surface_offset)
         actual_nut_gap = 0.5 * (
             float(nut.NutBoreDiameter.Value) - float(bolt.ShankDiameter.Value))
         if axis_angle > angular_tol or coaxial_error > radial_tol:
