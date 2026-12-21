@@ -23,6 +23,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_assembly_service_sequence,
                             analyze_core_removal_serviceability,
                             analyze_planar_machining_access,
+                            create_helical_flute_centerline_preview,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
                             analyze_narrow_machining_gaps,
@@ -1793,6 +1794,56 @@ Gui.addCommand("WaxMold_CompareSixMachiningDirections",
 
 Gui.addCommand("WaxMold_ScreenPlanarMachiningAccess",
                AnalyzePlanarMachiningAccessCommand())
+
+
+class CreateHelicalFlutePreviewCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Helical Flute Centerline Preview",
+                "ToolTip": "Display helical flute reference curves for a machining report",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "PreviewSampleAvailable"):
+                raise ValueError("Select one planar machining-access report.")
+            report = selected[0]
+            count, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Helical flute preview",
+                "Number of flute reference curves:", 2, 1, 8)
+            if not ok:
+                return
+            pitch, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Helical flute preview",
+                "Helix pitch (mm per revolution):", 20.0, 0.1, 10000.0, 2)
+            if not ok:
+                return
+            default_radius = 0.38 * report.ToolDiameter.Value
+            radius, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Helical flute preview",
+                "Centerline radius (mm):", default_radius,
+                0.01, max(0.02, 0.499 * report.ToolDiameter.Value), 3)
+            if not ok:
+                return
+            preview = create_helical_flute_centerline_preview(
+                App.ActiveDocument, report, count, pitch, radius)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Helical flute preview",
+                "Created {} helical reference curves.\n"
+                "These are centerlines only, not flute grooves or cutting solids.\n"
+                "Collision analysis still uses the conservative cutter envelope."
+                .format(preview.FluteCount))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Helical flute preview", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateHelicalFlutePreview",
+               CreateHelicalFlutePreviewCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
