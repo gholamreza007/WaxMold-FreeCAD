@@ -25,7 +25,7 @@ from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
 from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create_slider_assembly_stiffness_object)
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
-from .slider_joint_contact import (analyze_preloaded_bolt_joint,
+from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonlinear_preloaded_bolt_joint,
                                    create_preloaded_joint_assessment_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
@@ -4230,12 +4230,12 @@ class AnalyzePreloadedSliderJointCommand:
             my = ask("Separating moment about local V (N·mm):", 0.0)
             pattern = rectangular_bolt_pattern(width, height, columns, rows)
             local_positions = pattern
-            result = analyze_preloaded_bolt_joint(
+            result = analyze_nonlinear_preloaded_bolt_joint(
                 local_positions, preload, bolt_k, member_k, force, (mx, my))
             obj = create_preloaded_joint_assessment_object(
                 App.ActiveDocument, guide, plate, result)
             report = [
-                "PRE-SEPARATION LINEAR BOLTED-JOINT MODEL",
+                "NONLINEAR RIGID-PLATE JOINT CONTACT MODEL",
                 "Plate: {}".format(plate.Label),
                 "Bolt count: {}".format(result["bolt_count"]),
                 "Status: {}".format(result["status"]),
@@ -4252,9 +4252,9 @@ class AnalyzePreloadedSliderJointCommand:
                     "Bolt {0}: preload {1:.2f} N; increment {2:.2f} N; "
                     "tension {3:.2f} N; remaining clamp {4:.2f} N; {5}".format(
                         item["bolt_index"], item["initial_preload_n"],
-                        item["bolt_load_increment_n"], item["total_bolt_tension_n"],
-                        item["remaining_clamp_n"],
-                        "SEPARATION" if item["separation_predicted"] else "contact retained"))
+                        item["bolt_load_increment_n"], item["bolt_tension_n"],
+                        item["member_clamp_n"],
+                        "SEPARATED" if not item["member_contact_active"] else "contact retained"))
             report.append(result["limitations"])
             QtGui.QMessageBox.information(
                 None, "WaxMold — Preloaded joint", "\n".join(report))
