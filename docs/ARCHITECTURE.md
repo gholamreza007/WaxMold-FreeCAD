@@ -207,3 +207,9 @@ The linked source part is checked automatically; other selected solid objects ar
 - **Analyze Tool Assembly Pose Sequence** accepts one pose per line as `dx,dy,dz,axisX,axisY,axisZ,angleDegrees`. Offsets are relative to the machining report preview tip; the axis is the desired tool axis and the angle adds roll about that axis. The conservative cutter, transition, shank, neck and holder components are transformed and checked at every supplied pose.
 - The linked source part is checked automatically. Cutter-to-source overlap is excluded as intentional material engagement; transition, shank, neck and holder remain checked. All components are checked against separately selected obstacle solids.
 - This is a **discrete pose check**, not a continuous 5-axis swept-volume solver. Collisions between supplied poses can be missed. It does not model rotary-axis limits, interpolation, machine head/spindle, dynamics, fixtures not selected, or full machine kinematics. A clear result applies only to the supplied poses and modeled obstacles.
+
+
+## Continuous fixed-axis rotary tool sweep
+- **Analyze Tool Assembly Rotary Sweep** revolves every conservative assembly component about one specified world-space pivot and fixed axis using the B-rep rotational sweep operation. It checks the resulting swept solids against the linked source part and selected obstacle solids.
+- Cutter-to-source intersection is excluded as intentional cutting engagement; transition, shank, neck and holder remain checked against the source. All components are checked against external obstacles.
+- This is continuous angular coverage for a **single fixed-axis rotary move**. It does not combine translation with rotation, change the rotary axis during the move, model machine head/spindle, enforce rotary limits, or provide full machine kinematics. FreeCAD/OpenCascade runtime validation is still required.
