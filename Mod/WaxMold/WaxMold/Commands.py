@@ -16,7 +16,8 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_core_mount_flange,
                             create_core_mount_fasteners,
                             analyze_slider_assembly_motion,
-                            create_slider_motion_setup,\n                            create_slider_assembly_snapshot)
+                            create_slider_motion_setup,
+                            create_slider_assembly_snapshot)
 from .pull_direction import project_bbox_corners
 
 try:
