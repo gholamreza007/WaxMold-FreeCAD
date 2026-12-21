@@ -129,3 +129,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Conical flute-to-shank transition**: the blind-pocket test includes a conical transition and checks its length and separate collision count, as well as the remaining cylindrical shank. This is a FreeCAD macro test authored but not executed in the current environment.
+
+
+- **Multi-direction transition propagation**: the multi-direction smoke case supplies a nonzero transition length and checks that the parent report preserves the transition and remaining shank dimensions. Transition blocked counts are aggregated across child directions; these totals are not unique-face counts.
