@@ -8,7 +8,7 @@ import math
 import FreeCAD as App
 import Part
 
-from .machining_suite import fibonacci_sphere_directions
+from .machining_suite import fibonacci_sphere_directions, analyze_comprehensive_machining
 from .core_geometry import (
     analyze_cylindrical_machining_features,
     analyze_narrow_machining_gaps,
@@ -890,6 +890,24 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     radius_report = analyze_internal_radius_candidates(
         doc, source_obj, min_diameter, tool_profile="ball")
 
+    access_tool = next((item for item in tool_list
+                        if str(item.ToolKind) in (
+                            "flat-endmill", "ball-endmill", "bullnose-endmill")), None)
+    access_report = None
+    if access_tool is not None:
+        access_kind = str(access_tool.ToolKind)
+        access_profile = ("ball" if access_kind == "ball-endmill" else
+                          "bullnose" if access_kind == "bullnose-endmill" else "flat")
+        access_corner = float(access_tool.CornerRadius.Value)
+        access_report = analyze_comprehensive_machining(
+            doc, source_obj, float(access_tool.Diameter.Value),
+            float(access_tool.OverallReach.Value), 24, obstacles,
+            5.0, 0.0, access_profile, access_corner,
+            float(access_tool.CuttingLength.Value),
+            float(access_tool.ShankDiameter.Value),
+            0.0, float(access_tool.HolderDiameter.Value),
+            float(access_tool.HolderLength.Value), 0.0)
+
     plan = doc.addObject("App::DocumentObjectGroup", "WaxMoldIntegratedCAMPlan")
     plan.Label = "Integrated CAM planning — {}".format(source_obj.Label)
     recommendations, face_tool_map = [], {}
@@ -1015,6 +1033,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     plan.addObject(cyl_report)
     plan.addObject(gap_report)
     plan.addObject(radius_report)
+    if access_report is not None:
+        plan.addObject(access_report)
 
     collision_lines, collision_count, unavailable = [], 0, 0
     for obstacle in obstacles or []:
@@ -1083,6 +1103,11 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("GeneratedPointCount", "App::PropertyInteger", total_points),
         ("CutterSweepSegmentCount", "App::PropertyInteger", total_segments),
         ("RemainingStockReport", "App::PropertyLink", rest_report),
+        ("ComprehensiveAccessReport", "App::PropertyLink", access_report),
+        ("InaccessibleFaceCount", "App::PropertyInteger",
+         int(access_report.InaccessibleFaceCountAllSampledDirections) if access_report else -1),
+        ("UnclassifiedFaceCount", "App::PropertyInteger",
+         int(access_report.UnclassifiedFaceCount) if access_report else -1),
         ("OperationRecommendations", "App::PropertyStringList", recommendations),
         ("OperationSequence", "App::PropertyStringList", [
             "1. Coarse 2.5D stock raster roughing when a stock solid and flat-endmill are supplied.",
@@ -1094,6 +1119,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
         ("ScopeLimitations", "App::PropertyStringList", [
             "Stock roughing is a coarse 2.5D sampled raster when a stock solid is supplied; pocket/adaptive offset strategies, linking moves, ramping and rest-material adaptive clearing are not generated.",
+            "The integrated plan also includes full-sphere sampled planar access screening and best-direction face coverage; curved-face access remains dependent on the generated 5-axis surface path and is not fully proven.",
             "5-axis tool assembly sweeps subdivide axis changes and apply a conservative angular clearance margin; they are not an exact continuous simultaneous-axis proof or machine kinematic solution.",
             "Cutter sweeps use nominal cylindrical cutting envelopes; actual flute geometry, tool runout and cutting-edge engagement are not modeled.",
             "Remaining stock is a Boolean estimate based on supplied stock, target and generated raster/finish/drill sweeps; it is not a full rest-machining optimizer.",
