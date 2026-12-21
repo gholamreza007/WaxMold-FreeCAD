@@ -3034,6 +3034,12 @@ def create_conservative_tool_assembly_envelope(doc, machining_report):
     properties = (
         ("MachiningReport", "App::PropertyLink", machining_report),
         ("ComponentEnvelopeCount", "App::PropertyInteger", len(parts)),
+        ("ComponentEnvelopeTypes", "App::PropertyStringList",
+         ["cutter"] +
+         (["shank-transition"] if transition_length > 1e-7 else []) +
+         (["shank"] if shank_length > 1e-7 else []) +
+         (["neck"] if neck_length > 1e-7 else []) +
+         (["holder"] if holder_length > 1e-7 else [])),
         ("CutterDiameter", "App::PropertyLength", diameter),
         ("FluteLength", "App::PropertyLength", flute_length),
         ("ShankLength", "App::PropertyLength", shank_length),
@@ -3054,6 +3060,154 @@ def create_conservative_tool_assembly_envelope(doc, machining_report):
     result.ViewObject.Transparency = 78
     doc.recompute()
     return result
+
+
+
+def analyze_tool_assembly_approach_sweep(doc, assembly_envelope, obstacles=None,
+                                         retract_distance=25.0,
+                                         required_clearance=0.0,
+                                         volume_tolerance=1e-7):
+    """Check a conservative tool assembly along a straight retract-to-contact path."""
+    if (assembly_envelope is None or
+            not hasattr(assembly_envelope, "MachiningReport") or
+            not hasattr(assembly_envelope, "ToolAxis") or
+            not hasattr(assembly_envelope, "ComponentEnvelopeTypes")):
+        raise ValueError("Select a generated conservative tool assembly envelope.")
+    report = assembly_envelope.MachiningReport
+    source = getattr(report, "SourceObject", None)
+    if source is None or not hasattr(source, "Shape"):
+        raise ValueError("The machining report has no linked source part.")
+    retract, clearance, tolerance = map(float,
+        (retract_distance, required_clearance, volume_tolerance))
+    if retract <= 0 or clearance < 0 or tolerance < 0:
+        raise ValueError("Retract must be positive; clearance and tolerance non-negative.")
+    direction = normalized(assembly_envelope.ToolAxis)
+    solids = list(assembly_envelope.Shape.Solids)
+    kinds = list(assembly_envelope.ComponentEnvelopeTypes)
+    if (not solids or len(solids) != len(kinds) or
+            len(solids) != int(assembly_envelope.ComponentEnvelopeCount)):
+        raise ValueError("Assembly component metadata does not match its B-rep solids.")
+    obstacle_objects, seen = [], set()
+    def collect(obj):
+        if obj is None or obj == assembly_envelope or obj == report:
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        shape = obj.Shape
+        if shape is None or shape.isNull():
+            return
+        if not shape.isValid() or not shape.Solids:
+            raise ValueError("Obstacle {} must contain valid solid geometry.".format(obj.Label))
+        obstacle_objects.append(obj)
+    collect(source)
+    for item in obstacles or []:
+        if item != source:
+            collect(item)
+    if not obstacle_objects:
+        raise ValueError("No valid source-part or external obstacles were found.")
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldToolApproachSweepReport")
+    result.Label = "Tool assembly approach sweep — {}".format(assembly_envelope.Label)
+    for prop, typ, value in (
+            ("ToolAssemblyEnvelope", "App::PropertyLink", assembly_envelope),
+            ("RetractDistance", "App::PropertyLength", retract),
+            ("RequiredClearance", "App::PropertyLength", clearance),
+            ("VolumeTolerance", "App::PropertyFloat", tolerance),
+            ("ComponentCount", "App::PropertyInteger", len(solids)),
+            ("ObstacleCount", "App::PropertyInteger", len(obstacle_objects))):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    for prop, typ in (("CollisionCount", "App::PropertyInteger"),
+                      ("ClearanceViolationCount", "App::PropertyInteger"),
+                      ("UnavailableCheckCount", "App::PropertyInteger"),
+                      ("MinimumSweptClearance", "App::PropertyLength"),
+                      ("AnalysisStatus", "App::PropertyString"),
+                      ("Report", "App::PropertyStringList"),
+                      ("AnalysisLimitation", "App::PropertyString")):
+        result.addProperty(typ, prop, "WaxMold")
+    result.AnalysisLimitation = (
+        "Straight axial translation from retracted position to final preview position. "
+        "Source part and selected obstacles are checked. No lateral cutting feed, rotation, "
+        "spindle/machine head, unselected fixtures or multi-axis motion is modeled.")
+    lines, markers = [], []
+    collisions = clearance_violations = unavailable = 0
+    minimum_distance = None
+    for solid, kind in zip(solids, kinds):
+        try:
+            swept = _make_translation_swept_envelope(solid, direction, -retract, 0.0)
+            if swept.isNull() or not swept.isValid() or not swept.Solids:
+                raise ValueError("invalid swept component envelope")
+        except Exception as exc:
+            unavailable += len(obstacle_objects)
+            lines.append("{}: swept envelope unavailable: {}".format(kind, exc))
+            continue
+        swept_obj = doc.addObject("Part::Feature", "WaxMoldSweptToolComponent")
+        swept_obj.Label = "Swept {} — {}".format(kind, assembly_envelope.Label)
+        swept_obj.Shape = swept
+        swept_obj.addProperty("App::PropertyString", "ComponentType", "WaxMold")
+        swept_obj.ComponentType = kind
+        swept_obj.addProperty("App::PropertyLink", "ToolAssemblyEnvelope", "WaxMold")
+        swept_obj.ToolAssemblyEnvelope = assembly_envelope
+        result.addObject(swept_obj)
+        for obstacle in obstacle_objects:
+            label = "{} / {}".format(kind, obstacle.Label)
+            boolean_ok, common, overlap = True, None, 0.0
+            try:
+                common = swept.common(obstacle.Shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+            except Exception as exc:
+                boolean_ok = False
+                lines.append("{}: Boolean common failed: {}".format(label, exc))
+            try:
+                distance = float(swept.distToShape(obstacle.Shape)[0])
+            except Exception:
+                distance = None
+            if distance is not None and (minimum_distance is None or distance < minimum_distance):
+                minimum_distance = distance
+            if overlap > tolerance:
+                collisions += 1
+                lines.append("{}: COLLISION (overlap {:.6g} mm^3)".format(label, overlap))
+                if common is not None and not common.isNull() and common.Solids:
+                    markers.append(common)
+            elif distance is None or not boolean_ok:
+                unavailable += 1
+                lines.append("{}: CHECK INCOMPLETE".format(label))
+            elif distance + 1e-7 < clearance:
+                clearance_violations += 1
+                lines.append("{}: CLEARANCE VIOLATION ({:.6g} mm < {:.6g} mm)".format(
+                    label, distance, clearance))
+            else:
+                lines.append("{}: clear (minimum {:.6g} mm)".format(label, distance))
+    if markers:
+        marker = doc.addObject("Part::Feature", "WaxMoldToolApproachCollisionMarkers")
+        marker.Label = "Tool approach collision regions"
+        marker.Shape = Part.makeCompound(markers)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 30
+        result.addObject(marker)
+    result.CollisionCount = collisions
+    result.ClearanceViolationCount = clearance_violations
+    result.UnavailableCheckCount = unavailable
+    if minimum_distance is not None:
+        result.MinimumSweptClearance = minimum_distance
+    result.AnalysisStatus = (
+        "collision" if collisions else
+        "clearance-violation" if clearance_violations else
+        "incomplete" if unavailable else
+        "clear-over-linear-approach-sweep")
+    result.Report = lines
+    doc.recompute()
+    return result
+
 
 
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
