@@ -4,6 +4,7 @@ This module orchestrates existing geometric analyzers; it does not emit NC code
 or claim a validated CAM solution. Direction scores are comparative heuristics.
 """
 import math
+import re
 import FreeCAD as App
 
 from .core_geometry import (
@@ -100,6 +101,28 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
         ranked.append((score, axis, child))
     ranked.sort(key=lambda item: item[0], reverse=True)
 
+    # Consolidate per-face access results across the sampled direction field.
+    face_best = {}
+    for score, axis, child in ranked:
+        for line in getattr(child, "Report", []):
+            match = re.match(r"Face (\\d+):\\s*(.*)", str(line))
+            if not match:
+                continue
+            face_index = int(match.group(1))
+            detail = match.group(2)
+            if detail.startswith("all "):
+                access_rank, status = 2, "accessible"
+            elif detail.startswith("partially accessible"):
+                access_rank, status = 1, "partially-accessible"
+            elif detail.startswith("blocked"):
+                access_rank, status = 0, "blocked"
+            else:
+                continue
+            previous = face_best.get(face_index)
+            if previous is None or access_rank > previous[0]:
+                face_best[face_index] = (
+                    access_rank, status, axis, score, detail)
+
     cylindrical = analyze_cylindrical_machining_features(
         doc, source_obj, minimum_bore_ld, angular, diameter, clearance)
     narrow = analyze_narrow_machining_gaps(
@@ -138,6 +161,17 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
                 int(_safe_number(item[2], "AccessibleFaceCount")),
                 int(_safe_number(item[2], "PartiallyAccessibleFaceCount")),
                 int(_safe_number(item[2], "BlockedFaceCount"))))
+    face_access_lines = []
+    for face_index in sorted(face_best):
+        rank, face_status, axis, score, detail = face_best[face_index]
+        face_access_lines.append(
+            "Face {}: best sampled status {}; direction ({:.5f}, {:.5f}, {:.5f}); score {:.3f}; {}.".format(
+                face_index, face_status, axis.x, axis.y, axis.z, score, detail))
+    inaccessible_faces = sum(1 for item in face_best.values() if item[0] == 0)
+    partial_faces = sum(1 for item in face_best.values() if item[0] == 1)
+    accessible_faces = sum(1 for item in face_best.values() if item[0] == 2)
+    unclassified_faces = max(0, len(shape.Faces) - len(face_best))
+
     status = ("direction-analysis-incomplete"
               if direction_report.FailedDirectionCount else
               "geometric-screening-complete")
@@ -158,9 +192,15 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
         ("ProbableBoreCount", "App::PropertyInteger", cylindrical.ProbableBoreCount),
         ("NarrowGapCandidateCount", "App::PropertyInteger", narrow.CandidatePairCount),
         ("InternalRadiusCandidateCount", "App::PropertyInteger", radii.CandidateCount),
+        ("AccessibleFaceCountBestDirection", "App::PropertyInteger", accessible_faces),
+        ("PartiallyAccessibleFaceCountBestDirection", "App::PropertyInteger", partial_faces),
+        ("InaccessibleFaceCountAllSampledDirections", "App::PropertyInteger", inaccessible_faces),
+        ("UnclassifiedFaceCount", "App::PropertyInteger", unclassified_faces),
+        ("FaceAccessibilityReport", "App::PropertyStringList", face_access_lines),
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", summary + ranked_lines),
         ("AnalysisLimitations", "App::PropertyStringList", [
+            "A face is marked inaccessible only when it was blocked in every sampled direction; faces omitted by the underlying planar-only screen remain unclassified.",
             "Finite Fibonacci-sphere sampling does not prove accessibility for every possible direction.",
             "Underlying planar access is a sampled geometric screen, not full visibility or swept-surface CAM verification.",
             "Direction score is a heuristic ranking, not a machining-time, rigidity, chatter or quality optimizer.",
