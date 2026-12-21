@@ -252,7 +252,7 @@ try:
           abs(carriage.BoreDiameter.Value - 2.30) < 1e-8,
           "Slider carriage should store two guide bores with radial clearance")
     mount_base = create_slider_carriage_plate(
-        doc, guide_group, 4.0, 0.15, 10.0, 10.0, 0.0)
+        doc, guide_group, 4.0, 0.15, 10.0, 12.0, 0.0)
     mount_carriage = create_core_mount_carriage(
         doc, mount_base, 5.0, 0.2, 5.0, 3.0)
     check(mount_carriage.Shape.isValid() and len(mount_carriage.Shape.Solids) == 1,
