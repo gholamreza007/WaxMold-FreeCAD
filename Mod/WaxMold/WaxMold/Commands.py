@@ -1348,7 +1348,7 @@ class CreateSliderSCurveMotionProfileCommand:
                 profile["limitations"],
             ]
             QtGui.QMessageBox.information(
-                None, "WaxMold — S-curve profile", "\\n".join(report))
+                None, "WaxMold — S-curve profile", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — S-curve profile", str(exc))
