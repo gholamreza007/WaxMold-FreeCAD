@@ -24,6 +24,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_core_removal_serviceability,
                             analyze_planar_machining_access,
                             analyze_cylindrical_machining_features,
+                            analyze_narrow_machining_gaps,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1319,6 +1320,46 @@ class AnalyzeCoreMountFastenerFitCommand:
 
 
 
+
+
+
+
+class AnalyzeNarrowMachiningGapsCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Narrow Machining Gaps",
+                "ToolTip": "Find opposing planar gaps narrower than the selected cutter",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            source = _selected_part()
+            cutter, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Narrow gaps",
+                "Cutter diameter (mm):", 6.0, 0.01, 500.0, 2)
+            if not ok:
+                return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Narrow gaps",
+                "Radial clearance (mm):", 0.0, 0.0, 50.0, 2)
+            if not ok:
+                return
+            result = analyze_narrow_machining_gaps(
+                App.ActiveDocument, source, cutter, clearance)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Narrow gaps",
+                "Status: {}\nCandidate opposing-face pairs: {}\n\n".format(
+                    result.AnalysisStatus, result.CandidatePairCount) +
+                "\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Narrow gaps", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeNarrowMachiningGaps",
+               AnalyzeNarrowMachiningGapsCommand())
 
 
 class AnalyzeCylindricalMachiningFeaturesCommand:
