@@ -3840,7 +3840,7 @@ class AssessSliderAssemblyStiffnessCommand:
                     label, item["deflection_mm"], item["stiffness_n_m"]))
             report.extend(["", result["limitations"]])
             QtGui.QMessageBox.information(
-                None, "WaxMold — Assembly stiffness", "\\n".join(report))
+                None, "WaxMold — Assembly stiffness", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Assembly stiffness", str(exc))
