@@ -106,3 +106,6 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Tool-neck interference screening
 - `analyze_planar_machining_access` optionally models a coaxial cylindrical neck immediately behind the exposed cutter reach and before the holder. Neck diameter, length and radial clearance are independent inputs. Neck collision counts and markers are reported separately from cutter and holder collisions. The neck and holder remain simplified cylinders and are checked only against supplied obstacles.
+
+
+- **Multi-direction neck screening**: `analyze_planar_machining_directions` and **Compare Six Machining Directions** now accept the same optional neck diameter, length and radial clearance as the single-direction command. Each child report retains independent neck collision markers/counts, and the parent stores the aggregate neck-blocked face count. This remains a discrete six-axis comparison with simplified cylindrical neck geometry.
