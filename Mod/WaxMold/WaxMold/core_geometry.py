@@ -3258,7 +3258,8 @@ def analyze_narrow_machining_gaps(doc, source_obj, cutter_diameter,
 def analyze_internal_radius_candidates(doc, source_obj, cutter_diameter,
                                         radial_clearance=0.0,
                                         full_cylinder_tolerance_degrees=5.0,
-                                        angular_tolerance_degrees=5.0):
+                                        angular_tolerance_degrees=5.0,
+                                        tool_profile="flat", corner_radius=0.0):
     """Screen concave partial cylindrical faces as internal-radius candidates.
 
     Full cylindrical bores are deliberately excluded. Partial concave
@@ -3277,7 +3278,17 @@ def analyze_internal_radius_candidates(doc, source_obj, cutter_diameter,
     if (cutter <= 0 or clearance < 0 or full_tol < 0 or full_tol >= 90 or
             angular < 0 or angular >= 90):
         raise ValueError("Invalid cutter diameter, clearance or angular tolerance.")
+    profile = str(tool_profile).strip().lower().replace("_", "-")
+    corner = float(corner_radius)
+    if profile not in ("flat", "ball", "bullnose"):
+        raise ValueError("Tool profile must be flat, ball or bullnose.")
+    if ((profile == "bullnose" and not (0 < corner < cutter * 0.5)) or
+            (profile != "bullnose" and corner != 0)):
+        raise ValueError("Bullnose requires a positive corner radius smaller than cutter radius; other profiles require zero corner radius.")
     tool_radius = cutter * 0.5 + clearance
+    # Compare the local corner-contact radius, not the full shank radius.
+    contact_radius = (0.0 if profile == "flat" else
+                      tool_radius if profile == "ball" else corner + clearance)
     candidates, report = [], []
     skipped = 0
     for index, face in enumerate(shape.Faces, 1):
@@ -3315,19 +3326,23 @@ def analyze_internal_radius_candidates(doc, source_obj, cutter_diameter,
                 continue
             if alignment >= 0:
                 continue
-            fit_status = ("cutter-radius-fits-candidate"
-                          if tool_radius <= radius + 1e-9
-                          else "cutter-radius-too-large")
+            fit_status = ("corner-contact-fits-candidate"
+                          if contact_radius <= radius + 1e-9
+                          else "corner-contact-radius-too-large")
             item = {
                 "face_index": index, "radius": radius,
                 "angular_span_degrees": span_degrees,
-                "tool_radius": tool_radius, "fit_status": fit_status,
+                "tool_radius": tool_radius,
+                "corner_contact_radius": contact_radius,
+                "fit_status": fit_status,
             }
             candidates.append(item)
             report.append(
                 "Face {}: concave partial-cylinder radius {:.3f} mm; "
-                "angular span {:.1f}°; cutter effective radius {:.3f} mm; {}".format(
-                    index, radius, span_degrees, tool_radius, fit_status))
+                "span {:.1f}°; profile {}; corner-contact radius {:.3f} mm; "
+                "{}; shank/neck clearance not proven.".format(
+                    index, radius, span_degrees, profile,
+                    contact_radius, fit_status))
         except Exception:
             skipped += 1
     result = doc.addObject("App::DocumentObjectGroup",
@@ -3338,17 +3353,22 @@ def analyze_internal_radius_candidates(doc, source_obj, cutter_diameter,
         ("CutterDiameter", "App::PropertyLength", cutter),
         ("RadialClearance", "App::PropertyLength", clearance),
         ("EffectiveToolRadius", "App::PropertyLength", tool_radius),
+        ("ToolProfile", "App::PropertyString", profile),
+        ("CornerContactRadius", "App::PropertyLength", contact_radius),
         ("CandidateCount", "App::PropertyInteger", len(candidates)),
+        ("CornerFitCount", "App::PropertyInteger",
+         sum(1 for item in candidates
+             if item["fit_status"] == "corner-contact-fits-candidate")),
         ("ToolTooLargeCount", "App::PropertyInteger",
          sum(1 for item in candidates
-             if item["fit_status"] == "cutter-radius-too-large")),
+             if item["fit_status"] == "corner-contact-radius-too-large")),
         ("SkippedFaceCount", "App::PropertyInteger", skipped),
         ("AnalysisStatus", "App::PropertyString",
          "internal-radius-candidates-found" if candidates
          else "no-internal-radius-candidates"),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Only concave partial cylindrical faces are screened. They may be fillets, grooves or other curved cavities; full bores are excluded. This does not prove toolpath accessibility, corner topology, holder clearance, cutter deflection, or CAM feasibility."),
+         "Only concave partial cylindrical faces are screened. They may be fillets, grooves or other curved cavities; full bores are excluded. The comparison uses profile corner-contact radius (flat=0, ball=effective cutter radius, bullnose=corner radius plus radial clearance). Shank/neck interference, holder clearance, topology, cutter deflection and CAM feasibility are not proven."),
     )
     for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
