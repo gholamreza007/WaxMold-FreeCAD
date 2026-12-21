@@ -46,3 +46,5 @@ The slider concept now includes a derivative carriage plate with a four-hole cor
 The slider mounting prototype now includes a matching frame flange and a schematic four-bolt/four-nut set. Fastener threads, washers, locking, preload and structural sizing remain outside the current model.
 
 The workbench now includes sampled full-slider motion analysis. It checks every shaped object in a moving assembly group against every shaped object in a fixed-frame group over the core travel and reports collision/clearance results. This is not a continuous collision proof.
+
+Slider motion setup now separates available core stroke, mechanical limits, home position and working position. Motion analysis can use the configured operating interval instead of assuming the full core travel.
