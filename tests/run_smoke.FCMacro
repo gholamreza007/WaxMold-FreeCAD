@@ -73,6 +73,8 @@ try:
           "Both halves should contain a non-zero portion of the pattern cavity")
     check(group.SplitOverlapVolume.Value <= 1e-6,
           "Mold halves should not overlap volumetrically")
+    check(group.PatternSplitVolumeError.Value <= 1e-5,
+          "Pattern volume should be conserved across the split")
 
     # A non-world-axis pull vector must also generate valid plate geometry.
     rotated_group, rotated_lower, rotated_upper = create_two_plate_blank(
