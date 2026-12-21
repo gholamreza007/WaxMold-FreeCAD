@@ -171,7 +171,15 @@ def analyze_bushing_support_rigidity(
         raise ValueError("At least three spatially distributed bushing supports are required.")
     if len(force_n) != 3 or len(moment_n_m) != 3 or len(guide_axis) != 3:
         raise ValueError("Force, moment and guide axis must each have three components.")
-    k_each = _positive(radial_stiffness_n_mm, "Radial bushing stiffness") * 1000.0
+    if isinstance(radial_stiffness_n_mm, (list, tuple)):
+        if len(radial_stiffness_n_mm) != len(support_positions_mm):
+            raise ValueError("Provide one radial stiffness value for every bushing support.")
+        k_values_n_m = [
+            _positive(value, "Radial bushing stiffness") * 1000.0
+            for value in radial_stiffness_n_mm]
+    else:
+        common_k = _positive(radial_stiffness_n_mm, "Radial bushing stiffness") * 1000.0
+        k_values_n_m = [common_k] * len(support_positions_mm)
     axis = [float(v) for v in guide_axis]
     axis_norm = math.sqrt(sum(v * v for v in axis))
     if not math.isfinite(axis_norm) or axis_norm <= 1e-12:
@@ -208,7 +216,8 @@ def analyze_bushing_support_rigidity(
             "Resolve axial force through the actuator/stop model separately.")
 
     stiffness = [[0.0] * 5 for _ in range(5)]
-    for p in positions:
+    for support_index, p in enumerate(positions):
+        k_support = k_values_n_m[support_index]
         for direction in (e1, e2):
             cross = [
                 p[1] * direction[2] - p[2] * direction[1],
@@ -222,7 +231,7 @@ def analyze_bushing_support_rigidity(
             ]
             for i in range(5):
                 for j in range(5):
-                    stiffness[i][j] += k_each * row[i] * row[j]
+                    stiffness[i][j] += k_support * row[i] * row[j]
 
     wrench = [sum(force[i] * e1[i] for i in range(3)),
               sum(force[i] * e2[i] for i in range(3))] + moment
@@ -251,7 +260,8 @@ def analyze_bushing_support_rigidity(
     max_support_displacement = max(support_displacements)
     return {
         "support_count": len(positions),
-        "radial_stiffness_each_n_mm": k_each / 1000.0,
+        "radial_stiffness_each_n_mm": sum(k_values_n_m) / (1000.0 * len(k_values_n_m)),
+        "radial_stiffness_by_support_n_mm": [v / 1000.0 for v in k_values_n_m],
         "translation_mm": translation_mm,
         "rotation_mrad": rotation_mrad,
         "translation_magnitude_mm": math.sqrt(sum(v * v for v in translation_mm)),
@@ -265,7 +275,7 @@ def analyze_bushing_support_rigidity(
             "Carriage is a rigid body with two transverse translations and three small rotations.",
             "Translation along guide axis is free and excluded from this support model.",
             "Each bushing support is an isotropic linear radial spring.",
-            "All supports have identical user-supplied radial stiffness.",
+            "Each support uses its own user-supplied radial stiffness; a scalar input applies one common value to all supports.",
             "Support coordinates are relative to the supplied reference point.",
             "No contact loss, preload, friction, nonlinear stiffness or guide/plate elastic deformation is included."
         ],
@@ -288,6 +298,8 @@ def create_slider_support_rigidity_object(doc, guide_group, result):
     for name, typ, value in (
         ("SupportCount", "App::PropertyInteger", result["support_count"]),
         ("RadialStiffnessEach", "App::PropertyFloat", result["radial_stiffness_each_n_mm"]),
+        ("RadialStiffnessBySupport", "App::PropertyString",
+         json.dumps(result["radial_stiffness_by_support_n_mm"])),
         ("TranslationMagnitude", "App::PropertyLength", result["translation_magnitude_mm"]),
         ("RotationMagnitude", "App::PropertyFloat", result["rotation_magnitude_mrad"]),
         ("MaxSupportRadialDisplacement", "App::PropertyLength", result["max_support_radial_displacement_mm"]),
