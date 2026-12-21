@@ -14,7 +14,7 @@ if module_dir not in sys.path:
 from WaxMold.analysis import analyze_shape
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
-from WaxMold.undercut_analysis import analyze_undercuts
+from WaxMold.undercut_analysis import analyze_undercuts, create_undercut_review_object
 from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
@@ -63,6 +63,11 @@ try:
           "Box bottom should be occluded from the positive Z pull side")
     check(any(face["occluded_from_pull_fraction"] < 0.5 for face in undercut["faces"]),
           "Box top should remain accessible from the positive Z pull side")
+    undercut_review = create_undercut_review_object(doc, pattern, undercut)
+    check(undercut_review.Shape.isValid() and undercut_review.CandidateFaceCount > 0,
+          "Potential undercut faces should create a valid review marker object")
+    check(undercut_review.SourcePattern == pattern,
+          "Undercut review geometry should retain its source pattern link")
 
     plane, proposal = create_parting_plane(doc, pattern.Shape, App.Vector(0, 0, 1))
     check(not plane.Shape.isNull() and plane.Shape.isValid(),
