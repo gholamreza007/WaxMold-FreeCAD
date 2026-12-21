@@ -1157,13 +1157,14 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
     }
     tested_pairs = 0
     first_issue_position = None
+    first_issue_category = ""
     worst_pair = ""
     report_lines = []
     collision_shapes = []
     step_records = []
 
     def inspect_pair(shape_a, shape_b, label, position, category):
-        nonlocal tested_pairs, first_issue_position, worst_pair
+        nonlocal tested_pairs, first_issue_position, first_issue_category, worst_pair
         tested_pairs += 1
         boolean_ok = True
         try:
@@ -1185,7 +1186,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         if overlap > tolerance:
             counts[category]["collision"] += 1
             if first_issue_position is None:
-                first_issue_position, worst_pair = position, label
+                first_issue_position, first_issue_category, worst_pair = position, category, label
             if common is not None and not common.isNull():
                 collision_shapes.append(common)
             return "collision"
@@ -1275,7 +1276,8 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
          "{:.6f} mm".format(minimum_distances["fixed-fixed"]))))
     report_lines.insert(10, "First issue: {}".format(
         "none" if first_issue_position is None else
-        "{:.4f} mm - {}".format(first_issue_position, worst_pair)))
+        "{:.4f} mm - {} - {}".format(
+            first_issue_position, first_issue_category, worst_pair)))
     for position, collisions, clearances in step_records:
         if collisions or clearances:
             report_lines.append("At {:.4f} mm: {} moving/fixed collisions, {} moving/fixed clearance violations".format(
@@ -1317,6 +1319,7 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
          min(value for value in minimum_distances.values() if value is not None)),
         ("FirstIssuePosition", "App::PropertyLength",
          -1.0 if first_issue_position is None else first_issue_position),
+        ("FirstIssueCategory", "App::PropertyString", first_issue_category),
         ("WorstPair", "App::PropertyString", worst_pair),
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report_lines),
