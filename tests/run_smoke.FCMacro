@@ -538,12 +538,12 @@ try:
     neck_transition_test = analyze_planar_machining_access(
         doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
         [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
-        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0, 2.0, 1.0, 0.2)
+        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0, 2.0, 1.0, 0.2, 0.5)
     check(neck_transition_test.NeckTransitionLength.Value == 1.0 and
           neck_transition_test.NeckCylindricalLength.Value == 2.0 and
           neck_transition_test.NeckReliefDiameter.Value == 2.0 and
           neck_transition_test.NeckReliefLength.Value == 1.0 and
-          neck_transition_test.NeckReliefBlendRadius.Value == 0.2 and
+          neck_transition_test.NeckReliefBlendRadius.Value == 0.2 and\n          neck_transition_test.NeckReliefOffset.Value == 0.5 and
           neck_transition_test.NeckReliefBlendAppliedSampleCount > 0 and
           neck_transition_test.NeckReliefBlendFailedSampleCount == 0 and
           neck_transition_test.AnalysisStatus == "machining-access-blocked",
@@ -593,7 +593,7 @@ try:
           abs(machining_directions_with_neck.ShankTransitionLength.Value - 2.0) < 1e-9 and
           abs(machining_directions_with_neck.ShankDiameter.Value - 4.0) < 1e-9 and
           abs(machining_directions_with_neck.NeckReliefDiameter.Value - 2.0) < 1e-9 and
-          abs(machining_directions_with_neck.NeckReliefLength.Value - 0.5) < 1e-9 and
+          abs(machining_directions_with_neck.NeckReliefLength.Value - 0.5) < 1e-9 and\n          abs(machining_directions_with_neck.NeckReliefOffset.Value - 0.5) < 1e-9 and
           abs(machining_directions_with_neck.NeckReliefBlendRadius.Value - 0.2) < 1e-9 and
           machining_directions_with_neck.NeckReliefBlendAppliedSampleCountTotal > 0 and
           machining_directions_with_neck.NeckReliefBlendFailedSampleCountTotal == 0 and
