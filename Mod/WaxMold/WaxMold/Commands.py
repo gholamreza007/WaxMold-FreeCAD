@@ -1543,8 +1543,21 @@ class AnalyzePlanarMachiningAccessCommand:
                     "Neck-to-shank taper length (mm; 0 = straight neck):",
                     0.0, 0.0, neck_length, 2)
                 if not ok: return
+                neck_relief_diameter, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Machining access",
+                    "Reduced neck-relief diameter (mm; 0 disables):",
+                    0.0, 0.0, max(0.0, neck_diameter - 0.01), 2)
+                if not ok: return
+                neck_relief_length = 0.0
+                if neck_relief_diameter > 0:
+                    neck_relief_length, ok = QtGui.QInputDialog.getDouble(
+                        None, "WaxMold — Machining access",
+                        "Neck-relief axial length (mm):",
+                        2.0, 0.01, max(0.01, neck_length - neck_transition_length), 2)
+                    if not ok: return
             else:
                 neck_transition_length = 0.0
+                neck_relief_diameter = neck_relief_length = 0.0
             holder_diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Holder diameter (mm; 0 disables):", 0.0, 0.0, 1000.0, 2)
             if not ok: return
             holder_length = 0.0
@@ -1570,7 +1583,8 @@ class AnalyzePlanarMachiningAccessCommand:
                 1e-7, holder_diameter, holder_length, holder_clearance,
                 profile, corner_radius, neck_diameter, neck_length,
                 neck_clearance, flute_length, shank_diameter, shank_clearance,
-                shank_transition_length, neck_transition_length)
+                shank_transition_length, neck_transition_length,
+                neck_relief_diameter, neck_relief_length)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
@@ -1685,15 +1699,29 @@ class AnalyzePlanarMachiningDirectionsCommand:
                     "Neck-to-shank taper length (mm; 0 = straight neck):",
                     0.0, 0.0, neck_length, 2)
                 if not ok: return
+                neck_relief_diameter, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Direction comparison",
+                    "Reduced neck-relief diameter (mm; 0 disables):",
+                    0.0, 0.0, max(0.0, neck_diameter - 0.01), 2)
+                if not ok: return
+                neck_relief_length = 0.0
+                if neck_relief_diameter > 0:
+                    neck_relief_length, ok = QtGui.QInputDialog.getDouble(
+                        None, "WaxMold — Direction comparison",
+                        "Neck-relief axial length (mm):",
+                        2.0, 0.01, max(0.01, neck_length - neck_transition_length), 2)
+                    if not ok: return
             else:
                 neck_transition_length = 0.0
+                neck_relief_diameter = neck_relief_length = 0.0
             result = analyze_planar_machining_directions(
                 App.ActiveDocument, source, axes, diameter, reach, obstacles,
                 angle, clearance, holder_diameter, holder_length,
                 holder_clearance, 1e-7, profile, corner_radius,
                 neck_diameter, neck_length, neck_clearance,
                 flute_length, shank_diameter, shank_clearance,
-                shank_transition_length, neck_transition_length)
+                shank_transition_length, neck_transition_length,
+                neck_relief_diameter, neck_relief_length)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
