@@ -134,9 +134,11 @@ def plan_mold_opening_sequence(components, motion_paths, required_clearance=0.0,
     rounds = []
     pair_cache = {}
 
-    def evaluate(candidate, obstacle):
-        key = (candidate["id"], obstacle["id"])
-        if key not in pair_cache:
+    # Precompute every ordered pair so the dependency graph is complete.
+    for candidate in unique:
+        for obstacle in unique:
+            if candidate["id"] == obstacle["id"]:
+                continue
             segment_checks = []
             blocked_segments = []
             minimum_distance = None
@@ -157,21 +159,23 @@ def plan_mold_opening_sequence(components, motion_paths, required_clearance=0.0,
                     minimum_distance = (
                         value if minimum_distance is None
                         else min(minimum_distance, value))
-            status = "clear" if not blocked_segments else (
+            pair_status = "clear" if not blocked_segments else (
                 "unavailable" if any(
                     entry["status"] == "unavailable" for entry in segment_checks)
                 else "blocked")
-            pair_cache[key] = {
+            pair_cache[(candidate["id"], obstacle["id"])] = {
                 "candidate_id": candidate["id"],
                 "candidate_label": candidate["label"],
                 "obstacle_id": obstacle["id"],
                 "obstacle_label": obstacle["label"],
-                "status": status,
+                "status": pair_status,
                 "blocked_segments": blocked_segments,
                 "minimum_sampled_clearance": minimum_distance,
                 "segment_checks": segment_checks,
             }
-        return pair_cache[key]
+
+    def evaluate(candidate, obstacle):
+        return pair_cache[(candidate["id"], obstacle["id"])]
 
     while remaining:
         available = []
@@ -244,6 +248,69 @@ def plan_mold_opening_sequence(components, motion_paths, required_clearance=0.0,
     else:
         status = "no_feasible_next_removal_found"
 
+    # Directed edge prerequisite -> dependent.
+    graph_nodes = [{
+        "component_id": item["id"],
+        "component_label": item["label"],
+    } for item in unique]
+    graph_edges = []
+    uncertain_relations = []
+    for check in pair_cache.values():
+        if check["status"] == "blocked":
+            graph_edges.append({
+                "from_id": check["obstacle_id"],
+                "from_label": check["obstacle_label"],
+                "to_id": check["candidate_id"],
+                "to_label": check["candidate_label"],
+                "reason": "candidate extraction sweep intersects prerequisite component",
+                "blocked_segments": check["blocked_segments"],
+            })
+        elif check["status"] == "unavailable":
+            uncertain_relations.append({
+                "candidate_id": check["candidate_id"],
+                "candidate_label": check["candidate_label"],
+                "obstacle_id": check["obstacle_id"],
+                "obstacle_label": check["obstacle_label"],
+                "reason": "one or more geometric checks could not be completed",
+            })
+
+    incoming = {item["id"]: 0 for item in unique}
+    outgoing = {item["id"]: [] for item in unique}
+    for edge in graph_edges:
+        outgoing[edge["from_id"]].append(edge["to_id"])
+        incoming[edge["to_id"]] += 1
+    ready = [item["id"] for item in unique if incoming[item["id"]] == 0]
+    topological_layers = []
+    visited = []
+    while ready:
+        current_layer = list(ready)
+        topological_layers.append([
+            next(item["label"] for item in unique if item["id"] == node_id)
+            for node_id in current_layer
+        ])
+        ready = []
+        for node_id in current_layer:
+            visited.append(node_id)
+            for dependent_id in outgoing[node_id]:
+                incoming[dependent_id] -= 1
+                if incoming[dependent_id] == 0:
+                    ready.append(dependent_id)
+    cyclic_ids = [node_id for node_id in incoming if incoming[node_id] > 0]
+    cyclic_components = [
+        {"component_id": item["id"], "component_label": item["label"]}
+        for item in unique if item["id"] in cyclic_ids
+    ]
+    dependency_graph = {
+        "edge_semantics": "from is a required prerequisite; to depends on from",
+        "nodes": graph_nodes,
+        "edges": graph_edges,
+        "uncertain_relations": uncertain_relations,
+        "topological_layers": topological_layers,
+        "cycle_detected": bool(cyclic_components),
+        "cycle_involved_components": cyclic_components,
+        "topological_order_complete": len(visited) == len(unique),
+    }
+
     return {
         "status": status,
         "component_count": len(unique),
@@ -252,6 +319,7 @@ def plan_mold_opening_sequence(components, motion_paths, required_clearance=0.0,
         "opening_sequence": sequence,
         "rounds": rounds,
         "pairwise_motion_checks": list(pair_cache.values()),
+        "dependency_graph": dependency_graph,
         "required_clearance": clearance,
         "volume_tolerance": volume_tol,
         "method": (
