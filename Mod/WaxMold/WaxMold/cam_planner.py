@@ -147,6 +147,24 @@ def validate_tool_definition(tool):
     return tool
 
 
+def _tool_cutting_extent(tool):
+    kind = str(tool.ToolKind)
+    if kind == "lollipop":
+        return 0.5 * float(tool.HeadDiameter.Value) + float(tool.NeckLength.Value)
+    if kind == "t-slot":
+        return float(tool.HeadLength.Value) + float(tool.NeckLength.Value)
+    if kind == "dovetail":
+        half_angle = math.radians(0.5 * float(tool.IncludedAngle.Value))
+        taper = (0.5 * (float(tool.HeadDiameter.Value) -
+                        float(tool.NeckDiameter.Value)) /
+                 max(math.tan(half_angle), 1e-8))
+        return taper + float(tool.NeckLength.Value)
+    if kind == "spot-drill":
+        return (0.5 * float(tool.Diameter.Value) /
+                max(math.tan(math.radians(0.5 * float(tool.PointAngle.Value))), 1e-8))
+    return float(tool.CuttingLength.Value)
+
+
 def _tool_cutting_components(tool, start, axis):
     """Return simplified nominal B-rep cutting components and their sweep modes."""
     validate_tool_definition(tool)
@@ -690,7 +708,8 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
     cutter_length = float(tool.CuttingLength.Value)
     reach = float(tool.OverallReach.Value)
     shank_radius = 0.5 * float(tool.ShankDiameter.Value)
-    shank_length = max(0.0, reach - cutter_length)
+    cutting_extent = _tool_cutting_extent(tool)
+    shank_length = max(0.0, reach - cutting_extent)
     holder_radius = 0.5 * float(tool.HolderDiameter.Value)
     holder_length = float(tool.HolderLength.Value)
     collected = {"cutter": [], "shank": [], "holder": []}
@@ -752,7 +771,7 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
                 if shank_length > 1e-7:
                     shank_component = Part.makeCylinder(
                         shank_radius, shank_length,
-                        start + axis * cutter_length, axis)
+                        start + axis * cutting_extent, axis)
                     shank_swept = _make_translation_swept_envelope(
                         shank_component, delta / delta.Length, 0.0, delta.Length)
                     collected["shank"].extend(shank_swept.Solids)
