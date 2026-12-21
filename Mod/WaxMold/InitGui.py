@@ -21,6 +21,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_CreatePartingPlane",
             "WaxMold_CreateSilhouetteCandidates",
             "WaxMold_CreateMoldBlank",
+            "WaxMold_CreateMoldBlankFromPartingPlane",
         ]
         self.appendToolbar("WaxMold", commands)
         self.appendMenu("WaxMold", commands)
