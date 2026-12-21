@@ -125,7 +125,7 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
         "Cylindrical features: {}; probable bores: {}; deep-bore candidates: {}.".format(
             cylindrical.CylindricalFaceCount, cylindrical.ProbableBoreCount,
             cylindrical.DeepBoreCandidateCount),
-        "Narrow-gap candidates: {}.".format(narrow.CandidateCount),
+        "Narrow-gap candidates: {}.".format(narrow.CandidatePairCount),
         "Internal-radius candidates: {}; corner-contact fits: {}.".format(
             radii.CandidateCount, radii.CornerFitCount),
     ]
@@ -156,7 +156,7 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
         ("BestDirectionScore", "App::PropertyFloat", best_score),
         ("CylindricalFeatureCount", "App::PropertyInteger", cylindrical.CylindricalFaceCount),
         ("ProbableBoreCount", "App::PropertyInteger", cylindrical.ProbableBoreCount),
-        ("NarrowGapCandidateCount", "App::PropertyInteger", narrow.CandidateCount),
+        ("NarrowGapCandidateCount", "App::PropertyInteger", narrow.CandidatePairCount),
         ("InternalRadiusCandidateCount", "App::PropertyInteger", radii.CandidateCount),
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", summary + ranked_lines),
