@@ -76,8 +76,7 @@ class ValidateShapeCommand:
             lines = ["WaxMold — Validation", "Object: {}".format(obj.Label)]
             lines += ["ERROR: " + x for x in result["issues"]]
             lines += ["WARNING: " + x for x in result["warnings"]]
-            QtGui.QMessageBox.information(None, "WaxMold — Validation", "\
-".join(lines))
+            QtGui.QMessageBox.information(None, "WaxMold — Validation", "\\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -102,8 +101,7 @@ class AnalyzeDraftCommand:
                      "Normal samples: {}".format(result.get("sample_count", "n/a")),
                      "Low-draft face indices: {}".format(", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
                      "", result["note"]]
-            QtGui.QMessageBox.information(None, "WaxMold — Draft", "\
-".join(lines))
+            QtGui.QMessageBox.information(None, "WaxMold — Draft", "\\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -257,8 +255,7 @@ class AnalyzeUndercutsCommand:
                         region.RegionId, region.CandidateFaceIndices, region.AreaMm2,
                         direction_text, region.DirectionAssessment))
             report.extend(["", result["note"]])
-            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\
-".join(report))
+            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -342,8 +339,7 @@ class AnalyzeCoreTravelCommand:
             lines.append("")
             lines.append("This check covers only the selected obstacle shapes and the stored swept envelope.")
             QtGui.QMessageBox.information(
-                None, "WaxMold — Core travel check", "\
-".join(lines))
+                None, "WaxMold — Core travel check", "\\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core travel", str(exc))
 
@@ -803,18 +799,19 @@ class AnalyzeSliderAssemblyMotionCommand:
             if len(groups) != 2 or len(cores) != 1:
                 raise ValueError("Select two document groups and one generated WaxMold core.")
             core = cores[0]
-            moving = next((group for group in groups
-                           if any(child == core for child in group.Group)), None)
-            if moving is None:
-                moving = groups[0]
-                if not hasattr(moving, "CoreInsert"):
-                    moving.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
-                moving.CoreInsert = core
-                if core not in moving.Group:
-                    moving.addObject(core)
+            moving_label, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Slider motion",
+                "Choose the moving assembly group:",
+                [group.Label for group in groups], 0, False)
+            if not ok:
+                return
+            moving = next(group for group in groups if group.Label == moving_label)
             fixed = groups[1] if groups[0] == moving else groups[0]
-            if fixed == moving:
-                raise ValueError("Moving and fixed groups must be different.")
+            if not hasattr(moving, "CoreInsert"):
+                moving.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+            moving.CoreInsert = core
+            if core not in moving.Group:
+                moving.addObject(core)
             samples, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Slider motion",
                 "Number of stroke samples (minimum 2):", 21, 2, 501, 1)
@@ -830,8 +827,7 @@ class AnalyzeSliderAssemblyMotionCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider motion",
-                "\
-".join(result.Report))
+                "\\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Slider motion", str(exc))
 
