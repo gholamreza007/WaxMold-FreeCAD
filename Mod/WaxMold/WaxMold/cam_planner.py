@@ -303,7 +303,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
         axis = None
     kind = str(tool.ToolKind)
     if mode == "5-axis" and kind not in (
-            "ball-endmill", "bullnose-endmill", "lollipop"):
+            "ball-endmill", "lollipop"):
         raise ValueError("5-axis surface following requires a ball, bullnose or lollipop tool.")
     stepover = max(0.05, float(tool.Diameter.Value) *
                    float(tool.StepoverFraction))
@@ -363,7 +363,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
             "Paths are sampled UV-row surface-finishing candidates, not offset-contour, pocket-clearing or adaptive roughing strategies.",
             "3-axis mode is fixed-axis planar-face finishing only.",
             "5-axis mode follows sampled face normals; it does not model machine kinematics, rotary limits or continuous orientation interpolation.",
-            "Ball/lollipop tool-centre compensation is simplified; bullnose contact geometry is not fully compensated.",
+            "Ball/lollipop tool-centre compensation uses a nominal spherical head; manufacturer flute and neck geometry are not modeled.",
             "No feeds, speeds, engagement, deflection, chatter, thermal or surface-finish model is applied.",
             "Toolpaths must be verified and postprocessed for a real machine before use."
         ]),
@@ -439,12 +439,23 @@ def create_swept_cutter_volume(doc, path_group, tool, maximum_segment_length=Non
             if axis.Length <= 1e-10:
                 continue
             axis.normalize()
-            cutter = Part.makeCylinder(radius, length, start, axis)
-            try:
-                swept = _make_translation_swept_envelope(
-                    cutter, delta / distance, 0.0, distance)
-            except Exception:
-                swept = None
+            if str(tool.ToolKind) in ("ball-endmill", "lollipop"):
+                first_ball = Part.makeSphere(radius, start)
+                last_ball = Part.makeSphere(radius, end)
+                bridge_length = max(0.0, distance)
+                bridge = Part.makeCylinder(radius, bridge_length, start,
+                                           delta / distance)
+                try:
+                    swept = first_ball.fuse(bridge).fuse(last_ball)
+                except Exception:
+                    swept = Part.makeCompound([first_ball, bridge, last_ball])
+            else:
+                cutter = Part.makeCylinder(radius, length, start, axis)
+                try:
+                    swept = _make_translation_swept_envelope(
+                        cutter, delta / distance, 0.0, distance)
+                except Exception:
+                    swept = None
             if swept is None or swept.isNull() or not swept.isValid() or not swept.Solids:
                 raise RuntimeError("Cutter sweep failed on generated path segment {}.".format(
                     segment_count + 1))
@@ -598,8 +609,18 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
                     continue
                 components = []
                 component_kinds = []
-                components.append(Part.makeCylinder(cutter_radius, cutter_length, start, axis))
-                component_kinds.append("cutter")
+                if str(tool.ToolKind) in ("ball-endmill", "lollipop"):
+                    components.append(Part.makeSphere(cutter_radius, start))
+                    component_kinds.append("cutter")
+                    bridge_length = max(0.0, cutter_length - cutter_radius)
+                    if bridge_length > 1e-7:
+                        components.append(Part.makeCylinder(
+                            cutter_radius, bridge_length,
+                            start + axis * cutter_radius, axis))
+                        component_kinds.append("cutter")
+                else:
+                    components.append(Part.makeCylinder(cutter_radius, cutter_length, start, axis))
+                    component_kinds.append("cutter")
                 if shank_length > 1e-7:
                     components.append(Part.makeCylinder(
                         shank_radius, shank_length,
@@ -709,8 +730,8 @@ def analyze_swept_tool_assembly_collisions(doc, swept_assemblies,
          "Cutter-to-part engagement is excluded. Shank and holder are checked against the target part. All swept components are checked against selected obstacles. Axis variation is sampled and guarded by an angular clearance margin, not an exact continuous 5-axis proof."),
     ):
         _add_property(result, kind, name, value)
-    for assembly in swept_assemblies:
-        result.addObject(assembly)
+    _add_property(result, "App::PropertyLinkList", "SweptAssemblies",
+                  list(swept_assemblies))
     doc.recompute()
     return result
 
