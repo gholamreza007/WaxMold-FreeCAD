@@ -13,7 +13,8 @@
 - `pull_direction.py`: vector normalization, face-normal sampling and projection helpers.
 - `draft_analysis.py`: approximate per-face draft screening.
 - `parting.py`: bounding-box mid-projection plane proposal.
-- `shrinkage.py`: explicit, independent linear scaling helpers; no process defaults.
+- `shrinkage.py`: explicit uniform linear scaling helper; no process defaults.
+- `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
 - `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
 - `mold_blank.py`: deliberately limited two-plate geometric prototype.
@@ -30,4 +31,5 @@
 8. Motion, collision and assembly validation.
 9. Drawings, BOM and STEP export.
 
-The data model will distinguish the wax pattern scale from the alloy casting scale. The actual workflow must establish whether each scale is applied at the pattern, tooling, or downstream process stage to avoid double compensation.
+## Dimensional compensation
+The initial model assumes sequential contractions from tool cavity to wax pattern and then from wax pattern to final casting. It computes each stage independently and multiplies the two scale factors. Real production may need anisotropic or empirical compensation, and the workflow must prevent applying the same factor twice.
