@@ -2740,12 +2740,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
 
 def analyze_cylindrical_machining_features(doc, source_obj,
                                            minimum_depth_diameter_ratio=1.0,
-                                           angular_tolerance_degrees=5.0):
-    """Identify cylindrical faces and screen likely bore depth/diameter ratios.
+                                           angular_tolerance_degrees=5.0,
+                                           cutter_diameter=None,
+                                           radial_clearance=0.0):
+    """Screen cylindrical B-rep faces for bore topology and tool fit.
 
-    Classification is geometric and heuristic: a face whose outward normal
-    points toward the cylinder axis is a bore candidate. It does not prove
-    that the feature is a drilled blind/through hole.
+    Blind/through classification is conservative and based on adjacent planar
+    end faces. Complex intersections and counterbores may remain ambiguous.
     """
     if source_obj is None or not hasattr(source_obj, "Shape"):
         raise ValueError("Select one source solid.")
@@ -2754,90 +2755,169 @@ def analyze_cylindrical_machining_features(doc, source_obj,
         raise ValueError("Source must contain valid solid geometry.")
     ratio_limit = float(minimum_depth_diameter_ratio)
     angular = float(angular_tolerance_degrees)
-    if ratio_limit < 0 or angular < 0 or angular >= 90:
-        raise ValueError("Depth/diameter ratio must be non-negative and angular tolerance must be 0–less than 90 degrees.")
+    clearance = float(radial_clearance)
+    tool_dia = None if cutter_diameter is None else float(cutter_diameter)
+    if (ratio_limit < 0 or angular < 0 or angular >= 90 or clearance < 0 or
+            (tool_dia is not None and tool_dia <= 0)):
+        raise ValueError("Invalid L/D threshold, angular tolerance, cutter diameter or radial clearance.")
+
+    def edge_matches(face_a, face_b):
+        for edge_a in face_a.Edges:
+            for edge_b in face_b.Edges:
+                try:
+                    if edge_a.isSame(edge_b):
+                        yield edge_a
+                except Exception:
+                    pass
+
+    def cap_at_end(cyl_face, axis, origin, axial_value, radius):
+        disk_area = math.pi * radius * radius
+        tolerance = max(1e-5, radius * 1e-4)
+        for neighbor_index, neighbor in enumerate(shape.Faces, 1):
+            if neighbor.isSame(cyl_face):
+                continue
+            shared = list(edge_matches(cyl_face, neighbor))
+            if not shared:
+                continue
+            end_edges = []
+            for edge in shared:
+                values = [(vertex.Point - origin).dot(axis)
+                          for vertex in edge.Vertexes]
+                if values and max(abs(value - axial_value)
+                                  for value in values) <= tolerance:
+                    end_edges.append(edge)
+            if not end_edges:
+                continue
+            surface = neighbor.Surface
+            if hasattr(surface, "Radius"):
+                continue
+            try:
+                u0, u1, v0, v1 = neighbor.ParameterRange
+                point = neighbor.valueAt(0.5 * (u0 + u1),
+                                         0.5 * (v0 + v1))
+                normal = neighbor.normalAt(0.5 * (u0 + u1),
+                                           0.5 * (v0 + v1))
+                normal.normalize()
+                center_delta = neighbor.CenterOfMass - origin
+                radial_offset = center_delta - axis * center_delta.dot(axis)
+                plane_alignment = abs(normal.dot(axis))
+                area_ratio = float(neighbor.Area) / disk_area
+                if (plane_alignment >= math.cos(math.radians(angular)) and
+                        radial_offset.Length <= max(radius * 0.05, 0.02) and
+                        0.80 <= area_ratio <= 1.20):
+                    return True
+            except Exception:
+                continue
+        return False
+
     features, report = [], []
     skipped = 0
     for index, face in enumerate(shape.Faces, 1):
         surface = face.Surface
-        if not all(hasattr(surface, attr) for attr in ("Radius", "Axis", "Center")):
+        if not all(hasattr(surface, attr)
+                   for attr in ("Radius", "Axis", "Center")):
             continue
         try:
             radius = float(surface.Radius)
             axis = normalized(surface.Axis)
-            axis_origin = surface.Center
+            origin = surface.Center
             u0, u1, v0, v1 = face.ParameterRange
             sample = face.valueAt(0.5 * (u0 + u1), 0.5 * (v0 + v1))
             normal = face.normalAt(0.5 * (u0 + u1), 0.5 * (v0 + v1))
-            radial = sample - axis_origin
+            radial = sample - origin
             radial = radial - axis * radial.dot(axis)
-            radial_length = radial.Length
-            if radial_length <= 1e-8 or radius <= 1e-8:
+            if radial.Length <= 1e-8 or radius <= 1e-8:
                 skipped += 1
                 continue
             radial.normalize()
             normal.normalize()
             alignment = normal.dot(radial)
-            angular_deviation = math.degrees(math.acos(
+            deviation = math.degrees(math.acos(
                 max(-1.0, min(1.0, abs(alignment)))))
-            if angular_deviation > angular:
+            if deviation > angular:
                 skipped += 1
                 continue
-            axial_values = [(vertex.Point - axis_origin).dot(axis)
-                            for vertex in face.Vertexes]
-            if not axial_values:
+            axial = [(vertex.Point - origin).dot(axis)
+                     for vertex in face.Vertexes]
+            if not axial:
                 skipped += 1
                 continue
-            axial_length = max(axial_values) - min(axial_values)
+            low, high = min(axial), max(axial)
+            span = high - low
             diameter = 2.0 * radius
-            depth_ratio = axial_length / diameter if diameter > 1e-9 else 0.0
+            ratio = span / diameter if diameter > 1e-9 else 0.0
             kind = ("probable-internal-bore" if alignment < 0
                     else "external-cylinder")
+            topology = "not-applicable"
+            if kind == "probable-internal-bore":
+                low_cap = cap_at_end(face, axis, origin, low, radius)
+                high_cap = cap_at_end(face, axis, origin, high, radius)
+                if low_cap != high_cap:
+                    topology = "probable-blind-hole"
+                elif not low_cap and not high_cap:
+                    topology = "probable-through-hole"
+                else:
+                    topology = "ambiguous-cylindrical-cavity"
             depth_class = ("deep-bore-candidate"
                            if kind == "probable-internal-bore" and
-                           depth_ratio >= ratio_limit
+                           ratio >= ratio_limit
                            else "shallow-or-unclassified")
+            tool_status = "not-checked"
+            if tool_dia is not None and kind == "probable-internal-bore":
+                available = diameter - 2.0 * clearance
+                tool_status = ("tool-diameter-fits-bore"
+                               if tool_dia <= available + 1e-9
+                               else "tool-too-large-for-bore")
             item = {
-                "face_index": index,
-                "kind": kind,
-                "depth_class": depth_class,
-                "radius": radius,
-                "diameter": diameter,
-                "axial_length": axial_length,
-                "depth_diameter_ratio": depth_ratio,
-                "axis": axis,
-                "axis_origin": axis_origin,
+                "face_index": index, "kind": kind,
+                "topology": topology, "depth_class": depth_class,
+                "tool_status": tool_status, "radius": radius,
+                "diameter": diameter, "axial_length": span,
+                "depth_diameter_ratio": ratio,
             }
             features.append(item)
             report.append(
-                "Face {}: {}; diameter {:.3f} mm; axial span {:.3f} mm; "
-                "L/D {:.3f}; {}".format(
-                    index, kind, diameter, axial_length, depth_ratio,
-                    depth_class))
+                "Face {}: {}; {}; diameter {:.3f} mm; axial span {:.3f} mm; "
+                "L/D {:.3f}; {}; {}".format(
+                    index, kind, topology, diameter, span, ratio,
+                    depth_class, tool_status))
         except Exception as exc:
             skipped += 1
             report.append("Face {}: cylindrical feature check skipped ({})".format(
                 index, exc))
+
     result = doc.addObject("App::DocumentObjectGroup",
                            "WaxMoldCylindricalFeatureReport")
     result.Label = "Cylindrical machining feature report"
-    for name, typ, value in (
+    values = (
         ("SourceObject", "App::PropertyLink", source_obj),
         ("MinimumDepthDiameterRatio", "App::PropertyFloat", ratio_limit),
         ("AngularTolerance", "App::PropertyAngle", angular),
+        ("CutterDiameter", "App::PropertyLength", tool_dia or 0.0),
+        ("RadialClearance", "App::PropertyLength", clearance),
         ("CylindricalFaceCount", "App::PropertyInteger", len(features)),
         ("ProbableBoreCount", "App::PropertyInteger",
          sum(1 for item in features if item["kind"] == "probable-internal-bore")),
+        ("ProbableBlindHoleCount", "App::PropertyInteger",
+         sum(1 for item in features if item["topology"] == "probable-blind-hole")),
+        ("ProbableThroughHoleCount", "App::PropertyInteger",
+         sum(1 for item in features if item["topology"] == "probable-through-hole")),
+        ("AmbiguousBoreCount", "App::PropertyInteger",
+         sum(1 for item in features if item["topology"] == "ambiguous-cylindrical-cavity")),
         ("DeepBoreCandidateCount", "App::PropertyInteger",
          sum(1 for item in features if item["depth_class"] == "deep-bore-candidate")),
+        ("ToolTooLargeBoreCount", "App::PropertyInteger",
+         sum(1 for item in features if item["tool_status"] == "tool-too-large-for-bore")),
         ("SkippedFaceCount", "App::PropertyInteger", skipped),
         ("AnalysisStatus", "App::PropertyString",
          "features-found" if features else "no-cylindrical-features-found"),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Cylindrical-face heuristic only. Does not reliably distinguish blind from through holes, detect interrupted bores, slots, pockets or corner radii, verify drill reach, holder clearance, minimum tool radius, or generate CAM toolpaths."),
-    ):
+         "Topology classification is conservative and depends on planar end-face adjacency and approximate disk area. Counterbores, intersecting passages, partial cylinders, fillets and complex cavities may be ambiguous. Does not establish actual drilling strategy, holder access, cutting conditions or CAM feasibility."),
+    )
+    for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
         setattr(result, name, value)
     doc.recompute()
     return result
+
