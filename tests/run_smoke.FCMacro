@@ -546,6 +546,21 @@ try:
         doc, bore_source, 6.0, 0.0)
     check(internal_radius_report.CandidateCount == 0,
           "A full cylindrical through-bore should not be misclassified as a partial internal corner radius")
+    flat_radius_report = analyze_internal_radius_candidates(
+        doc, bore_source, 6.0, 0.0, tool_profile="flat")
+    ball_radius_report = analyze_internal_radius_candidates(
+        doc, bore_source, 6.0, 0.0, tool_profile="ball")
+    bullnose_radius_report = analyze_internal_radius_candidates(
+        doc, bore_source, 6.0, 0.0, tool_profile="bullnose",
+        corner_radius=1.0)
+    check(flat_radius_report.ToolProfile == "flat" and
+          abs(flat_radius_report.CornerContactRadius.Value) < 1e-9 and
+          ball_radius_report.ToolProfile == "ball" and
+          abs(ball_radius_report.CornerContactRadius.Value - 3.0) < 1e-9 and
+          bullnose_radius_report.ToolProfile == "bullnose" and
+          abs(bullnose_radius_report.CornerContactRadius.Value - 1.0) < 1e-9,
+          "Internal-radius screening should use the selected cutter's corner-contact radius")
+
 
     # Narrow-gap smoke: a side-open slot with opposing planar walls.
     slot_source = doc.addObject("Part::Feature", "NarrowSlotFeatureSource")
