@@ -521,7 +521,7 @@ try:
     # Separate flute/shank geometry: a narrow flute reaches the pocket,
     # while a wider shank behind it must collide with the pocket walls.
     shank_test = analyze_planar_machining_access(
-        doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
+        doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
         [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
         0.0, 0.0, 0.0, 4.0, 6.0, 0.0)
     check(shank_test.FluteLength.Value == 4.0 and
