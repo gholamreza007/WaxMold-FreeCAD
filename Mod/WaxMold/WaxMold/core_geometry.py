@@ -2798,6 +2798,77 @@ def create_helical_fluted_cutter(
     return result
 
 
+
+def analyze_helical_fluted_cutter(doc, cutter_obj, volume_tolerance=1e-7):
+    """Create a geometric integrity/volume report for an approximate fluted cutter.
+
+    This is a B-rep and material-removal sanity check only. It does not assess
+    cutting-edge quality, minimum web strength, runout, balance or suitability.
+    """
+    if cutter_obj is None or not hasattr(cutter_obj, "Shape"):
+        raise ValueError("Select an approximate helical-fluted cutter.")
+    required = ("CutterDiameter", "FluteLength", "ToolAxis",
+                "MachiningReport", "FluteCount", "GrooveDepth")
+    if any(not hasattr(cutter_obj, name) for name in required):
+        raise ValueError("Selected object is not a WaxMold helical-fluted cutter.")
+    shape = cutter_obj.Shape
+    if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
+        raise ValueError("Cutter must be one valid B-rep solid before analysis.")
+    diameter = float(cutter_obj.CutterDiameter.Value)
+    length = float(cutter_obj.FluteLength.Value)
+    tolerance = float(volume_tolerance)
+    if diameter <= 0 or length <= 0 or tolerance < 0:
+        raise ValueError("Cutter dimensions must be positive and tolerance nonnegative.")
+    blank_volume = math.pi * (0.5 * diameter) ** 2 * length
+    actual_volume = float(shape.Volume)
+    removed_volume = blank_volume - actual_volume
+    if actual_volume <= 0 or removed_volume < -max(tolerance, blank_volume * 1e-9):
+        raise ValueError("Cutter volume is inconsistent with its cylindrical blank.")
+    removed_volume = max(0.0, removed_volume)
+    fraction = removed_volume / blank_volume
+    axis = normalized(cutter_obj.ToolAxis)
+    report = doc.addObject("App::DocumentObjectGroup", "WaxMoldFlutedCutterAnalysis")
+    report.Label = "Helical-fluted cutter integrity report — {}".format(cutter_obj.Label)
+    report.addProperty("App::PropertyLink", "Cutter", "WaxMold")
+    report.Cutter = cutter_obj
+    report.addProperty("App::PropertyInteger", "SolidCount", "WaxMold")
+    report.SolidCount = len(shape.Solids)
+    report.addProperty("App::PropertyBool", "BRepValid", "WaxMold")
+    report.BRepValid = bool(shape.isValid())
+    for name, value in (("BlankVolume", blank_volume),
+                        ("ActualVolume", actual_volume),
+                        ("RemovedVolume", removed_volume)):
+        report.addProperty("App::PropertyVolume", name, "WaxMold")
+        setattr(report, name, value)
+    report.addProperty("App::PropertyFloat", "RemovedVolumeFraction", "WaxMold")
+    report.RemovedVolumeFraction = fraction
+    report.addProperty("App::PropertyLength", "AxialVertexSpan", "WaxMold")
+    projections = [(vertex.Point - cutter_obj.MachiningReport.PreviewTipPoint).dot(axis)
+                   for vertex in shape.Vertexes]
+    report.AxialVertexSpan = max(projections) - min(projections) if projections else 0.0
+    report.addProperty("App::PropertyLength", "BoundingBoxX", "WaxMold")
+    report.BoundingBoxX = shape.BoundBox.XLength
+    report.addProperty("App::PropertyLength", "BoundingBoxY", "WaxMold")
+    report.BoundingBoxY = shape.BoundBox.YLength
+    report.addProperty("App::PropertyLength", "BoundingBoxZ", "WaxMold")
+    report.BoundingBoxZ = shape.BoundBox.ZLength
+    report.addProperty("App::PropertyString", "AnalysisStatus", "WaxMold")
+    report.AnalysisStatus = "geometric-integrity-passed"
+    report.addProperty("App::PropertyStringList", "Findings", "WaxMold")
+    report.Findings = [
+        "One valid B-rep solid was found.",
+        "Removed volume is estimated against an ideal cylindrical blank.",
+        "Axial span is based on B-rep vertices and is not a cutting-length certification.",
+        "No cutting-edge, minimum-web, strength, balance, runout or manufacturing checks are performed.",
+    ]
+    report.addProperty("App::PropertyString", "AnalysisLimitation", "WaxMold")
+    report.AnalysisLimitation = (
+        "Geometric sanity report only. The cylindrical blank is a volume reference; "
+        "no minimum web thickness, flute cross-section, cutting lip, rake/relief, "
+        "tool strength, balance, runout or toolmaker conformity is evaluated.")
+    doc.recompute()
+    return report
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
