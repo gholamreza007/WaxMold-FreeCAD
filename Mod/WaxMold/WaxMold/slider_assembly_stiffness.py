@@ -130,3 +130,122 @@ def create_slider_assembly_stiffness_object(doc, guide_group, structural_obj, re
         setattr(obj, name, value)
     doc.recompute()
     return obj
+
+
+
+def _solve_dense_system(matrix, vector, pivot_tolerance=1e-12):
+    """Solve a small dense linear system using scaled partial pivoting."""
+    n = len(vector)
+    a = [list(map(float, row)) + [float(vector[i])] for i, row in enumerate(matrix)]
+    for column in range(n):
+        pivot = max(range(column, n), key=lambda row: abs(a[row][column]))
+        scale = max(abs(value) for value in a[pivot][:n])
+        if scale == 0.0 or abs(a[pivot][column]) <= pivot_tolerance * scale:
+            raise ValueError(
+                "Support stiffness matrix is singular or ill-conditioned; "
+                "the selected support layout cannot restrain all six rigid-body DOFs.")
+        a[column], a[pivot] = a[pivot], a[column]
+        divisor = a[column][column]
+        for j in range(column, n + 1):
+            a[column][j] /= divisor
+        for row in range(n):
+            if row == column:
+                continue
+            factor = a[row][column]
+            if factor == 0.0:
+                continue
+            for j in range(column, n + 1):
+                a[row][j] -= factor * a[column][j]
+    return [a[i][n] for i in range(n)]
+
+
+def analyze_bushing_support_rigidity(
+        support_positions_mm, guide_axis, radial_stiffness_n_mm,
+        force_n, moment_n_m, reference_point_mm=(0.0, 0.0, 0.0)):
+    """Solve 6-DOF rigid-carriage motion on discrete radial bushing springs.
+
+    Each support is a translational spring in the plane normal to guide_axis.
+    Coordinates are relative to reference_point_mm; the axis and spring
+    directions are expressed in the global Cartesian frame.
+    """
+    if len(support_positions_mm) < 3:
+        raise ValueError("At least three spatially distributed bushing supports are required.")
+    if len(force_n) != 3 or len(moment_n_m) != 3 or len(guide_axis) != 3:
+        raise ValueError("Force, moment and guide axis must each have three components.")
+    k_each = _positive(radial_stiffness_n_mm, "Radial bushing stiffness") * 1000.0
+    axis = [float(v) for v in guide_axis]
+    axis_norm = math.sqrt(sum(v * v for v in axis))
+    if not math.isfinite(axis_norm) or axis_norm <= 1e-12:
+        raise ValueError("Guide axis must be a finite non-zero vector.")
+    axis = [v / axis_norm for v in axis]
+    ref = [float(v) / 1000.0 for v in reference_point_mm]
+    positions = []
+    for point in support_positions_mm:
+        if len(point) != 3:
+            raise ValueError("Every support position must have three coordinates.")
+        p = [float(point[i]) / 1000.0 - ref[i] for i in range(3)]
+        if not all(math.isfinite(v) for v in p):
+            raise ValueError("Support coordinates must be finite.")
+        positions.append(p)
+
+    trial = [1.0, 0.0, 0.0] if abs(axis[0]) < 0.8 else [0.0, 1.0, 0.0]
+    dot = sum(trial[i] * axis[i] for i in range(3))
+    e1 = [trial[i] - dot * axis[i] for i in range(3)]
+    norm = math.sqrt(sum(v * v for v in e1))
+    e1 = [v / norm for v in e1]
+    e2 = [axis[1] * e1[2] - axis[2] * e1[1],
+          axis[2] * e1[0] - axis[0] * e1[2],
+          axis[0] * e1[1] - axis[1] * e1[0]]
+    directions = (e1, e2)
+
+    stiffness = [[0.0] * 6 for _ in range(6)]
+    for p in positions:
+        for direction in directions:
+            # displacement along direction = d . (translation + rotation x r)
+            # rotational coefficients are r x d.
+            cross = [
+                p[1] * direction[2] - p[2] * direction[1],
+                p[2] * direction[0] - p[0] * direction[2],
+                p[0] * direction[1] - p[1] * direction[0],
+            ]
+            row = [direction[0], direction[1], direction[2],
+                   cross[0], cross[1], cross[2]]
+            for i in range(6):
+                for j in range(6):
+                    stiffness[i][j] += k_each * row[i] * row[j]
+
+    wrench = [float(v) for v in force_n] + [float(v) for v in moment_n_m]
+    if not all(math.isfinite(v) for v in wrench):
+        raise ValueError("Applied force and moment must be finite.")
+    displacement = _solve_dense_system(stiffness, wrench)
+    translation_m = displacement[:3]
+    rotation_rad = displacement[3:]
+    residual = [
+        sum(stiffness[i][j] * displacement[j] for j in range(6)) - wrench[i]
+        for i in range(6)
+    ]
+    return {
+        "support_count": len(positions),
+        "radial_stiffness_each_n_mm": k_each / 1000.0,
+        "translation_mm": [v * 1000.0 for v in translation_m],
+        "rotation_mrad": [v * 1000.0 for v in rotation_rad],
+        "translation_magnitude_mm": math.sqrt(sum(v * v for v in translation_m)) * 1000.0,
+        "rotation_magnitude_mrad": math.sqrt(sum(v * v for v in rotation_rad)) * 1000.0,
+        "force_residual_n": residual[:3],
+        "moment_residual_n_m": residual[3:],
+        "support_positions_mm": [list(map(float, p)) for p in support_positions_mm],
+        "guide_axis_unit": axis,
+        "assumptions": [
+            "Carriage is a rigid body with six small-displacement degrees of freedom.",
+            "Each bushing support is an isotropic linear radial spring; axial motion along guide axis is free.",
+            "All supports have identical user-supplied radial stiffness.",
+            "Support coordinates are relative to the supplied reference point.",
+            "No contact loss, preload, friction, nonlinear stiffness or guide/plate elastic deformation is included."
+        ],
+        "limitations": (
+            "Rigid-carriage support model only. It estimates carriage translation and rotation "
+            "from bushing radial compliance, not local plate, rail, bolt or contact deformation. "
+            "Use measured or manufacturer-supported bushing stiffness. The result is invalid "
+            "for a singular or poorly conditioned support arrangement."
+        )
+    }
