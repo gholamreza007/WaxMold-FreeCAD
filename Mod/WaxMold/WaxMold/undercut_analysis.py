@@ -8,7 +8,7 @@ parting surfaces and actual mold-side connectivity still require review.
 import math
 import FreeCAD as App
 import Part
-from .pull_direction import normalized
+from .pull_direction import normalized, face_normal_at_center
 
 
 def _sample_face(face, divisions):
@@ -31,8 +31,7 @@ def _sample_face(face, divisions):
                 continue
     if not samples:
         point = face.CenterOfMass
-        normal = face.normalAt(*face.Surface.parameter(point))
-        normal.normalize()
+        normal = face_normal_at_center(face)
         samples.append((point, normal))
     return samples
 
