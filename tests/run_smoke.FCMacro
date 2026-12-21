@@ -538,7 +538,7 @@ try:
     neck_transition_test = analyze_planar_machining_access(
         doc, pocket_source, App.Vector(0, 0, -1), 2.0, 8.0,
         [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "flat", 0.0,
-        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 1.0)
+        6.0, 4.0, 0.0, 4.0, 6.0, 0.0, 0.0, 1.0)
     check(neck_transition_test.NeckTransitionLength.Value == 1.0 and
           neck_transition_test.NeckCylindricalLength.Value == 3.0 and
           neck_transition_test.AnalysisStatus == "machining-access-blocked",
