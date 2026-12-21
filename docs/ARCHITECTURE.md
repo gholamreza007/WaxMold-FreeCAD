@@ -17,7 +17,7 @@
 - `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
 - `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
-- `mold_blank.py`: deliberately limited two-plate geometric prototype.
+- `mold_blank.py`: oriented two-plate blank prototype; maps the chosen pull vector to local Z, splits at the local projected mid-plane, performs plate cuts in that frame, then returns geometry to world coordinates. It remains a proposal, not an optimized parting solution.
 - `Commands.py`: FreeCAD GUI command layer.
 
 ## Planned subsystem boundaries
