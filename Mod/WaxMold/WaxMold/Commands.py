@@ -10,7 +10,7 @@ from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
-                            create_slider_stop_collars)
+                            create_slider_stop_collars,\n                            create_split_slider_stop_collars)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -570,3 +570,52 @@ class CreateSliderStopCollarsCommand:
 
 
 Gui.addCommand("WaxMold_CreateSliderStopCollars", CreateSliderStopCollarsCommand())
+
+
+class CreateSplitSliderStopCollarsCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Split-Clamp Slider Stops",
+                "ToolTip": "Create split stop collars with schematic clamp fasteners",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1 or not hasattr(selected[0], "GuideAxis"):
+                raise ValueError("Select exactly one WaxMold slider guide-rod layout group.")
+            layout = selected[0]
+            specs = [
+                ("Collar width (mm):", 8.0, 0.1, 1000.0, 2),
+                ("Radial wall thickness (mm):", 3.0, 0.1, 500.0, 2),
+                ("Radial rod clearance (mm):", 0.05, 0.0, 20.0, 3),
+                ("Offset beyond full stroke (mm):", 0.0, 0.0, 5000.0, 2),
+                ("Split slit width (mm):", 1.0, 0.1, 100.0, 2),
+                ("Clamp lug thickness (mm):", 6.0, 0.1, 500.0, 2),
+                ("Lug radial projection (mm):", 8.0, 0.1, 500.0, 2),
+                ("Clamp bolt nominal diameter (mm):", 4.0, 0.5, 100.0, 2),
+                ("Bolt-hole diametral clearance (mm):", 0.2, 0.0, 10.0, 2),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Split clamp", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            group, collars, bolts = create_split_slider_stop_collars(
+                App.ActiveDocument, layout, *values)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Split clamp",
+                "Created {} split collars and {} schematic fasteners.\n{}"
+                .format(len(collars), len(bolts), group.DesignStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Split clamp", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSplitSliderStopCollars",
+               CreateSplitSliderStopCollarsCommand())
