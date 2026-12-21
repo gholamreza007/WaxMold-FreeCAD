@@ -1496,7 +1496,7 @@ class AnalyzePlanarMachiningAccessCommand:
             if not ok: return
             diameter, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Cutter diameter (mm):", 6.0, 0.1, 500.0, 2)
             if not ok: return
-            reach, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Axial tool reach (mm):", 30.0, 0.1, 5000.0, 2)
+            reach, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Effective cutting length / exposed cutter reach (mm):", 30.0, 0.1, 5000.0, 2)
             if not ok: return
             angle, ok = QtGui.QInputDialog.getDouble(None, "WaxMold — Machining access", "Face-normal angular tolerance (degrees):", 5.0, 0.0, 89.0, 1)
             if not ok: return
@@ -1577,7 +1577,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
                 6.0, 0.1, 500.0, 2)
             if not ok: return
             reach, ok = QtGui.QInputDialog.getDouble(
-                None, "WaxMold — Direction comparison", "Axial tool reach (mm):",
+                None, "WaxMold — Direction comparison", "Effective cutting length / exposed cutter reach (mm):",
                 30.0, 0.1, 5000.0, 2)
             if not ok: return
             angle, ok = QtGui.QInputDialog.getDouble(
