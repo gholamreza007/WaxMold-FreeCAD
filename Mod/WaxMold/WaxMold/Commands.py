@@ -1,3 +1,4 @@
+import json
 """GUI commands for the WaxMold workbench."""
 import os
 import math
