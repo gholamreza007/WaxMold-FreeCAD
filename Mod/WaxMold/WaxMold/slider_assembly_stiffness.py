@@ -54,10 +54,8 @@ def assess_slider_assembly_stiffness(
     Ip = bp * tp**3 / 12.0
     plate_k = 48.0 * Ep * Ip / Lp**3
 
-    Ab = math.pi * (do**2 - (do - 2.0 * Lb * 0.0)**2) / 4.0
-    # Annular projected compression area requires an inner diameter. A conservative
-    # full outer-diameter cylinder is not appropriate; use the supplied bearing
-    # diameter as an equivalent area only for this scalar compliance estimate.
+    # Equivalent solid-cylinder area is an explicit first-order approximation;
+    # actual bushing stiffness requires its real annular geometry and contact model.
     Ab = math.pi * do**2 / 4.0
     bushing_k = nb * Eb * Ab / Lb
 
