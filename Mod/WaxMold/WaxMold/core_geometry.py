@@ -1,6 +1,7 @@
 """Planar-face driven core insert and travel-envelope geometry."""
 import FreeCAD as App
 import Part
+import math
 from .pull_direction import normalized, face_normal_at_center
 
 
@@ -976,8 +977,8 @@ def create_core_mount_fasteners(doc, mount_carriage_obj, flange_obj,
         vertices = []
         for index in range(6):
             angle = index * 3.141592653589793 / 3.0
-            vertices.append(centre + u_axis*(circumradius*__import__("math").cos(angle)) +
-                            v_axis*(circumradius*__import__("math").sin(angle)) +
+            vertices.append(centre + u_axis*(circumradius*math.cos(angle)) +
+                            v_axis*(circumradius*math.sin(angle)) +
                             axis*start)
         wire = Part.makePolygon(vertices + [vertices[0]])
         return Part.Face(Part.Wire(wire.Edges)).extrude(axis*height)
