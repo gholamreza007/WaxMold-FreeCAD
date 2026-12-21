@@ -96,3 +96,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Analyze Internal Corner Radii**: a full cylindrical through-bore is used as a negative case and should not be reported as a partial internal corner-radius candidate. Runtime FreeCAD geometry behavior remains to be verified.
 
 - **Planar machining holder collision**: a test obstacle is placed in the holder envelope while remaining outside the exposed cutter corridor; the report should count a holder-blocked face.
+
+- **Six-direction machining comparison**: a rectangular solid is screened from the six principal axes. The smoke test expects six unique directions, no failed direction checks, and at least one accessible planar face per axis. This remains a FreeCAD runtime test and has not been executed here.
