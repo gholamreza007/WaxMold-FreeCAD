@@ -24,7 +24,7 @@ Typical locations:
 - **Create Parting Plane Proposal** — creates a visible plane at the midpoint of the shape's bounding-box projection along a user-selected direction.
 - **Find Silhouette Edge Candidates** — highlights existing B-rep edges whose adjacent face normals indicate opposed pull sides or a near-tangent boundary. This is useful for prismatic/polyhedral geometry, but it does not reconstruct continuous silhouette curves on curved faces or optimize a parting line.
 - **Create Core from Selected Face** — creates a prism insert and swept travel envelope from one selected planar face. Curved cores, shutoffs, retainers and full motion validation are not implemented.
-- **Create Experimental Mold Blank** — creates two oriented mold halves along a user-selected pull vector, with a configurable split fraction and separate pattern cuts. The split is still planar and is not derived from the silhouette candidates.
+- **Create Experimental Mold Blank** — creates two oriented mold halves along a user-selected pull vector, with a user-entered distance from the pull-side minimum (or a programmatic split fraction) and separate pattern cuts. The split remains planar and perpendicular to the pull direction; it is not derived from the silhouette candidates.
 
 ## Dimensional compensation
 Wax shrinkage and alloy casting shrinkage are separate sequential stages. The helper calculates the combined tooling factor from two independently entered percentages; the geometry scaling helper applies a uniform scale about a chosen centre. No material defaults are assumed. Values must be calibrated for the actual wax, alloy, process and foundry.
