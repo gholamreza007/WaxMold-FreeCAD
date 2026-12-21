@@ -239,11 +239,13 @@ def group_adjacent_candidate_faces(shape, result):
     return groups
 
 
-def measure_region_vertex_span(shape, face_indices, travel_direction):
-    """Return the vertex-projected extent of selected faces along an axis.
+def measure_region_vertex_span(shape, face_indices, travel_direction,
+                                samples_per_axis=7):
+    """Estimate the projected region extent using vertices and face samples.
 
-    This is a geometric extent descriptor, not a required slider stroke or
-    proof of release. Curved boundaries may have extrema between vertices.
+    Surface samples improve coverage of curved faces whose projection extrema
+    may lie between topological vertices. The result remains an extent estimate,
+    not a required slider stroke or proof of collision-free release.
     """
     axis = normalized(travel_direction)
     indices = [int(index) for index in face_indices]
@@ -252,17 +254,35 @@ def measure_region_vertex_span(shape, face_indices, travel_direction):
     faces = shape.Faces
     if any(index < 1 or index > len(faces) for index in indices):
         raise ValueError("A face index is outside the source shape.")
+    divisions = int(samples_per_axis)
+    if divisions < 2:
+        raise ValueError("Samples per axis must be at least 2.")
     projections = []
+    sampled_point_count = 0
+    vertex_count = 0
     for index in indices:
-        for vertex in faces[index - 1].Vertexes:
-            point = vertex.Point
+        face = faces[index - 1]
+        for vertex in face.Vertexes:
+            projections.append(vertex.Point.dot(axis))
+            vertex_count += 1
+        for point, normal in _sample_face(face, divisions):
             projections.append(point.dot(axis))
+            sampled_point_count += 1
     if not projections:
-        raise ValueError("Selected faces contain no boundary vertices.")
-    return {"minimum": min(projections), "maximum": max(projections),
-            "span": max(projections) - min(projections),
-            "vertex_count": len(projections),
-            "assessment": "Vertex-projected extent only; not a release-stroke calculation."}
+        raise ValueError("Selected faces contain no measurable geometry.")
+    minimum, maximum = min(projections), max(projections)
+    return {
+        "minimum": minimum,
+        "maximum": maximum,
+        "span": maximum - minimum,
+        "vertex_count": vertex_count,
+        "sampled_point_count": sampled_point_count,
+        "samples_per_parameter_axis": divisions,
+        "assessment": (
+            "Vertex and trimmed-face sample projected extent estimate; "
+            "not a required slider stroke or release validation."
+        ),
+    }
 
 
 def create_undercut_region_objects(doc, source_obj, result):
@@ -333,39 +353,53 @@ def create_undercut_region_objects(doc, source_obj, result):
 
 def propose_side_action_directions(shape, regions, pull_direction,
                                     min_coherence=0.25,
-                                    min_lateral_component=0.15):
-    """Estimate review-only lateral travel axes from region face normals.
+                                    min_lateral_component=0.15,
+                                    samples_per_axis=7):
+    """Estimate review-only lateral axes from area-weighted sampled normals.
 
-    The estimate is rejected when projected normals cancel or are too close
-    to the main pull axis. It is not a collision-free slider trajectory.
+    Each sampled normal contributes in proportion to its face's area divided
+    by its sample count. This captures changing normals on curved faces rather
+    than relying only on one center normal per face. The result is not a
+    collision-free slider trajectory.
     """
     axis = normalized(pull_direction)
     if not 0.0 <= float(min_coherence) <= 1.0:
         raise ValueError("Minimum direction coherence must be between 0 and 1.")
     if not 0.0 <= float(min_lateral_component) < 1.0:
         raise ValueError("Minimum lateral component must be in [0, 1).")
+    divisions = int(samples_per_axis)
+    if divisions < 2:
+        raise ValueError("Samples per axis must be at least 2.")
     output = []
     faces = shape.Faces
     for region in regions:
         weighted = App.Vector(0, 0, 0)
         total_weight = 0.0
-        lateral_strengths = []
+        weighted_lateral = 0.0
+        sample_count = 0
         for index in region["face_indices"]:
             face = faces[int(index) - 1]
-            normal = face_normal_at_center(face)
-            lateral = normal - axis * normal.dot(axis)
-            strength = lateral.Length
-            lateral_strengths.append(strength)
-            if strength <= 1e-9:
+            samples = _sample_face(face, divisions)
+            if not samples:
                 continue
-            lateral.normalize()
-            weight = max(float(face.Area), 1e-12)
-            weighted = weighted + lateral * weight
-            total_weight += weight
+            sample_weight = max(float(face.Area), 1e-12) / float(len(samples))
+            for point, normal in samples:
+                lateral = normal - axis * normal.dot(axis)
+                strength = lateral.Length
+                weighted_lateral += strength * sample_weight
+                sample_count += 1
+                if strength <= 1e-9:
+                    continue
+                lateral.normalize()
+                weighted = weighted + lateral * sample_weight
+                total_weight += sample_weight
         resultant = weighted.Length
         coherence = resultant / total_weight if total_weight > 1e-12 else 0.0
-        mean_lateral = (sum(lateral_strengths) / float(len(lateral_strengths))
-                        if lateral_strengths else 0.0)
+        mean_lateral = (
+            weighted_lateral / (total_weight if total_weight > 1e-12 else
+                                sum(max(float(faces[int(i)-1].Area), 1e-12)
+                                    for i in region["face_indices"]))
+        )
         if mean_lateral < float(min_lateral_component):
             status = "rejected-main-pull-aligned"
             direction = (0.0, 0.0, 0.0)
@@ -381,6 +415,8 @@ def propose_side_action_directions(shape, regions, pull_direction,
             "direction": direction,
             "coherence": coherence,
             "mean_lateral_component": mean_lateral,
+            "normal_sample_count": sample_count,
+            "normal_samples_per_parameter_axis": divisions,
             "status": status,
         })
     return output
