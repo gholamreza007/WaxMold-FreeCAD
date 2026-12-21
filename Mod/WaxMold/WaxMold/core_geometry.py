@@ -3021,7 +3021,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("ShankBlockedFaceCount", "App::PropertyInteger", shank_blocked),
         ("ShankBlockedSampleCount", "App::PropertyInteger", shank_blocked_samples),
         ("ToolReachMeaning", "App::PropertyString",
-         "Axial modeled cutter length from the sampled contact point toward the approach side; not a measured cavity depth or guaranteed flute specification."),
+         "Total modeled exposed axial tool length from the contact point to the neck/holder transition. FluteLength is the cutting-edge portion; this is not a measured cavity depth or manufacturer tool specification."),
         ("ToolProfile", "App::PropertyEnumeration", profile),
         ("CornerRadius", "App::PropertyLength", corner),
         ("AngularTolerance", "App::PropertyAngle", angle),
@@ -3083,7 +3083,7 @@ def analyze_planar_machining_directions(
     parent.Label = "Multi-direction machining access screening"
     reports, summary = [], []
     accessible_total = blocked_total = holder_blocked_total = 0
-    neck_blocked_total = 0
+    neck_blocked_total = shank_blocked_total = 0
     failed = 0
     seen = set()
     for index, vector in enumerate(candidates, 1):
@@ -3110,12 +3110,13 @@ def analyze_planar_machining_directions(
             blocked_total += int(child.BlockedFaceCount)
             holder_blocked_total += int(child.HolderBlockedFaceCount)
             neck_blocked_total += int(child.NeckBlockedFaceCount)
+            shank_blocked_total += int(child.ShankBlockedFaceCount)
             summary.append(
-                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, neck-blocked={}, holder-blocked={}.".format(
+                "Direction {} [{:.3f}, {:.3f}, {:.3f}]: {}; accessible={}, blocked={}, shank-blocked={}, neck-blocked={}, holder-blocked={}.".format(
                     index, direction.x, direction.y, direction.z,
                     child.AnalysisStatus, child.AccessibleFaceCount,
-                    child.BlockedFaceCount, child.NeckBlockedFaceCount,
-                    child.HolderBlockedFaceCount))
+                    child.BlockedFaceCount, child.ShankBlockedFaceCount,
+                    child.NeckBlockedFaceCount, child.HolderBlockedFaceCount))
         except Exception as exc:
             failed += 1
             summary.append("Direction {}: analysis unavailable ({}).".format(
@@ -3132,6 +3133,8 @@ def analyze_planar_machining_directions(
         ("BlockedFaceCountTotal", "App::PropertyInteger", blocked_total),
         ("HolderBlockedFaceCountTotal", "App::PropertyInteger", holder_blocked_total),
         ("NeckBlockedFaceCountTotal", "App::PropertyInteger", neck_blocked_total),
+        ("ShankBlockedFaceCountTotal", "App::PropertyInteger", shank_blocked_total),
+        ("ToolReach", "App::PropertyLength", float(tool_reach)),
         ("EffectiveCuttingLength", "App::PropertyLength",
          float(tool_reach if flute_length is None else flute_length)),
         ("FluteLength", "App::PropertyLength",
@@ -3139,7 +3142,7 @@ def analyze_planar_machining_directions(
         ("ShankDiameter", "App::PropertyLength", float(shank_diameter)),
         ("ShankRadialClearance", "App::PropertyLength", float(shank_radial_clearance)),
         ("ToolReachMeaning", "App::PropertyString",
-         "Axial modeled cutter length from the sampled contact point toward the approach side; not a measured cavity depth or guaranteed flute specification."),
+         "Total modeled exposed axial tool length from the contact point to the neck/holder transition. FluteLength is the cutting-edge portion; this is not a measured cavity depth or manufacturer tool specification."),
         ("NeckDiameter", "App::PropertyLength", float(neck_diameter)),
         ("NeckLength", "App::PropertyLength", float(neck_length)),
         ("NeckRadialClearance", "App::PropertyLength", float(neck_radial_clearance)),
