@@ -32,7 +32,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_core_mount_flange,
                                    create_core_mount_fasteners,
                                    analyze_slider_assembly_motion,
-                                   create_slider_motion_setup)
+                                   create_slider_motion_setup,
+                                   create_slider_assembly_snapshot)
 from WaxMold.feed_system import make_cylindrical_feed
 
 
@@ -421,6 +422,31 @@ try:
           slider_motion_clear.CollisionEventCount == 0 and
           slider_motion_clear.MinimumSampledClearance.Value >= 4.0,
           "Slider motion analysis should report safe sampled clearance")
+
+    snapshot_part_a = doc.addObject("Part::Feature", "TestSnapshotPartA")
+    snapshot_part_a.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(0, 0, 0))
+    snapshot_part_b = doc.addObject("Part::Feature", "TestSnapshotPartB")
+    snapshot_part_b.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(10, 0, 0))
+    original_a_center = snapshot_part_a.Shape.BoundBox.Center
+    original_b_center = snapshot_part_b.Shape.BoundBox.Center
+    original_a_volume = snapshot_part_a.Shape.Volume
+    assembled_snapshot_test = create_slider_assembly_snapshot(
+        doc, [snapshot_part_a, snapshot_part_b], "assembled", 20.0)
+    check(assembled_snapshot_test.ComponentCount == 2 and
+          assembled_snapshot_test.SnapshotMode == "assembled" and
+          all(child.SourceComponent is not None and child.VisualOffset.Length < 1e-8
+              for child in assembled_snapshot_test.Group),
+          "Assembled snapshot should create linked display copies without offsets")
+    exploded_snapshot_test = create_slider_assembly_snapshot(
+        doc, [snapshot_part_a, snapshot_part_b], "exploded", 15.0)
+    check(exploded_snapshot_test.ComponentCount == 2 and
+          exploded_snapshot_test.SnapshotMode == "exploded" and
+          all(child.VisualOffset.Length > 0 for child in exploded_snapshot_test.Group),
+          "Exploded snapshot should offset every display copy")
+    check((snapshot_part_a.Shape.BoundBox.Center - original_a_center).Length < 1e-8 and
+          (snapshot_part_b.Shape.BoundBox.Center - original_b_center).Length < 1e-8 and
+          abs(snapshot_part_a.Shape.Volume - original_a_volume) < 1e-8,
+          "Assembly snapshots must not modify source geometry or placement")
 
     feed = make_cylindrical_feed(
         doc, "Test sprue", 2.0, 25.0, App.Vector(0, 0, 0),
