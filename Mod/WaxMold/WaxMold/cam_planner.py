@@ -292,6 +292,9 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     mode = str(axis_mode).lower()
     if mode not in ("3-axis", "5-axis"):
         raise ValueError("Axis mode must be 3-axis or 5-axis.")
+    semi_allowance = float(semi_finish_allowance)
+    if semi_allowance < 0:
+        raise ValueError("Semi-finishing allowance cannot be negative.")
     density = int(sample_density)
     if density < 4 or density > 128:
         raise ValueError("Sample density must be between 4 and 128.")
@@ -365,6 +368,7 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
         ("SourceObject", "App::PropertyLink", source_obj),
         ("ToolDefinition", "App::PropertyLink", tool),
         ("AxisMode", "App::PropertyString", mode),
+        ("SemiFinishingAllowance", "App::PropertyLength", semi_allowance),
         ("PathCount", "App::PropertyInteger", path_count),
         ("PointCount", "App::PropertyInteger", point_count),
         ("SkippedFaceCount", "App::PropertyInteger", skipped_faces),
@@ -941,8 +945,13 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     plan = doc.addObject("App::DocumentObjectGroup", "WaxMoldIntegratedCAMPlan")
     plan.Label = "Integrated CAM planning — {}".format(source_obj.Label)
     recommendations, face_tool_map = [], {}
+    surface_tool_candidates = (
+        [item for item in tool_list if str(item.ToolKind) in ("ball-endmill", "lollipop")]
+        if mode == "5-axis" else
+        [item for item in tool_list if str(item.ToolKind) in (
+            "flat-endmill", "ball-endmill", "bullnose-endmill")])
     for index, face in planar:
-        tool = choose_tool_for_feature(tool_list, "planar-face", {"face_index": index})
+        tool = choose_tool_for_feature(surface_tool_candidates, "planar-face", {"face_index": index})
         if tool is not None:
             face_tool_map[index] = tool
             recommendations.append("Face {}: planar finishing candidate with {}.".format(index, tool.Label))
@@ -950,7 +959,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             recommendations.append("Face {}: no compatible planar-finishing tool.".format(index))
     if mode == "5-axis":
         for index, face in curved:
-            tool = choose_tool_for_feature(tool_list, "curved-face", {"face_index": index})
+            tool = choose_tool_for_feature(surface_tool_candidates, "curved-face", {"face_index": index})
             if tool is not None:
                 face_tool_map[index] = tool
                 recommendations.append("Face {}: curved finishing candidate with {}.".format(index, tool.Label))
@@ -1020,9 +1029,22 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     for tool in unique_tools:
         face_ids = [index for index, selected in face_tool_map.items()
                     if selected.Name == tool.Name]
+        if semi_allowance > 0:
+            semi_paths = generate_surface_finish_paths(
+                doc, source_obj, tool, mode, fixed_axis, sample_density,
+                angular_tolerance_degrees, 5000, face_ids, semi_allowance)
+            path_group.addObject(semi_paths)
+            total_paths += int(semi_paths.PathCount)
+            total_points += int(semi_paths.PointCount)
+            if semi_paths.PathCount:
+                semi_sweep = create_swept_cutter_volume(doc, semi_paths, tool)
+                sweep_group.addObject(semi_sweep)
+                sweep_shapes.extend(semi_sweep.Shape.Solids)
+                toolpath_tool_pairs.append((semi_paths, tool))
+                total_segments += int(semi_sweep.SegmentCount)
         tool_paths = generate_surface_finish_paths(
             doc, source_obj, tool, mode, fixed_axis, sample_density,
-            angular_tolerance_degrees, 5000, face_ids)
+            angular_tolerance_degrees, 5000, face_ids, 0.0)
         path_group.addObject(tool_paths)
         total_paths += int(tool_paths.PathCount)
         total_points += int(tool_paths.PointCount)
@@ -1110,7 +1132,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         if drill_tool_obj.Name not in [item.Name for item in selected_tool_objects]:
             selected_tool_objects.append(drill_tool_obj)
     primary_tool_obj = selected_tool_objects[0] if selected_tool_objects else None
-    operation_count = len(unique_tools) + len(drilling_group.Group)
+    operation_count = len(unique_tools) * (2 if semi_allowance > 0 else 1) + len(drilling_group.Group)
     if roughing_group is not None and roughing_group.PathCount:
         operation_count += 1
 
@@ -1143,7 +1165,7 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
             "1. Coarse 2.5D stock raster roughing when a stock solid and flat-endmill are supplied.",
             "2. Geometric remaining-stock estimation from all generated cutter sweeps (not adaptive rest roughing).",
             "3. Bore drilling / reaming candidates where recognized.",
-            "4. Surface finishing paths generated from sampled faces; semi-finishing allowance paths are not yet generated.",
+            "4. Semi-finishing paths with user-specified stock allowance when enabled, followed by final surface finishing paths.",
             "5. Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
         ]),
         ("AnalysisStatus", "App::PropertyString", "cam-candidate-plan-generated"),
