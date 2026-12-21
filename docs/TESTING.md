@@ -176,3 +176,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Discrete tool pose sequence**: create a conservative assembly envelope, provide multiple pose rows in `dx,dy,dz,axisX,axisY,axisZ,angleDegrees` format, and select any external solid obstacles. Verify per-pose collision/clearance reporting and that cutter-to-source engagement is excluded while non-cutting components are still checked. This is a discrete-pose screen only; it does not prove clearance between poses. Actual FreeCAD B-rep transform and Boolean behavior must be exercised in FreeCAD 1.0.x.
+
+
+- **Continuous rotary sweep**: create a conservative tool assembly envelope and analyze a non-zero angle about a fixed pivot/axis. Confirm one swept B-rep is generated per component, cutter-to-source engagement is excluded, and non-cutting components plus external obstacles are checked. Exercise positive and negative angles and invalid zero-axis input in FreeCAD 1.0.x. CI syntax compilation alone does not validate the OpenCascade revolve result.
