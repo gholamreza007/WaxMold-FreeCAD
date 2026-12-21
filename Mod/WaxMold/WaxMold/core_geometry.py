@@ -3210,6 +3210,211 @@ def analyze_tool_assembly_approach_sweep(doc, assembly_envelope, obstacles=None,
 
 
 
+
+def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
+                                         obstacles=None,
+                                         required_clearance=0.0,
+                                         volume_tolerance=1e-7,
+                                         connection_tolerance=1e-4):
+    """Sweep each tool component along a connected, open, straight-edge wire."""
+    if (assembly_envelope is None or
+            not hasattr(assembly_envelope, "MachiningReport") or
+            not hasattr(assembly_envelope, "ComponentEnvelopeTypes") or
+            not hasattr(assembly_envelope, "PreviewTipPoint")):
+        raise ValueError("Select a generated conservative tool assembly envelope.")
+    if path_obj is None or not hasattr(path_obj, "Shape"):
+        raise ValueError("Select one Part wire containing the tool-tip feed path.")
+    report = assembly_envelope.MachiningReport
+    source = getattr(report, "SourceObject", None)
+    if source is None or not hasattr(source, "Shape"):
+        raise ValueError("The machining report has no linked source part.")
+    clearance, tolerance, connection_tol = map(float, (
+        required_clearance, volume_tolerance, connection_tolerance))
+    if clearance < 0 or tolerance < 0 or connection_tol <= 0:
+        raise ValueError("Clearance/tolerance must be non-negative and connection tolerance positive.")
+
+    path_shape = path_obj.Shape
+    if path_shape.isNull() or not path_shape.isValid() or len(path_shape.Wires) != 1:
+        raise ValueError("Feed path must contain exactly one valid wire.")
+    wire = path_shape.Wires[0]
+    if wire.isClosed():
+        raise ValueError("Feed path must be open; a closed loop is not accepted for this approach/feed check.")
+    ordered_edges = list(wire.OrderedEdges)
+    if not ordered_edges:
+        raise ValueError("Feed path wire contains no edges.")
+    points = []
+    for index, edge in enumerate(ordered_edges):
+        if len(edge.Vertexes) != 2:
+            raise ValueError("Feed path edge {} must have exactly two endpoints.".format(index + 1))
+        curve_name = edge.Curve.__class__.__name__
+        if curve_name not in ("Line", "LineSegment"):
+            raise ValueError("Feed path edge {} is not a straight line; approximate curves explicitly with line segments.".format(index + 1))
+        first = edge.Vertexes[0].Point
+        last = edge.Vertexes[-1].Point
+        if index == 0:
+            points.append(first)
+        elif (points[-1] - first).Length > connection_tol:
+            raise ValueError("Feed path edges are not connected in wire order.")
+        points.append(last)
+    if len(points) < 2:
+        raise ValueError("Feed path requires at least two distinct points.")
+    for first, second in zip(points, points[1:]):
+        if (second - first).Length <= connection_tol:
+            raise ValueError("Feed path contains a zero-length or duplicate segment.")
+
+    base_tip = assembly_envelope.PreviewTipPoint
+    if (points[0] - base_tip).Length > connection_tol:
+        raise ValueError(
+            "The first feed-path vertex must match the machining report preview tip (within {:.6g} mm).".format(
+                connection_tol))
+    solids = list(assembly_envelope.Shape.Solids)
+    kinds = list(assembly_envelope.ComponentEnvelopeTypes)
+    if (not solids or len(solids) != len(kinds) or
+            len(solids) != int(assembly_envelope.ComponentEnvelopeCount)):
+        raise ValueError("Tool component metadata does not match the assembly B-rep.")
+
+    obstacle_objects, seen = [], set()
+    def collect(obj):
+        if obj is None or obj in (assembly_envelope, report, path_obj):
+            return
+        name = getattr(obj, "Name", None)
+        if name and name in seen:
+            return
+        if name:
+            seen.add(name)
+        children = getattr(obj, "Group", None)
+        if children is not None:
+            for child in children:
+                collect(child)
+            return
+        if not hasattr(obj, "Shape"):
+            return
+        shape = obj.Shape
+        if shape is None or shape.isNull():
+            return
+        if not shape.isValid() or not shape.Solids:
+            raise ValueError("Obstacle {} must contain valid solid geometry.".format(obj.Label))
+        obstacle_objects.append(obj)
+    collect(source)
+    for item in obstacles or []:
+        collect(item)
+    if not obstacle_objects:
+        raise ValueError("No source-part or external solid obstacles were found.")
+
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldToolFeedSweepReport")
+    result.Label = "Tool assembly feed sweep — {}".format(assembly_envelope.Label)
+    metadata = (
+        ("ToolAssemblyEnvelope", "App::PropertyLink", assembly_envelope),
+        ("PathObject", "App::PropertyLink", path_obj),
+        ("SegmentCount", "App::PropertyInteger", len(points) - 1),
+        ("PathLength", "App::PropertyLength",
+         sum((b - a).Length for a, b in zip(points, points[1:]))),
+        ("RequiredClearance", "App::PropertyLength", clearance),
+        ("VolumeTolerance", "App::PropertyFloat", tolerance),
+        ("ConnectionTolerance", "App::PropertyLength", connection_tol),
+        ("ComponentCount", "App::PropertyInteger", len(solids)),
+        ("ObstacleCount", "App::PropertyInteger", len(obstacle_objects)),
+    )
+    for name, kind, value in metadata:
+        result.addProperty(kind, name, "WaxMold")
+        setattr(result, name, value)
+    for name, kind in (
+            ("CollisionCount", "App::PropertyInteger"),
+            ("ClearanceViolationCount", "App::PropertyInteger"),
+            ("UnavailableCheckCount", "App::PropertyInteger"),
+            ("MinimumSweptClearance", "App::PropertyLength"),
+            ("AnalysisStatus", "App::PropertyString"),
+            ("Report", "App::PropertyStringList"),
+            ("AnalysisLimitation", "App::PropertyString")):
+        result.addProperty(kind, name, "WaxMold")
+    result.AnalysisLimitation = (
+        "Rigid translation along a connected open polyline of straight segments with fixed tool axis. "
+        "No curved interpolation, rotary motion, lateral cutting engagement model, spindle/machine head, "
+        "unselected fixtures or machine kinematics are included.")
+    lines, markers = [], []
+    collisions = clearance_violations = unavailable = 0
+    minimum_distance = None
+    for solid, kind in zip(solids, kinds):
+        segment_sweeps = []
+        try:
+            for start, end in zip(points, points[1:]):
+                delta = end - start
+                length = delta.Length
+                moved = solid.copy()
+                moved.translate(start - base_tip)
+                swept = _make_translation_swept_envelope(
+                    moved, delta / length, 0.0, length)
+                if swept.isNull() or not swept.isValid() or not swept.Solids:
+                    raise RuntimeError("invalid segment sweep")
+                segment_sweeps.extend(swept.Solids)
+            component_sweep = Part.makeCompound(segment_sweeps)
+            if component_sweep.isNull() or not component_sweep.isValid() or not component_sweep.Solids:
+                raise RuntimeError("invalid combined component sweep")
+        except Exception as exc:
+            unavailable += len(obstacle_objects)
+            lines.append("{}: feed sweep unavailable: {}".format(kind, exc))
+            continue
+        swept_obj = doc.addObject("Part::Feature", "WaxMoldSweptFeedComponent")
+        swept_obj.Label = "Feed-swept {} — {}".format(kind, assembly_envelope.Label)
+        swept_obj.Shape = component_sweep
+        swept_obj.addProperty("App::PropertyString", "ComponentType", "WaxMold")
+        swept_obj.ComponentType = kind
+        swept_obj.addProperty("App::PropertyLink", "PathObject", "WaxMold")
+        swept_obj.PathObject = path_obj
+        result.addObject(swept_obj)
+        for obstacle in obstacle_objects:
+            label = "{} / {}".format(kind, obstacle.Label)
+            boolean_ok, common, overlap = True, None, 0.0
+            try:
+                common = component_sweep.common(obstacle.Shape)
+                overlap = float(common.Volume) if not common.isNull() else 0.0
+            except Exception as exc:
+                boolean_ok = False
+                lines.append("{}: Boolean common failed: {}".format(label, exc))
+            try:
+                distance = float(component_sweep.distToShape(obstacle.Shape)[0])
+            except Exception:
+                distance = None
+            if distance is not None and (
+                    minimum_distance is None or distance < minimum_distance):
+                minimum_distance = distance
+            if overlap > tolerance:
+                collisions += 1
+                lines.append("{}: COLLISION (overlap {:.6g} mm^3)".format(label, overlap))
+                if common is not None and not common.isNull() and common.Solids:
+                    markers.append(common)
+            elif distance is None or not boolean_ok:
+                unavailable += 1
+                lines.append("{}: CHECK INCOMPLETE".format(label))
+            elif distance + 1e-7 < clearance:
+                clearance_violations += 1
+                lines.append("{}: CLEARANCE VIOLATION ({:.6g} mm < {:.6g} mm)".format(
+                    label, distance, clearance))
+            else:
+                lines.append("{}: clear (minimum {:.6g} mm)".format(label, distance))
+    if markers:
+        marker = doc.addObject("Part::Feature", "WaxMoldToolFeedCollisionMarkers")
+        marker.Label = "Tool feed collision regions"
+        marker.Shape = Part.makeCompound(markers)
+        marker.ViewObject.ShapeColor = (1.0, 0.0, 0.0)
+        marker.ViewObject.Transparency = 30
+        result.addObject(marker)
+    result.CollisionCount = collisions
+    result.ClearanceViolationCount = clearance_violations
+    result.UnavailableCheckCount = unavailable
+    if minimum_distance is not None:
+        result.MinimumSweptClearance = minimum_distance
+    result.Report = lines
+    result.AnalysisStatus = (
+        "collision" if collisions else
+        "clearance-violation" if clearance_violations else
+        "incomplete" if unavailable else
+        "clear-over-polyline-feed-sweep")
+    doc.recompute()
+    return result
+
+
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
