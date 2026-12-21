@@ -1405,7 +1405,7 @@ class AnalyzeCylindricalMachiningFeaturesCommand:
                     result.ProbableBoreCount, result.DeepBoreCandidateCount,
                     result.ProbableBlindHoleCount, result.ProbableThroughHoleCount,
                     result.ToolTooLargeBoreCount, result.SkippedFaceCount) +
-                "\n".join(result.Report)
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Cylindrical features", str(exc))
