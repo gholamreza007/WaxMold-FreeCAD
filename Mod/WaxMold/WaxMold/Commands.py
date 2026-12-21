@@ -30,6 +30,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_tool_assembly_approach_sweep,
                             analyze_tool_assembly_polyline_sweep,
                             analyze_tool_assembly_pose_sequence,
+                            analyze_tool_assembly_rotary_sweep,
                             analyze_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
@@ -2085,6 +2086,65 @@ class AnalyzeToolAssemblyPolylineFeedCommand:
 
 Gui.addCommand("WaxMold_AnalyzeToolAssemblyPolylineFeed",
                AnalyzeToolAssemblyPolylineFeedCommand())
+
+
+
+class AnalyzeToolAssemblyRotarySweepCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Tool Assembly Rotary Sweep",
+                "ToolTip": "Check continuous rotation of the tool assembly about one fixed pivot and axis",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            envelope = next((item for item in selected
+                             if hasattr(item, "MachiningReport") and
+                             hasattr(item, "ComponentEnvelopeTypes")), None)
+            if envelope is None:
+                raise ValueError("Select a conservative tool assembly envelope and optional obstacles.")
+            obstacles = [item for item in selected if item != envelope]
+            values = []
+            prompts = [("Pivot X (mm):", 0.0), ("Pivot Y (mm):", 0.0),
+                       ("Pivot Z (mm):", 0.0), ("Axis X:", 0.0),
+                       ("Axis Y:", 0.0), ("Axis Z:", 1.0),
+                       ("Rotation angle (degrees):", 90.0)]
+            for prompt, default in prompts:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Rotary sweep", prompt, default,
+                    -100000.0, 100000.0, 4)
+                if not ok:
+                    return
+                values.append(value)
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Rotary sweep", "Required clearance (mm):",
+                0.0, 0.0, 1000.0, 3)
+            if not ok:
+                return
+            pivot = App.Vector(*values[:3])
+            axis = App.Vector(*values[3:6])
+            result = analyze_tool_assembly_rotary_sweep(
+                App.ActiveDocument, envelope, pivot, axis, values[6],
+                obstacles, clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Rotary sweep",
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Swept components: {}\n".format(result.SweptComponentCount) +
+                "Collisions: {}\n".format(result.CollisionCount) +
+                "Clearance violations: {}\n".format(result.ClearanceViolationCount) +
+                "Unavailable checks: {}\n\n".format(result.UnavailableCheckCount) +
+                "\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Rotary sweep", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeToolAssemblyRotarySweep",
+               AnalyzeToolAssemblyRotarySweepCommand())
+
 
 
 
