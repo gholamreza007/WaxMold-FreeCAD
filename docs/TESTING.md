@@ -102,3 +102,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - **Non-flat cutter profiles**: ball-nose and bullnose profiles are tested on the simple top-face access case; the generated cutter envelopes must be valid and the planar face remains accessible when no obstacles are supplied. Actual FreeCAD B-rep execution is still required.
 
 - **Sampled planar-face access**: the unobstructed block should retain fully accessible faces. Cutter and holder obstacles intersect the sample grid, so tests assert sample-level blockage and partial face accessibility rather than requiring an entire face to be classified blocked. The 3×3 grid is only a sampling approximation.
+
+
+## Cutter-profile internal-radius checks
+- The smoke macro confirms that flat, ball and bullnose profiles expose the expected corner-contact radii, while a full cylindrical through-bore remains excluded. It does not establish actual machining accessibility or shank clearance.
