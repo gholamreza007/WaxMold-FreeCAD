@@ -113,3 +113,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 ## Tool assembly versus finished-part geometry
 - Planar access screening intentionally does not treat the source solid as an obstacle for the cutter envelope, because the cutter is expected to remove stock. The optional neck and holder envelopes are additionally checked against the source solid itself. This detects shank/holder interference with pocket walls and finished geometry, separately from external fixture/obstacle interference. A Boolean failure is treated as an unavailable/blocked check, not as clearance. This is still a sampled planar-face analysis with simplified cylindrical neck/holder shapes.
+
+
+## Effective cutting-length metadata
+- Planar machining access records `EffectiveCuttingLength` as an explicit alias of the legacy `ToolReach` input. The GUI labels this as effective cutting length / exposed cutter reach. It is the axial length of the modeled cutter envelope from the sampled contact point toward the approach side; it is not an independently measured cavity depth, a manufacturer flute-length record, or proof that a cutter can reach every point in a pocket. The legacy API argument remains unchanged for compatibility.
