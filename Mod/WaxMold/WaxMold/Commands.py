@@ -27,6 +27,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_helical_fluted_cutter,
                             create_conservative_tool_collision_envelope,
                             create_conservative_tool_assembly_envelope,
+                            analyze_tool_assembly_approach_sweep,
                             analyze_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
@@ -1980,6 +1981,54 @@ class CreateConservativeToolAssemblyEnvelopeCommand:
 
 Gui.addCommand("WaxMold_CreateConservativeToolAssemblyEnvelope",
                CreateConservativeToolAssemblyEnvelopeCommand())
+
+
+class AnalyzeToolAssemblyApproachSweepCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Tool Assembly Approach Sweep",
+                "ToolTip": "Check cutter, shank, neck and holder along a straight axial approach",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            envelope = next((item for item in selected
+                             if hasattr(item, "MachiningReport") and
+                             hasattr(item, "ComponentEnvelopeTypes")), None)
+            if envelope is None:
+                raise ValueError("Select a conservative tool assembly envelope and any additional obstacles.")
+            obstacles = [item for item in selected if item != envelope]
+            retract, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool approach sweep",
+                "Retract distance before final position (mm):",
+                25.0, 0.1, 10000.0, 2)
+            if not ok:
+                return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Tool approach sweep",
+                "Required clearance (mm):", 0.0, 0.0, 1000.0, 3)
+            if not ok:
+                return
+            result = analyze_tool_assembly_approach_sweep(
+                App.ActiveDocument, envelope, obstacles, retract, clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Tool approach sweep",
+                "Status: {}\\n".format(result.AnalysisStatus) +
+                "Collisions: {}\\n".format(result.CollisionCount) +
+                "Clearance violations: {}\\n".format(result.ClearanceViolationCount) +
+                "Incomplete checks: {}\\n\\n".format(result.UnavailableCheckCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Tool approach sweep", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeToolAssemblyApproachSweep",
+               AnalyzeToolAssemblyApproachSweepCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
