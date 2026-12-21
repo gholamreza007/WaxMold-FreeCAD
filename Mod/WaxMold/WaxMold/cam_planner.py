@@ -535,16 +535,33 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
     return group
 
 
-def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
+def generate_drilling_centerlines(doc, source_obj, bore_features, tools,
+                                  thread_assignments=None):
     """Create drill then reamer candidate centerlines for recognized bores."""
     group = doc.addObject("App::DocumentObjectGroup", "WaxMoldDrillingCandidates")
     group.Label = "Drilling and reaming centerline candidates"
     tool_groups, lines, count = {}, [], 0
     for feature in bore_features:
-        for kind in ("drill", "reamer"):
-            candidates = [item for item in tools if str(item.ToolKind) == kind]
-            tool = choose_tool_for_feature(candidates, "bore", feature)
+        for kind in ("drill", "reamer", "tap"):
+            if kind == "tap":
+                designation = (thread_assignments or {}).get(
+                    int(feature["face_index"]), "")
+                if not designation:
+                    continue
+                tool = next((item for item in tools
+                             if str(item.ToolKind) == "tap" and
+                             str(item.ThreadDesignation).strip().lower() ==
+                             str(designation).strip().lower() and
+                             float(item.CuttingLength.Value) >=
+                             float(feature.get("axial_length", 0.0))), None)
+            else:
+                candidates = [item for item in tools if str(item.ToolKind) == kind]
+                tool = choose_tool_for_feature(candidates, "bore", feature)
             if tool is None:
+                if kind == "tap" and (thread_assignments or {}).get(int(feature["face_index"])):
+                    lines.append("Face {}: no tap matching assigned thread {}.".format(
+                        feature["face_index"],
+                        (thread_assignments or {}).get(int(feature["face_index"]))))
                 continue
             axis = App.Vector(feature["axis"])
             axis.normalize()
@@ -563,17 +580,23 @@ def generate_drilling_centerlines(doc, source_obj, bore_features, tools):
             path = _make_path_object(
                 doc, "Bore {} — {}".format(feature["face_index"], tool.Label),
                 [start, end], [-axis, -axis], "3-axis", feature["face_index"],
-                tool, "drilling" if kind == "drill" else "reaming")
+                tool, "drilling" if kind == "drill" else
+                "reaming" if kind == "reamer" else "tapping")
             if path is not None:
                 tool_groups[key].addObject(path)
                 count += 1
+                if kind == "tap":
+                    _add_property(path, "App::PropertyString",
+                                  "ThreadDesignation", str(tool.ThreadDesignation))
+                    _add_property(path, "App::PropertyLength",
+                                  "ThreadPitch", float(tool.ThreadPitch.Value))
                 lines.append("Face {}: {} candidate with {} over {:.3f} mm.".format(
                     feature["face_index"], kind, tool.Label, (end - start).Length))
     _add_property(group, "App::PropertyLink", "SourceObject", source_obj)
     _add_property(group, "App::PropertyInteger", "PathCount", count)
     _add_property(group, "App::PropertyStringList", "Report", lines)
     _add_property(group, "App::PropertyString", "Limitation",
-                  "Bore-axis centerline candidates only. Entry approach, drill-point geometry, breakthrough, peck cycles, actual reamer allowance, thread pitch, tapping synchronization and holder access are not solved.")
+                  "Bore-axis centerline candidates only. Tap paths are created only for explicitly assigned face-index/thread-designation pairs; synchronized spindle/feed tapping cycles, entry approach, drill-point geometry, breakthrough, peck cycles, actual reamer allowance and holder access are not solved.")
     doc.recompute()
     return group
 
@@ -1163,7 +1186,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                               stock_obj=None, obstacles=None,
                               angular_tolerance_degrees=5.0,
                               semi_finish_allowance=0.0,
-                              direction_sample_count=24):
+                              direction_sample_count=24,
+                              thread_assignments=None):
     """Run feature recognition, tool selection, operation planning and path generation."""
     if source_obj is None or not hasattr(source_obj, "Shape"):
         raise ValueError("Select one target solid.")
@@ -1301,7 +1325,8 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
                         roughing_group.PathCount, rough_tool.Label,
                         roughing_group.ActualRasterPitch.Value,
                         roughing_group.ActualStepdown.Value))
-    drilling_group = generate_drilling_centerlines(doc, source_obj, bores, tool_list)
+    drilling_group = generate_drilling_centerlines(
+        doc, source_obj, bores, tool_list, thread_assignments)
     if drilling_group.PathCount:
         path_group.addObject(drilling_group)
         for drill_tool_group in drilling_group.Group:
@@ -1474,12 +1499,12 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
         ("OperationRecommendations", "App::PropertyStringList", recommendations),
         ("OperationSequence", "App::PropertyStringList", [
             "1. Coarse 2.5D stock raster roughing when a stock solid and flat-endmill are supplied.",
-            "2. Bore drilling and then reaming centerline candidates where compatible tools and full cylindrical bores are recognized.",
+            "2. Bore drilling and then reaming candidates; explicitly assigned thread bores may add tap centerlines.",
             "3. Optional semi-finishing with user-specified allowance.",
             "4. Final surface finishing paths.",
             "5. Greedy nearest-endpoint path ordering and path reversal within each tool/operation group.",
             "6. Remaining-stock Boolean estimation and collision/accessibility reports.",
-            "Tapping, chamfering and special-form operations are catalogued but require explicit feature assignment and are not auto-generated."
+            "Tapping centerlines require explicit face-index/thread assignment and are not synchronized tapping cycles; chamfering and special-form paths still require manual feature assignment."
         ]),
         ("AnalysisStatus", "App::PropertyString", plan_status),
         ("ScopeLimitations", "App::PropertyStringList", [
