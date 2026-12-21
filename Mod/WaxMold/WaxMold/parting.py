@@ -76,7 +76,6 @@ def _same_edge(first, second):
 
 
 def find_silhouette_edge_candidates(shape, pull_direction,
-                                     tangent_tolerance=1e-5,
                                      normal_tolerance=1e-4):
     """Find B-rep edges separating faces facing opposite pull sides.
 
@@ -102,7 +101,9 @@ def find_silhouette_edge_candidates(shape, pull_direction,
             continue
         projections = [normal.dot(axis) for normal in normals]
         has_opposed_sides = min(projections) < -normal_tolerance and max(projections) > normal_tolerance
-        has_tangent_boundary = any(abs(value) <= normal_tolerance for value in projections)
+        has_tangent = any(abs(value) <= normal_tolerance for value in projections)
+        has_oriented_face = any(abs(value) > normal_tolerance for value in projections)
+        has_tangent_boundary = has_tangent and has_oriented_face
         if has_opposed_sides or has_tangent_boundary:
             candidates.append(edge.copy())
             details.append({
