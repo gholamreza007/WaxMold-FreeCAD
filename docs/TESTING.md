@@ -15,7 +15,7 @@ The macro checks:
 - Parting-plane preview, source-pattern association, and B-rep silhouette edge candidate generation. It also passes a positioned plane into mold generation and checks the retained source link and valid halves.
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
-- Core-action planning metadata and a planar core/travel-envelope proposal.
+- Core-action planning metadata, a planar core/travel-envelope proposal, and swept-envelope collision plus minimum-clearance checks against test obstacles.
 - Cylindrical feed primitive creation.
 
 ## Manual GUI smoke test
@@ -40,6 +40,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Silhouette candidate screening classifies existing B-rep edges using adjacent face normals. It does not generate analytic silhouette curves on smooth curved faces, solve the optimal parting line or create shutoff surfaces.
 - Mold blank supports a user-selected pull direction and either a split fraction, an explicit distance from the minimum projected coordinate, or a validated WaxMold parting-plane proposal linked to the same source pattern. The split remains a plane perpendicular to pull and is not yet derived from silhouette candidates.
 - Mold blank requires exactly one valid solid.
-- Core geometry currently supports a selected planar face; guides, retainers, shutoffs and full motion/collision validation are not implemented.
+- Core geometry currently supports a selected planar face. Swept-envelope checks are available for explicitly supplied obstacle solids, but GUI obstacle selection, multi-component assembly kinematics, guides, retainers and shutoffs are not implemented. A clear result only applies to the supplied shapes and modeled sweep.
 - Feed components are geometric primitives without validated sizing or flow simulation.
 - No wax-flow, pressure, thermal, solidification or structural simulation is implemented.
