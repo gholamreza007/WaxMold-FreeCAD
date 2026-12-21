@@ -2671,7 +2671,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         if deviation > angle:
             skipped += 1
             continue
-        start = centre + direction * 1e-3
+        start = centre - direction * reach
         cutter = Part.makeCylinder(radius, reach, start, direction)
         if cutter.isNull() or not cutter.isValid():
             skipped += 1
