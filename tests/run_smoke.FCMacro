@@ -413,7 +413,7 @@ try:
     sequence_moving.Shape = Part.makeBox(2.0, 2.0, 2.0, App.Vector(4.0, 0.0, 0.0))
     clear_sequence = analyze_assembly_service_sequence(
         doc, [sequence_blocker, sequence_moving],
-        App.Vector(1, 0, 0), 8.0, 0.5)
+        App.Vector(-1, 0, 0), 8.0, 0.5)
     check(clear_sequence.AnalysisStatus == "sequence-clear-for-selected-axis" and
           clear_sequence.ComponentCount == 2 and
           clear_sequence.BlockedStepCount == 0 and
@@ -421,7 +421,7 @@ try:
           "Assembly sequence should pass when the selected approach corridor is clear")
     sequence_blocked = analyze_assembly_service_sequence(
         doc, [sequence_blocker, sequence_moving],
-        App.Vector(-1, 0, 0), 8.0, 0.5)
+        App.Vector(1, 0, 0), 8.0, 0.5)
     check(sequence_blocked.AnalysisStatus == "sequence-blocked" and
           sequence_blocked.BlockedStepCount == 1,
           "Assembly sequence should detect a prior component blocking the insertion corridor")
