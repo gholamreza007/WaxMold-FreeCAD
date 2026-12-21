@@ -78,6 +78,17 @@ try:
     region_objects = create_undercut_region_objects(doc, pattern, undercut)
     check(len(region_objects) == len(regions),
           "One review object should be created per connected region")
+    direction_proposals = propose_side_action_directions(
+        pattern.Shape, regions, App.Vector(0, 0, 1))
+    check(len(direction_proposals) == len(regions),
+          "Every candidate region should receive a direction assessment")
+    check(all(item["status"] in (
+        "review-direction-only", "rejected-main-pull-aligned",
+        "ambiguous-normal-distribution") for item in direction_proposals),
+          "Direction assessment should use a recognized conservative status")
+    check(all(item["direction"] == (0.0, 0.0, 0.0)
+              for item in direction_proposals),
+          "Pull-aligned box bottom must not receive a false lateral slider direction")
     check(all(item.Shape.isValid() and item.SourcePattern == pattern and
               item.FaceCount > 0 for item in region_objects),
           "Each region review object should be valid and source-linked")
