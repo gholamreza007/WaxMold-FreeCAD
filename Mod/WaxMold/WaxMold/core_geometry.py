@@ -2720,6 +2720,9 @@ def create_helical_fluted_cutter(
             not hasattr(machining_report, "PreviewSampleAvailable") or
             not machining_report.PreviewSampleAvailable):
         raise ValueError("Select a machining-access report with a valid preview sample.")
+    profile_name = str(machining_report.ToolProfile).strip().lower()
+    if profile_name != "flat":
+        raise ValueError("The first helical-groove B-rep builder currently supports flat-end cylindrical tools only.")
     count = int(flute_count)
     pitch, groove_r, depth = map(float, (helix_pitch, groove_radius, groove_depth))
     length = float(machining_report.FluteLength.Value)
