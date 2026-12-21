@@ -155,3 +155,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Helical flute preview**: create a preview from a clear planar machining report; verify the requested number of separate wires, positive pitch metadata, no solid geometry, and rejection of an invalid flute count. This is a syntax/smoke test definition; actual FreeCAD execution is required to validate the Part helix kernel behavior and display placement.
+
+
+- **Approximate helical-fluted cutter**: from a flat-profile machining report, create a two-flute cutter and verify valid B-rep, exactly one solid, positive volume and groove metadata. Also verify that a ball-end report is rejected. This macro's syntax is checked in CI; actual `makeHelix`, `makePipeShell` and sequential Boolean behavior must still be exercised in FreeCAD 1.0.x on the target installation.
