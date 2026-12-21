@@ -421,7 +421,8 @@ class CreateSliderRearRetainerCommand:
 
 
 Gui.addCommand("WaxMold_CreateSliderRearRetainer", CreateSliderRearRetainerCommand())
-\nGui.addCommand("WaxMold_CreateSliderGuideRods", CreateSliderGuideRodsCommand())
+
+Gui.addCommand("WaxMold_CreateSliderGuideRods", CreateSliderGuideRodsCommand())
 
 Gui.addCommand("WaxMold_AnalyzeCoreTravel", AnalyzeCoreTravelCommand())
 
