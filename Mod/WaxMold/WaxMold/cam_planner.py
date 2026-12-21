@@ -411,7 +411,9 @@ def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
         raise ValueError("5-axis surface following requires a ball or lollipop tool.")
     stepover = max(0.05, float(tool.Diameter.Value) *
                    float(tool.StepoverFraction))
-    radius = 0.5 * float(tool.Diameter.Value)
+    radius = (0.5 * float(tool.HeadDiameter.Value)
+              if kind == "lollipop" else
+              0.5 * float(tool.Diameter.Value))
     allowance = float(stock_allowance)
     point_limit = int(max_points)
     if allowance < 0 or point_limit < 100:
@@ -675,7 +677,9 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
     maximum_step = float(maximum_axis_step_degrees)
     if maximum_step <= 0 or maximum_step > 15:
         raise ValueError("Maximum tool-axis step must be in (0, 15] degrees.")
-    cutter_radius = 0.5 * float(tool.Diameter.Value)
+    cutter_radius = (0.5 * float(tool.HeadDiameter.Value)
+                     if str(tool.ToolKind) in ("lollipop", "t-slot", "dovetail")
+                     else 0.5 * float(tool.Diameter.Value))
     cutter_length = float(tool.CuttingLength.Value)
     reach = float(tool.OverallReach.Value)
     shank_radius = 0.5 * float(tool.ShankDiameter.Value)
@@ -720,34 +724,38 @@ def create_swept_tool_assembly_volume(doc, path_group, tool,
                 delta = end - start
                 if delta.Length <= 1e-10:
                     continue
-                components = []
-                component_kinds = []
-                if str(tool.ToolKind) in ("ball-endmill", "lollipop"):
-                    components.append(Part.makeSphere(cutter_radius, start))
-                    component_kinds.append("cutter")
-                    bridge_length = max(0.0, cutter_length - cutter_radius)
-                    if bridge_length > 1e-7:
-                        components.append(Part.makeCylinder(
-                            cutter_radius, bridge_length,
-                            start + axis * cutter_radius, axis))
-                        component_kinds.append("cutter")
-                else:
-                    components.append(Part.makeCylinder(cutter_radius, cutter_length, start, axis))
-                    component_kinds.append("cutter")
+                cutting_components = _tool_cutting_components(tool, start, axis)
+                for component, sweep_mode in cutting_components:
+                    if sweep_mode == "sphere":
+                        head_radius = (0.5 * float(tool.HeadDiameter.Value)
+                                       if str(tool.ToolKind) == "lollipop" else
+                                       cutter_radius)
+                        first_ball = Part.makeSphere(head_radius, start)
+                        last_ball = Part.makeSphere(head_radius, end)
+                        bridge = Part.makeCylinder(
+                            head_radius, delta.Length, start, delta / delta.Length)
+                        try:
+                            swept = first_ball.fuse(bridge).fuse(last_ball)
+                        except Exception:
+                            swept = Part.makeCompound([first_ball, bridge, last_ball])
+                    else:
+                        swept = _make_translation_swept_envelope(
+                            component, delta / delta.Length, 0.0, delta.Length)
+                    collected["cutter"].extend(swept.Solids)
                 if shank_length > 1e-7:
-                    components.append(Part.makeCylinder(
+                    shank_component = Part.makeCylinder(
                         shank_radius, shank_length,
-                        start + axis * cutter_length, axis))
-                    component_kinds.append("shank")
+                        start + axis * cutter_length, axis)
+                    shank_swept = _make_translation_swept_envelope(
+                        shank_component, delta / delta.Length, 0.0, delta.Length)
+                    collected["shank"].extend(shank_swept.Solids)
                 if holder_radius > 1e-7 and holder_length > 1e-7:
-                    components.append(Part.makeCylinder(
+                    holder_component = Part.makeCylinder(
                         holder_radius, holder_length,
-                        start + axis * reach, axis))
-                    component_kinds.append("holder")
-                for component, kind in zip(components, component_kinds):
-                    swept = _make_translation_swept_envelope(
-                        component, delta / delta.Length, 0.0, delta.Length)
-                    collected[kind].extend(swept.Solids)
+                        start + axis * reach, axis)
+                    holder_swept = _make_translation_swept_envelope(
+                        holder_component, delta / delta.Length, 0.0, delta.Length)
+                    collected["holder"].extend(holder_swept.Solids)
                 segment_count += 1
     result = doc.addObject("App::DocumentObjectGroup", "WaxMoldSweptToolAssembly")
     result.Label = "Swept cutter / shank / holder — {}".format(tool.Label)
