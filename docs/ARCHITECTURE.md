@@ -168,3 +168,9 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - The first implementation is restricted to flat-end cylindrical tools. Ball-end and bullnose profiles are rejected rather than silently represented incorrectly.
 - This is an approximate groove geometry, not a production end mill. Rake/relief faces, true cutting lips, edge honing, flute runout, variable helix, variable pitch, material, strength and cutting-load checks are absent.
 - This generated shape is a visualization/concept object. It does not replace the full conservative cutter collision envelope used by machining-access analysis; no clearance is inferred from the flute valleys.
+
+
+## Helical-fluted cutter integrity report
+- `analyze_helical_fluted_cutter` checks that the selected approximate cutter is one valid solid and compares its B-rep volume with an ideal cylindrical blank of the same nominal diameter and flute length.
+- The report records actual/blank/removed volume, removed-volume fraction, vertex-projected axial span and bounding-box dimensions, with a source link to the cutter.
+- This is a geometry sanity check only. It does not calculate minimum web thickness, cutting-edge geometry, tool strength, balance, runout or manufacturing conformity.
