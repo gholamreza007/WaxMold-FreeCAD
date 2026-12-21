@@ -43,3 +43,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - `create_slider_guide_bushings`: creates two separate annular plain-bushing solids at the carriage guide bores. Inner and outer radial clearances and axial extension are explicit inputs. Material, lubrication, retention, wear, tolerance class and structural validation remain unspecified.
 
 - `create_slider_stop_collars`: lays out two annular stop-collar solids on the guide rods, positioned from the core's full-stroke endpoint plus a user offset. They are not clamped and do not include set screws, split clamps or impact-load validation.
+
+- `create_split_slider_stop_collars`: creates two split annular stop collars with paired clamp ears, radial slit, bolt clearance holes and schematic shank/head/nut solids. The fastener is a visual concept only; threads, preload, clamp force, material strength and impact capacity are not evaluated.
