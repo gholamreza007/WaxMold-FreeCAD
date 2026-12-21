@@ -51,8 +51,6 @@ def create_parting_plane(doc, shape, pull_direction, label="Proposed parting pla
     obj.ViewObject.ShapeColor = (0.95, 0.65, 0.15)
     obj.ViewObject.Transparency = 65
     obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
-    obj.SourcePattern = shape if hasattr(shape, "Shape") else None
-    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
     obj.SourcePattern = source_pattern
     obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
     obj.PullDirection = proposal["normal"]
