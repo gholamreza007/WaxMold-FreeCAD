@@ -21,6 +21,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             analyze_core_mount_fastener_fit,
                             analyze_core_mount_socket_access,
                             analyze_assembly_service_sequence,\n                            analyze_core_removal_serviceability,\n                            analyze_planar_machining_access,
+                            analyze_cylindrical_machining_features,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1314,6 +1315,49 @@ class AnalyzeCoreMountFastenerFitCommand:
 
 
 
+
+
+
+
+class AnalyzeCylindricalMachiningFeaturesCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Cylindrical Machining Features",
+                "ToolTip": "Find cylindrical faces and screen likely bore depth/diameter ratios",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            source = _selected_part()
+            ratio, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Cylindrical features",
+                "Deep-bore minimum length/diameter ratio:", 1.0, 0.0, 1000.0, 2)
+            if not ok:
+                return
+            angle, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Cylindrical features",
+                "Cylinder-normal angular tolerance (degrees):",
+                5.0, 0.0, 89.0, 1)
+            if not ok:
+                return
+            result = analyze_cylindrical_machining_features(
+                App.ActiveDocument, source, ratio, angle)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Cylindrical features",
+                "Status: {}\\nCylindrical faces: {}\\nProbable bores: {}\\nDeep-bore candidates: {}\\nSkipped: {}\\n\\n".format(
+                    result.AnalysisStatus, result.CylindricalFaceCount,
+                    result.ProbableBoreCount, result.DeepBoreCandidateCount,
+                    result.SkippedFaceCount) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Cylindrical features", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeCylindricalMachiningFeatures",
+               AnalyzeCylindricalMachiningFeaturesCommand())
 
 
 class AnalyzePlanarMachiningAccessCommand:
