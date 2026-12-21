@@ -2603,6 +2603,43 @@ def analyze_core_removal_serviceability(doc, core_obj, removal_direction,
 
 
 
+
+def _make_cutter_access_envelope(direction, tip_point, reach, radius,
+                                 profile="flat", corner_radius=0.0):
+    """Build a simplified final-position cutter body for access screening."""
+    profile = str(profile).strip().lower().replace("_", "-")
+    if profile not in ("flat", "ball", "bullnose"):
+        raise ValueError("Cutter profile must be flat, ball or bullnose.")
+    reach, radius, corner_radius = map(float, (reach, radius, corner_radius))
+    if reach <= 0 or radius <= 0:
+        raise ValueError("Cutter reach and radius must be positive.")
+    start = tip_point - direction * reach
+    if profile == "flat":
+        return Part.makeCylinder(radius, reach, start, direction)
+    if profile == "ball":
+        if reach < radius:
+            raise ValueError("Reach must be at least the ball radius.")
+        ball_center = tip_point - direction * radius
+        shaft_length = reach - radius
+        parts = []
+        if shaft_length > 1e-7:
+            parts.append(Part.makeCylinder(radius, shaft_length, start, direction))
+        parts.append(Part.makeSphere(radius, ball_center))
+        cutter = parts[0] if len(parts) == 1 else parts[0].fuse(parts[1])
+    else:
+        if corner_radius <= 0 or corner_radius >= radius:
+            raise ValueError("Bullnose corner radius must be greater than zero and smaller than cutter radius.")
+        shaft_radius = radius - corner_radius
+        shaft = Part.makeCylinder(shaft_radius, reach, start, direction)
+        torus_center = tip_point - direction * corner_radius
+        nose = Part.makeTorus(shaft_radius, corner_radius,
+                              torus_center, direction)
+        cutter = shaft.fuse(nose)
+    if cutter.isNull() or not cutter.isValid():
+        raise ValueError("Cutter profile envelope is invalid.")
+    return cutter
+
+
 def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     tool_diameter, tool_reach,
                                     obstacles=None, angular_tolerance=5.0,
@@ -2610,7 +2647,9 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     volume_tolerance=1e-7,
                                     holder_diameter=0.0,
                                     holder_length=0.0,
-                                    holder_radial_clearance=0.5):
+                                    holder_radial_clearance=0.5,
+                                    tool_profile="flat",
+                                    corner_radius=0.0):
     """Screen planar face centres for straight axial cutter access.
 
     This is a preliminary 3-axis-style accessibility screen, not CAM
@@ -2626,10 +2665,17 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         float, (tool_diameter, tool_reach, angular_tolerance,
                 radial_clearance, volume_tolerance, holder_diameter,
                 holder_length, holder_radial_clearance))
+    profile = str(tool_profile).strip().lower().replace("_", "-")
+    corner = float(corner_radius)
+    if profile not in ("flat", "ball", "bullnose"):
+        raise ValueError("Cutter profile must be flat, ball or bullnose.")
     if (diameter <= 0 or reach <= 0 or angle < 0 or angle >= 90 or
-            clearance < 0 or tolerance < 0 or holder_dia < 0 or
+            clearance < 0 or tolerance < 0 or holder_dia < 0 or corner < 0 or
             holder_len < 0 or holder_clearance < 0 or
-            ((holder_dia == 0) != (holder_len == 0))):
+            ((holder_dia == 0) != (holder_len == 0)) or
+            (profile == "ball" and reach < 0.5 * diameter) or
+            (profile == "bullnose" and not (0 < corner < 0.5 * diameter)) or
+            (profile != "bullnose" and corner != 0))):
         raise ValueError("Tool diameter/reach must be positive; holder diameter and length must both be zero or both positive; clearances cannot be negative.")
     obstacles_list, seen = [], set()
     def collect(obj):
@@ -2680,7 +2726,14 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             skipped += 1
             continue
         start = centre - direction * reach
-        cutter = Part.makeCylinder(radius, reach, start, direction)
+        try:
+            cutter = _make_cutter_access_envelope(
+                direction, centre, reach, radius, profile, corner)
+        except Exception as exc:
+            skipped += 1
+            report.append("Face {}: cutter envelope unavailable ({}).".format(
+                index, exc))
+            continue
         if cutter.isNull() or not cutter.isValid():
             skipped += 1
             report.append("Face {}: cutter envelope could not be created.".format(index))
@@ -2770,6 +2823,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("ApproachDirection", "App::PropertyVector", direction),
         ("ToolDiameter", "App::PropertyLength", diameter),
         ("ToolReach", "App::PropertyLength", reach),
+        ("ToolProfile", "App::PropertyEnumeration", profile),
+        ("CornerRadius", "App::PropertyLength", corner),
         ("AngularTolerance", "App::PropertyAngle", angle),
         ("RadialClearance", "App::PropertyLength", clearance),
         ("HolderDiameter", "App::PropertyLength", holder_dia),
@@ -2798,7 +2853,8 @@ def analyze_planar_machining_directions(
         doc, source_obj, directions, tool_diameter, tool_reach,
         obstacles=None, angular_tolerance=5.0, radial_clearance=0.5,
         holder_diameter=0.0, holder_length=0.0,
-        holder_radial_clearance=0.5, volume_tolerance=1e-7):
+        holder_radial_clearance=0.5, volume_tolerance=1e-7,
+        tool_profile="flat", corner_radius=0.0):
     """Screen planar-face access from multiple independent tool directions.
 
     Each direction gets a full cutter/optional-holder corridor report. This
@@ -2830,7 +2886,7 @@ def analyze_planar_machining_directions(
                 doc, source_obj, direction, tool_diameter, tool_reach,
                 obstacles, angular_tolerance, radial_clearance,
                 volume_tolerance, holder_diameter, holder_length,
-                holder_radial_clearance)
+                holder_radial_clearance, tool_profile, corner_radius)
             child.Label = "Machining access — direction {} ({:.3f}, {:.3f}, {:.3f})".format(
                 index, direction.x, direction.y, direction.z)
             parent.addObject(child)
