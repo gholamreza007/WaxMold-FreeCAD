@@ -36,8 +36,10 @@ def _sample_face(face, divisions):
     return samples
 
 
-def _ray_is_occluded(shape, point, direction, epsilon, ray_length):
-    start = point + direction * epsilon
+def _ray_is_occluded(shape, point, normal, direction, epsilon, ray_length):
+    # Move just outside the sampled face before casting. This avoids rays
+    # coincident with side faces when the pull vector is tangent to them.
+    start = point + normal * (2.0 * epsilon) + direction * epsilon
     end = start + direction * ray_length
     ray = Part.makeLine(start, end)
     section = shape.section(ray)
@@ -74,9 +76,9 @@ def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
             dot = max(-1.0, min(1.0, normal.dot(axis)))
             if abs(dot) < 0.05:
                 near_parallel += 1
-            if _ray_is_occluded(shape, point, axis, epsilon, ray_length):
+            if _ray_is_occluded(shape, point, normal, axis, epsilon, ray_length):
                 plus_blocked += 1
-            if _ray_is_occluded(shape, point, axis.negative(), epsilon, ray_length):
+            if _ray_is_occluded(shape, point, normal, axis.negative(), epsilon, ray_length):
                 minus_blocked += 1
 
         count = len(samples)
