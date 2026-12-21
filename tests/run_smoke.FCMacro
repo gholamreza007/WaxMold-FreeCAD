@@ -502,8 +502,13 @@ try:
     clear_fixed = doc.addObject("Part::Feature", "TestClearSliderObstacle")
     clear_fixed.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
     clear_group.addObject(clear_fixed)
+    moving_only_clear_group = doc.addObject(
+        "App::DocumentObjectGroup", "TestMovingOnlyClearAssembly")
+    moving_only_clear_group.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+    moving_only_clear_group.CoreInsert = synthetic_core
+    moving_only_clear_group.addObject(synthetic_core)
     slider_motion_clear = analyze_slider_assembly_motion(
-        doc, moving_group, clear_group, 11, 3.0)
+        doc, moving_only_clear_group, clear_group, 11, 3.0)
     check(slider_motion_clear.AnalysisStatus == "clear-at-sampled-positions" and
           slider_motion_clear.CollisionEventCount == 0 and
           slider_motion_clear.MinimumSampledClearance.Value >= 4.0,
