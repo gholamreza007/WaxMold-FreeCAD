@@ -215,6 +215,9 @@ def create_slider_guide_rods(doc, core_obj, guide_diameter=6.0,
     group.GuideLength = guide_length
     group.addProperty("App::PropertyVector", "GuideAxis", "WaxMold")
     group.GuideAxis = axis
+    guide_spacing = (u_max - u_min) + diameter + 2.0 * margin
+    group.addProperty("App::PropertyLength", "GuideCenterlineSpacing", "WaxMold")
+    group.GuideCenterlineSpacing = guide_spacing
     group.addProperty("App::PropertyString", "GuideStatus", "WaxMold")
     group.GuideStatus = ("Conceptual solid guide-rod envelopes only; mating bores, "
                          "bushings, supports and fasteners are not generated.")
@@ -244,6 +247,12 @@ def create_slider_guide_rods(doc, core_obj, guide_diameter=6.0,
         rod.ComponentRole = "guide-rod"
         rod.addProperty("App::PropertyLength", "GuideDiameter", "WaxMold")
         rod.GuideDiameter = diameter
+        rod.addProperty("App::PropertyVector", "GuideAxis", "WaxMold")
+        rod.GuideAxis = axis
+        rod.addProperty("App::PropertyVector", "CenterlinePoint", "WaxMold")
+        rod.CenterlinePoint = base
+        rod.addProperty("App::PropertyLength", "GuideLength", "WaxMold")
+        rod.GuideLength = guide_length
         rod.addProperty("App::PropertyLength", "CoreSeparation", "WaxMold")
         rod.CoreSeparation = separation
         group.addObject(rod)
@@ -585,6 +594,10 @@ def create_slider_stop_collars(doc, guide_group, collar_width=8.0,
         obj.StopCollarSet = group
         obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
         obj.GuideLayout = guide_group
+        obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+        obj.ComponentRole = "stop-collar"
+        obj.addProperty("App::PropertyLength", "RodRadialClearance", "WaxMold")
+        obj.RodRadialClearance = clearance
         obj.addProperty("App::PropertyLength", "CollarWidth", "WaxMold")
         obj.CollarWidth = width
         obj.addProperty("App::PropertyLength", "InnerDiameter", "WaxMold")
@@ -699,6 +712,10 @@ def create_split_slider_stop_collars(doc, guide_group, collar_width=8.0,
         collar_obj.StopCollarSet = group
         collar_obj.addProperty("App::PropertyLink", "GuideLayout", "WaxMold")
         collar_obj.GuideLayout = guide_group
+        collar_obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+        collar_obj.ComponentRole = "split-stop-collar"
+        collar_obj.addProperty("App::PropertyLength", "RodRadialClearance", "WaxMold")
+        collar_obj.RodRadialClearance = clearance
         group.addObject(collar_obj)
         collars.append(collar_obj)
 
@@ -805,6 +822,8 @@ def create_core_mount_carriage(doc, carriage_obj, bolt_diameter=5.0,
     obj.Label = "Carriage plate with core-mount pattern — {}".format(core_obj.Label)
     obj.Shape = result
     obj.ViewObject.ShapeColor = (0.48, 0.64, 0.76)
+    obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+    obj.ComponentRole = "core-mount-carriage"
     for prop, typ, value in (
         ("BaseCarriage", "App::PropertyLink", carriage_obj),
         ("GuideLayout", "App::PropertyLink", layout),
@@ -899,6 +918,8 @@ def create_core_mount_flange(doc, mount_carriage_obj, flange_thickness=8.0,
     obj.Label = "Core-mount flange — {}".format(core_obj.Label)
     obj.Shape = result
     obj.ViewObject.ShapeColor = (0.72, 0.62, 0.42)
+    obj.addProperty("App::PropertyString", "ComponentRole", "WaxMold")
+    obj.ComponentRole = "core-mount-flange"
     for prop, typ, value in (
         ("MountCarriage", "App::PropertyLink", mount_carriage_obj),
         ("BaseCarriage", "App::PropertyLink", base),
@@ -1070,6 +1091,93 @@ def _flatten_group_shapes(group_obj):
 
 
 
+def analyze_slider_guide_alignment(doc, guide_group,
+                                   angular_tolerance_degrees=0.1,
+                                   spacing_tolerance=0.05):
+    """Validate the two generated guide rods against their common layout datum."""
+    if guide_group is None or not hasattr(guide_group, "GuideAxis"):
+        raise ValueError("Select a WaxMold slider guide layout.")
+    rods = [item for item in getattr(guide_group, "Group", [])
+            if getattr(item, "ComponentRole", "") == "guide-rod"]
+    if len(rods) != 2:
+        raise ValueError("Guide layout must contain exactly two tagged guide rods.")
+    angular_tol = float(angular_tolerance_degrees)
+    spacing_tol = float(spacing_tolerance)
+    if angular_tol < 0 or spacing_tol < 0:
+        raise ValueError("Alignment tolerances cannot be negative.")
+    layout_axis = normalized(guide_group.GuideAxis)
+    axes = [normalized(rod.GuideAxis) for rod in rods]
+    axis_deviations = []
+    for axis in axes:
+        dot = max(-1.0, min(1.0, abs(axis.dot(layout_axis))))
+        axis_deviations.append(math.degrees(math.acos(dot)))
+    rod_dot = max(-1.0, min(1.0, abs(axes[0].dot(axes[1]))))
+    mutual_angle = math.degrees(math.acos(rod_dot))
+    average_axis = axes[0] + axes[1]
+    if average_axis.Length <= 1e-9:
+        average_axis = layout_axis
+    else:
+        average_axis.normalize()
+    delta = rods[1].CenterlinePoint - rods[0].CenterlinePoint
+    measured_spacing = (delta - average_axis * delta.dot(average_axis)).Length
+    expected_spacing = float(guide_group.GuideCenterlineSpacing.Value)
+    spacing_error = abs(measured_spacing - expected_spacing)
+    geometry_errors = []
+    for rod in rods:
+        shape = rod.Shape
+        if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
+            geometry_errors.append("{}: invalid or non-single-solid geometry".format(rod.Label))
+            continue
+        axis = normalized(rod.GuideAxis)
+        projections = [vertex.Point.dot(axis) for vertex in shape.Vertexes]
+        measured_length = max(projections) - min(projections)
+        if abs(measured_length - float(rod.GuideLength.Value)) > 1e-4:
+            geometry_errors.append("{}: geometry length differs from stored guide length".format(rod.Label))
+        expected_volume = (3.141592653589793 *
+                           (0.5 * float(rod.GuideDiameter.Value)) ** 2 *
+                           float(rod.GuideLength.Value))
+        if abs(shape.Volume - expected_volume) > max(1e-5, expected_volume * 1e-6):
+            geometry_errors.append("{}: geometry volume differs from nominal cylinder".format(rod.Label))
+    if max(axis_deviations + [mutual_angle]) > angular_tol:
+        status = "angular-misalignment"
+    elif spacing_error > spacing_tol:
+        status = "centerline-spacing-mismatch"
+    elif geometry_errors:
+        status = "geometry-metadata-mismatch"
+    else:
+        status = "aligned-within-configured-tolerances"
+    report = [
+        "Mutual rod angle: {:.6f} deg".format(mutual_angle),
+        "Maximum deviation from layout axis: {:.6f} deg".format(max(axis_deviations)),
+        "Measured centerline spacing: {:.6f} mm".format(measured_spacing),
+        "Expected centerline spacing: {:.6f} mm".format(expected_spacing),
+        "Centerline spacing error: {:.6f} mm".format(spacing_error),
+    ] + geometry_errors
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldGuideAlignmentReport")
+    result.Label = "Slider guide alignment report"
+    for prop, typ, value in (
+        ("GuideLayout", "App::PropertyLink", guide_group),
+        ("RodCount", "App::PropertyInteger", len(rods)),
+        ("AngularToleranceDegrees", "App::PropertyFloat", angular_tol),
+        ("SpacingTolerance", "App::PropertyLength", spacing_tol),
+        ("MutualRodAngleDegrees", "App::PropertyFloat", mutual_angle),
+        ("MaximumAxisDeviationDegrees", "App::PropertyFloat", max(axis_deviations)),
+        ("MeasuredCenterlineSpacing", "App::PropertyLength", measured_spacing),
+        ("ExpectedCenterlineSpacing", "App::PropertyLength", expected_spacing),
+        ("CenterlineSpacingError", "App::PropertyLength", spacing_error),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Checks generated guide-rod metadata and nominal cylindrical geometry only; it does not inspect installed mounting distortion, bearing alignment, thermal movement or loaded deflection."),
+    ):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    doc.recompute()
+    return result
+
+
+
+
 def analyze_slider_hardware_interference(doc, component_groups,
                                          required_clearance=0.0,
                                          volume_tolerance=1e-7):
@@ -1151,6 +1259,20 @@ def analyze_slider_hardware_interference(doc, component_groups,
                         and getattr(rod, "GuideLayout", None) is not None):
                     pair_clearance = float(carriage.GuideBoreRadialClearance.Value)
                     clearance_basis = "designed-rod-to-carriage-bore-fit"
+            elif roles in ({"guide-rod", "stop-collar"},
+                           {"guide-rod", "split-stop-collar"}):
+                rod = first if first_role == "guide-rod" else second
+                collar = first if first_role in ("stop-collar", "split-stop-collar") else second
+                if (getattr(rod, "GuideLayout", None) == getattr(collar, "GuideLayout", None)
+                        and getattr(rod, "GuideLayout", None) is not None):
+                    pair_clearance = float(collar.RodRadialClearance.Value)
+                    clearance_basis = "designed-guide-rod-to-stop-collar-fit"
+            elif roles == {"core-mount-flange", "core-mount-carriage"}:
+                flange = first if first_role == "core-mount-flange" else second
+                carriage = first if first_role == "core-mount-carriage" else second
+                if getattr(flange, "MountCarriage", None) == carriage:
+                    pair_clearance = 0.0
+                    clearance_basis = "designed-flange-to-carriage-contact"
             boolean_ok = True
             try:
                 common = first.Shape.common(second.Shape)
