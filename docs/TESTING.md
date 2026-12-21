@@ -15,7 +15,7 @@ The macro checks:
 - Parting-plane preview, source-pattern association, and B-rep silhouette edge candidate generation. It also passes a positioned plane into mold generation and checks the retained source link and valid halves.
 - Two-plate blank Boolean operations, split-volume conservation, non-overlap and explicit split distance.
 - Shrinkage arithmetic and uniform geometry scaling about the shape centre.
-- Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate and swept-envelope collision/clearance checks.
+- Core-action planning metadata, a planar core/travel-envelope proposal, guide rods, rear retainer, two-bore carriage plate, two plain guide bushings and swept-envelope collision/clearance checks.
 - Cylindrical feed primitive creation.
 
 ## Manual GUI smoke test
@@ -29,7 +29,9 @@ The macro checks:
 8. Run **Find Silhouette Edge Candidates** and inspect the highlighted B-rep edges.
 9. Run **Create Experimental Mold Blank** with conservative dimensions.
 10. To use a specific plane proposal, select both the source pattern and its WaxMold parting-plane object, then run **Create Mold Blank from Parting Plane**. Confirm generated objects appear and the source pattern was not changed.
-11. For a generated planar core, select the core and run **Create Slider Guide Rod Layout**; enter rod diameter, lateral margin and engagement length. Inspect the two conceptual guide rods and their clearances.\n12. Select the guide-layout group and run **Create Slider Rear Retainer Plate**; enter plate thickness and margins, then inspect the rear cross-plate.\n13. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
+11. For a generated planar core, select the core and run **Create Slider Guide Rod Layout**; enter rod diameter, lateral margin and engagement length. Inspect the two conceptual guide rods and their clearances.
+12. Select the guide-layout group and run **Create Slider Rear Retainer Plate**; enter plate thickness and margins, then inspect the rear cross-plate.
+14. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
 
 ## Automated testing status
 The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions compiles the workbench Python files only; syntax success does not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
@@ -46,3 +48,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - No wax-flow, pressure, thermal, solidification or structural simulation is implemented.
 
 - The carriage is a conceptual cross-plate with two guide bores. Core attachment bolts, bushings, load rating and stress/deflection verification are not implemented.
+
+- **Create Slider Guide Bushings**: select the generated carriage plate and enter radial running clearance to the rod, radial clearance to the carriage bore and optional axial extension. The result is a pair of conceptual annular bushings, not a production bearing specification.
