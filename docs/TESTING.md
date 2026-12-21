@@ -28,7 +28,8 @@ The macro checks:
 7. Run **Create Parting Plane Proposal**, enter a distance from the pull-side minimum, and inspect its position and normal.
 8. Run **Find Silhouette Edge Candidates** and inspect the highlighted B-rep edges.
 9. Run **Create Experimental Mold Blank** with conservative dimensions.
-10. To use a specific plane proposal, select both the source pattern and its WaxMold parting-plane object, then run **Create Mold Blank from Parting Plane**. Confirm generated objects appear and the source pattern was not changed.\n11. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
+10. To use a specific plane proposal, select both the source pattern and its WaxMold parting-plane object, then run **Create Mold Blank from Parting Plane**. Confirm generated objects appear and the source pattern was not changed.
+11. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
 
 ## Automated testing status
 The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions compiles the workbench Python files only; syntax success does not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
