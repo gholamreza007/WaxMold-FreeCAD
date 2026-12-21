@@ -2901,7 +2901,7 @@ class RankAutomaticPullDirectionsCommand:
     def GetResources(self):
         return {
             "MenuText": "Rank Automatic Pull Directions",
-            "ToolTip": "Evaluate world axes and every planar face normal without a fixed candidate cap",
+            "ToolTip": "Evaluate world axes and normals from every planar and curved face without a fixed candidate cap",
             "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
         }
 
@@ -2927,8 +2927,8 @@ class RankAutomaticPullDirectionsCommand:
             best = ranked[0]
             lines = [
                 "Candidate directions evaluated: {}".format(len(ranked)),
-                "Planar faces used to derive directions: {}".format(
-                    best["planar_face_count_used"]),
+                "Pattern faces used to derive directions: {}".format(
+                    best["face_count_used"]),
                 "Surface samples per parameter axis: {}".format(samples),
                 "",
             ]
