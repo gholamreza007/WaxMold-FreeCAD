@@ -75,8 +75,23 @@ def create_planar_face_core(doc, source_obj, face, travel_direction,
     core_obj.Travel = stroke
     core_obj.addProperty("App::PropertyLength", "Clearance", "WaxMold")
     core_obj.Clearance = gap
+    core_obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    core_obj.SourcePattern = source_obj
+    core_obj.addProperty("App::PropertyString", "SourceFaceName", "WaxMold")
+    core_obj.SourceFaceName = str(getattr(face, "Tag", "SelectedFace"))
     core_obj.addProperty("App::PropertyString", "GenerationStatus", "WaxMold")
     core_obj.GenerationStatus = "Planar-face prism; shutoff and retention design required"
+    core_obj.ViewObject.ShapeColor = (0.82, 0.78, 0.62)
+
+    # Record geometric interference of the swept volume with the pattern.
+    # A non-zero value is a hard warning for the proposed travel direction.
+    interference = envelope_shape.common(source_obj.Shape)
+    collision_volume = float(interference.Volume) if not interference.isNull() else 0.0
+    core_obj.addProperty("App::PropertyVolume", "TravelInterferenceVolume", "WaxMold")
+    core_obj.TravelInterferenceVolume = collision_volume
+    core_obj.addProperty("App::PropertyString", "TravelCheck", "WaxMold")
+    core_obj.TravelCheck = ("INTERFERENCE — review direction/clearance" if collision_volume > 1e-6
+                            else "No volumetric interference detected by Boolean common")
 
     envelope = doc.addObject("Part::Feature", "WaxMoldCoreTravelEnvelope")
     envelope.Label = "Core travel envelope — {}".format(name)
