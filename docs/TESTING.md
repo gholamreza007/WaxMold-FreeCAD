@@ -199,3 +199,5 @@ The macro must be executed inside FreeCAD 1.0.x. GitHub Actions only compiles Py
 - Verify that the optimizer records path counts and nonnegative inter-path transfer reduction, and that path endpoint reversal preserves vector-list and wire geometry consistency.
 
 - Specialty tool profile smoke checks: drill and spot-drill cones, chamfer cone, lollipop spherical head/neck, dovetail frustum/neck, T-slot head/neck and tap cylinder must all produce valid nominal B-rep solids.
+
+- Verify that an explicit face-index/thread-designation assignment creates a tapping centerline with matching thread designation and pitch metadata; this is not a synchronized tapping cycle.
