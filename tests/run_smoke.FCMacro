@@ -396,6 +396,14 @@ try:
           motion_setup_test.MechanicalMinimum.Value == 0.5 and
           motion_setup_test.MechanicalMaximum.Value == 9.5,
           "Slider motion setup should preserve mechanical limits and operating positions")
+
+    invalid_motion_setup_rejected = False
+    try:
+        create_slider_motion_setup(doc, synthetic_core, 1.0, 9.8, 0.5, 9.5)
+    except ValueError:
+        invalid_motion_setup_rejected = True
+    check(invalid_motion_setup_rejected,
+          "Slider motion setup should reject operating positions outside mechanical limits")
     slider_motion_configured = analyze_slider_assembly_motion(
         doc, moving_group, fixed_group, 9, 0.0, motion_setup=motion_setup_test)
     check(slider_motion_configured.AnalysisStatus == "collision" and
