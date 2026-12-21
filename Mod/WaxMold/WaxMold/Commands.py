@@ -1338,6 +1338,16 @@ class AnalyzeCylindricalMachiningFeaturesCommand:
                 "Deep-bore minimum length/diameter ratio:", 1.0, 0.0, 1000.0, 2)
             if not ok:
                 return
+            tool_dia, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Cylindrical features",
+                "Cutter diameter for bore-fit check (mm; 0 disables):", 0.0, 0.0, 500.0, 2)
+            if not ok:
+                return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Cylindrical features",
+                "Radial clearance (mm):", 0.0, 0.0, 50.0, 2)
+            if not ok:
+                return
             angle, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Cylindrical features",
                 "Cylinder-normal angular tolerance (degrees):",
@@ -1345,13 +1355,15 @@ class AnalyzeCylindricalMachiningFeaturesCommand:
             if not ok:
                 return
             result = analyze_cylindrical_machining_features(
-                App.ActiveDocument, source, ratio, angle)
+                App.ActiveDocument, source, ratio, angle,
+                tool_dia if tool_dia > 0 else None, clearance)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Cylindrical features",
                 "Status: {}\\nCylindrical faces: {}\\nProbable bores: {}\\nDeep-bore candidates: {}\\nSkipped: {}\\n\\n".format(
                     result.AnalysisStatus, result.CylindricalFaceCount,
                     result.ProbableBoreCount, result.DeepBoreCandidateCount,
-                    result.SkippedFaceCount) +
+                    result.ProbableBlindHoleCount, result.ProbableThroughHoleCount,
+                    result.ToolTooLargeBoreCount, result.SkippedFaceCount) +
                 "\\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
