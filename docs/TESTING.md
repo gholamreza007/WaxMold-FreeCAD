@@ -113,3 +113,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Six-direction tool-neck screening**: the smoke macro repeats a two-axis comparison with a known neck obstacle and checks that neck parameters reach each child report and at least one direction reports a neck-blocked face. The macro has not been executed in FreeCAD in this development session.
+
+
+## Neck-to-part interference
+- The smoke macro creates a blind pocket and uses a deliberately short exposed cutter reach with an oversized neck. The neck must be reported as interfering with the finished pocket walls. Cutter-to-source overlap is deliberately not classified as a collision because that volume represents material to be removed.
