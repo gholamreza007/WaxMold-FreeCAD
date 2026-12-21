@@ -786,7 +786,7 @@ class AnalyzeSliderAssemblyMotionCommand:
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
-        return (App.ActiveDocument is not None and len(selected) == 3 and
+        return (App.ActiveDocument is not None and len(selected) in (3, 4) and
                 sum(1 for obj in selected if hasattr(obj, "Group")) == 2 and
                 sum(1 for obj in selected if hasattr(obj, "TravelDirection") and
                     hasattr(obj, "Travel")) == 1)
@@ -797,8 +797,10 @@ class AnalyzeSliderAssemblyMotionCommand:
             groups = [obj for obj in selected if hasattr(obj, "Group")]
             cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
                      hasattr(obj, "Travel")]
-            if len(groups) != 2 or len(cores) != 1:
-                raise ValueError("Select two document groups and one generated WaxMold core.")
+            setups = [obj for obj in selected if hasattr(obj, "HomePosition") and
+                      hasattr(obj, "WorkingPosition")]
+            if len(groups) != 2 or len(cores) != 1 or len(setups) > 1:
+                raise ValueError("Select two groups, one generated core and optionally one motion setup.")
             core = cores[0]
             moving_label, ok = QtGui.QInputDialog.getItem(
                 None, "WaxMold — Slider motion",
@@ -823,8 +825,10 @@ class AnalyzeSliderAssemblyMotionCommand:
                 "Required minimum clearance (mm):", 0.0, 0.0, 100.0, 3)
             if not ok:
                 return
+            setup = setups[0] if setups else None
             result = analyze_slider_assembly_motion(
-                App.ActiveDocument, moving, fixed, samples, clearance)
+                App.ActiveDocument, moving, fixed, samples, clearance,
+                motion_setup=setup)
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider motion",
