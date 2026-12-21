@@ -2656,7 +2656,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
                                     flute_length=None,
                                     shank_diameter=0.0,
                                     shank_radial_clearance=0.5,
-                                    shank_transition_length=0.0):
+                                    shank_transition_length=0.0,
+                                    neck_transition_length=0.0):
     """Screen planar face centres for straight axial cutter access.
 
     This is a preliminary 3-axis-style accessibility screen, not CAM
@@ -2679,6 +2680,7 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
     flute_len = reach if flute_length is None else float(flute_length)
     shank_dia, shank_clearance = map(float, (shank_diameter, shank_radial_clearance))
     transition_len = float(shank_transition_length)
+    neck_transition_len = float(neck_transition_length)
     shank_len = reach - flute_len - transition_len
     if profile not in ("flat", "ball", "bullnose"):
         raise ValueError("Cutter profile must be flat, ball or bullnose.")
@@ -2686,6 +2688,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             clearance < 0 or tolerance < 0 or holder_dia < 0 or corner < 0 or
             holder_len < 0 or holder_clearance < 0 or
             neck_dia < 0 or neck_len < 0 or neck_clearance < 0 or
+            neck_transition_len < 0 or neck_transition_len > neck_len or
+            (neck_transition_len > 1e-7 and neck_dia <= 0) or
             flute_len <= 0 or flute_len > reach or
             shank_dia < 0 or shank_clearance < 0 or transition_len < 0 or
             (shank_len > 1e-7 and shank_dia <= 0) or
@@ -2817,8 +2821,18 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             if neck_dia > 0 and neck_len > 0:
                 try:
                     neck_start = start - direction * neck_len
-                    neck_envelope = Part.makeCylinder(
-                        neck_radius, neck_len, neck_start, direction)
+                    neck_cyl_len = neck_len - neck_transition_len
+                    neck_parts = []
+                    if neck_cyl_len > 1e-7:
+                        neck_parts.append(Part.makeCylinder(
+                            neck_radius, neck_cyl_len, neck_start, direction))
+                    if neck_transition_len > 1e-7:
+                        taper_start = neck_start + direction * neck_cyl_len
+                        neck_parts.append(Part.makeCone(
+                            neck_radius, shank_radius, neck_transition_len,
+                            taper_start, direction))
+                    neck_envelope = (Part.makeCompound(neck_parts)
+                                     if len(neck_parts) > 1 else neck_parts[0])
                     if neck_envelope.isNull() or not neck_envelope.isValid():
                         raise ValueError("invalid neck envelope")
                     neck_envelopes.append(neck_envelope)
@@ -3098,6 +3112,9 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("HolderRadialClearance", "App::PropertyLength", holder_clearance),
         ("NeckDiameter", "App::PropertyLength", neck_dia),
         ("NeckLength", "App::PropertyLength", neck_len),
+        ("NeckTransitionLength", "App::PropertyLength", neck_transition_len),
+        ("NeckCylindricalLength", "App::PropertyLength",
+         max(0.0, neck_len - neck_transition_len)),
         ("NeckRadialClearance", "App::PropertyLength", neck_clearance),
         ("NeckBlockedFaceCount", "App::PropertyInteger", neck_blocked),
         ("NeckBlockedSampleCount", "App::PropertyInteger", neck_blocked_samples),
@@ -3134,7 +3151,7 @@ def analyze_planar_machining_directions(
         tool_profile="flat", corner_radius=0.0,
         neck_diameter=0.0, neck_length=0.0, neck_radial_clearance=0.5,
         flute_length=None, shank_diameter=0.0, shank_radial_clearance=0.5,
-        shank_transition_length=0.0):
+        shank_transition_length=0.0, neck_transition_length=0.0):
     """Screen planar-face access from multiple independent tool directions.
 
     Each direction gets a full cutter/optional-holder corridor report. This
@@ -3171,7 +3188,7 @@ def analyze_planar_machining_directions(
                 holder_radial_clearance, tool_profile, corner_radius,
                 neck_diameter, neck_length, neck_radial_clearance,
                 flute_length, shank_diameter, shank_radial_clearance,
-                shank_transition_length)
+                shank_transition_length, neck_transition_length)
             child.Label = "Machining access — direction {} ({:.3f}, {:.3f}, {:.3f})".format(
                 index, direction.x, direction.y, direction.z)
             parent.addObject(child)
@@ -3209,6 +3226,9 @@ def analyze_planar_machining_directions(
         ("ShankBlockedFaceCountTotal", "App::PropertyInteger", shank_blocked_total),
         ("ShankBlockedSampleCountTotal", "App::PropertyInteger", shank_blocked_samples_total),
         ("ShankTransitionLength", "App::PropertyLength", float(shank_transition_length)),
+        ("NeckTransitionLength", "App::PropertyLength", float(neck_transition_length)),
+        ("NeckCylindricalLength", "App::PropertyLength",
+         max(0.0, float(neck_length) - float(neck_transition_length))),
         ("ShankTransitionBlockedFaceCountTotal", "App::PropertyInteger",
          sum(int(item.ShankTransitionBlockedFaceCount) for item in reports)),
         ("ShankTransitionBlockedSampleCountTotal", "App::PropertyInteger",
