@@ -487,6 +487,21 @@ try:
           machining_holder_blocked.BlockedFaceCount >= 1,
           "Planar machining access should detect a holder collision behind the cutter")
 
+    # Non-flat cutter profiles: ball-nose and bullnose envelopes must
+    # construct valid B-reps and retain the same accessible top-face result.
+    machining_ball = analyze_planar_machining_access(
+        doc, machining_source, App.Vector(0, 0, -1), 2.0, 10.0,
+        [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "ball", 0.0)
+    check(machining_ball.AccessibleFaceCount >= 1 and
+          machining_ball.ToolProfile == "ball",
+          "Ball-nose cutter envelope should be valid for planar access screening")
+    machining_bullnose = analyze_planar_machining_access(
+        doc, machining_source, App.Vector(0, 0, -1), 4.0, 10.0,
+        [], 5.0, 0.0, 1e-7, 0.0, 0.0, 0.0, "bullnose", 0.5)
+    check(machining_bullnose.AccessibleFaceCount >= 1 and
+          machining_bullnose.ToolProfile == "bullnose",
+          "Bullnose cutter envelope should be valid for planar access screening")
+
     # Multi-direction machining smoke: the six principal axes should each
     # expose at least one planar face on a simple rectangular test solid.
     machining_directions = analyze_planar_machining_directions(
