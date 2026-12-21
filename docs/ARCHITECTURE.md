@@ -52,3 +52,5 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 - The core-mount bolt-center axial coordinate is tied to the actual carriage plate mid-plane (`max(core projection) + axial offset + half plate thickness`), not the midpoint of the core depth.
 
 - `create_core_mount_fasteners`: creates four separate schematic hex-head bolt solids and four separate hex-nut solids. Shanks span the flange and carriage plate and protrude beyond the nuts. The geometry is linked to the selected carriage/flange pair; threads, washers, preload, torque, locking and structural capacity are not modelled.
+
+- `analyze_slider_assembly_motion`: samples the complete moving group from zero to the generated core's travel distance and checks every moving leaf shape against every fixed-frame leaf shape at each sample. It records pair checks, collision volumes/markers, minimum sampled separation, first issue position and unavailable distance checks. This is discrete sampling, not a continuous swept-volume proof or dynamic/elastic/contact analysis.
