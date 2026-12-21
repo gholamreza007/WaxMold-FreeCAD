@@ -12,23 +12,45 @@ from .pull_direction import normalized, face_normal_at_center
 
 
 def _sample_face(face, divisions):
+    """Sample a trimmed face at cell centers and parameter-grid nodes.
+
+    Cell centers capture interior curvature; grid nodes add boundary and corner
+    coverage. Points outside the trimmed face are discarded using its topology.
+    """
     u0, u1, v0, v1 = face.ParameterRange
     samples = []
+    seen = set()
+
+    def add_sample(u, v):
+        try:
+            point = face.valueAt(u, v)
+            if not face.isInside(point, 1e-7, True):
+                return
+            normal = face.normalAt(u, v)
+            if normal.Length <= 1e-9:
+                return
+            normal.normalize()
+            key = (round(point.x, 10), round(point.y, 10),
+                   round(point.z, 10))
+            if key in seen:
+                return
+            seen.add(key)
+            samples.append((point, normal))
+        except Exception:
+            return
+
     for iu in range(divisions):
         u = u0 + (u1 - u0) * (iu + 0.5) / divisions
         for iv in range(divisions):
             v = v0 + (v1 - v0) * (iv + 0.5) / divisions
-            try:
-                point = face.valueAt(u, v)
-                if not face.isInside(point, 1e-7, True):
-                    continue
-                normal = face.normalAt(u, v)
-                if normal.Length <= 1e-9:
-                    continue
-                normal.normalize()
-                samples.append((point, normal))
-            except Exception:
-                continue
+            add_sample(u, v)
+
+    for iu in range(divisions + 1):
+        u = u0 + (u1 - u0) * iu / divisions
+        for iv in range(divisions + 1):
+            v = v0 + (v1 - v0) * iv / divisions
+            add_sample(u, v)
+
     if not samples:
         point = face.CenterOfMass
         normal = face_normal_at_center(face)
