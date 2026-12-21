@@ -18,7 +18,7 @@ from WaxMold.draft_analysis import analyze_draft
 from WaxMold.undercut_analysis import (
     analyze_undercuts, create_undercut_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
-    propose_side_action_directions)
+    propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
@@ -117,6 +117,20 @@ try:
     check(all(item.Shape.isValid() and item.SourcePattern == pattern and
               item.FaceCount > 0 for item in region_objects),
           "Each region review object should be valid and source-linked")
+
+    measured_span = measure_region_vertex_span(
+        pattern.Shape, [side_face_index], App.Vector(1, 0, 0))
+    check(measured_span["span"] > 0 and measured_span["vertex_count"] >= 4,
+          "Region vertex-projected extent should measure the selected planar face")
+    side_region_object = next(
+        item for item in region_objects
+        if item.RegionId == 1 and item.DirectionAssessment == "review-direction-only"
+    ) if any(item.RegionId == 1 and item.DirectionAssessment == "review-direction-only"
+             for item in region_objects) else None
+    check(all(hasattr(item, "VertexProjectedSpanMm") and
+              hasattr(item, "ExtentAssessment") for item in region_objects),
+          "Every region review object should state whether a vertex span was measured")
+
 
     plane, proposal = create_parting_plane(doc, pattern.Shape, App.Vector(0, 0, 1))
     check(not plane.Shape.isNull() and plane.Shape.isValid(),
