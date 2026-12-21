@@ -154,13 +154,17 @@ class CreateMoldBlankCommand:
             thickness, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Extra plate thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
             if not ok:
                 return
-            split_fraction, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", "Split position fraction (0.01–0.99):", 0.5, 0.01, 0.99, 2)
+            pattern_depth = obj.Shape.BoundBox.DiagonalLength
+            split_distance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold", "Split distance from pull-side minimum (mm):",
+                pattern_depth * 0.5, 0.001, max(pattern_depth - 0.001, 0.002), 3)
             if not ok:
                 return
-            create_two_plate_blank(App.ActiveDocument, obj, direction, margin, thickness, split_fraction)
+            create_two_plate_blank(App.ActiveDocument, obj, direction, margin,
+                                   thickness, 0.5, split_distance=split_distance)
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
-            QtGui.QMessageBox.information(None, "WaxMold", "Two mold halves created with separate pattern-half cuts. Split position is a fraction of projected pattern depth, not an optimized parting surface. Review cavity continuity, clearances and mold opening.")
+            QtGui.QMessageBox.information(None, "WaxMold", "Two mold halves created with separate pattern-half cuts. Split distance is measured from the minimum coordinate in the local pull frame. The plane remains perpendicular to the pull direction; inspect cavity continuity, clearances and mold opening.")
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold", str(exc))
 
