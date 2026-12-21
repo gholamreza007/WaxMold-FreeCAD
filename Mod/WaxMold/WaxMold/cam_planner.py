@@ -1,0 +1,569 @@
+"""Generic geometry-driven CAM planning for WaxMold.
+
+All dimensions are user/tool-library supplied. This module creates candidate
+surface-finishing paths and geometric stock-removal estimates. It intentionally
+does not emit machine-specific NC code or claim cutting-process validation.
+"""
+import math
+import FreeCAD as App
+import Part
+
+from .machining_suite import fibonacci_sphere_directions
+from .core_geometry import (
+    analyze_cylindrical_machining_features,
+    analyze_narrow_machining_gaps,
+    analyze_internal_radius_candidates,
+    _make_translation_swept_envelope,
+)
+
+TOOL_KINDS = (
+    "flat-endmill", "ball-endmill", "bullnose-endmill", "drill",
+    "reamer", "tap", "chamfer-mill", "lollipop", "dovetail",
+    "t-slot", "spot-drill"
+)
+
+
+def _add_property(obj, kind, name, value, group="WaxMold"):
+    if not hasattr(obj, name):
+        obj.addProperty(kind, name, group)
+    setattr(obj, name, value)
+
+
+def create_tool_definition(doc, label, tool_kind, diameter, cutting_length,
+                           overall_reach, shank_diameter, flute_count=0,
+                           corner_radius=0.0, holder_diameter=0.0,
+                           holder_length=0.0, thread_designation="",
+                           tool_number=0, stepover_fraction=0.35,
+                           stepdown_fraction=0.5):
+    """Create a parametric, user-defined tool record; no vendor data is assumed."""
+    kind = str(tool_kind).strip().lower()
+    diameter, cutting_length, reach, shank = map(
+        float, (diameter, cutting_length, overall_reach, shank_diameter))
+    corner, holder_dia, holder_len = map(
+        float, (corner_radius, holder_diameter, holder_length))
+    stepover, stepdown = map(float, (stepover_fraction, stepdown_fraction))
+    if kind not in TOOL_KINDS:
+        raise ValueError("Unsupported tool kind: {}".format(kind))
+    if (diameter <= 0 or cutting_length <= 0 or reach < cutting_length or
+            shank <= 0 or flute_count < 0 or corner < 0 or
+            holder_dia < 0 or holder_len < 0 or
+            ((holder_dia == 0) != (holder_len == 0)) or
+            not 0 < stepover <= 0.9 or not 0 < stepdown <= 0.9):
+        raise ValueError("Invalid tool dimensions, holder pair or step fractions.")
+    if kind == "bullnose-endmill" and not 0 < corner < diameter * 0.5:
+        raise ValueError("Bullnose corner radius must be between zero and cutter radius.")
+    if kind != "bullnose-endmill" and corner != 0:
+        raise ValueError("Corner radius is only used for bullnose tools.")
+    if kind == "tap" and not str(thread_designation).strip():
+        raise ValueError("Tap definition requires a thread designation.")
+    obj = doc.addObject("App::FeaturePython", "WaxMoldToolDefinition")
+    obj.Label = str(label).strip() or kind
+    props = (
+        ("ToolKind", "App::PropertyEnumeration", kind),
+        ("Diameter", "App::PropertyLength", diameter),
+        ("CuttingLength", "App::PropertyLength", cutting_length),
+        ("OverallReach", "App::PropertyLength", reach),
+        ("ShankDiameter", "App::PropertyLength", shank),
+        ("FluteCount", "App::PropertyInteger", int(flute_count)),
+        ("CornerRadius", "App::PropertyLength", corner),
+        ("HolderDiameter", "App::PropertyLength", holder_dia),
+        ("HolderLength", "App::PropertyLength", holder_len),
+        ("ThreadDesignation", "App::PropertyString", str(thread_designation)),
+        ("ToolNumber", "App::PropertyInteger", int(tool_number)),
+        ("StepoverFraction", "App::PropertyFloat", stepover),
+        ("StepdownFraction", "App::PropertyFloat", stepdown),
+        ("GeometrySource", "App::PropertyString",
+         "User-defined nominal geometry; not a manufacturer catalogue record."),
+    )
+    for name, prop_type, value in props:
+        if prop_type == "App::PropertyEnumeration":
+            if not hasattr(obj, name):
+                obj.addProperty(prop_type, name, "WaxMold")
+            obj.addEnumeration(name, list(TOOL_KINDS))
+            setattr(obj, name, kind)
+        else:
+            _add_property(obj, prop_type, name, value)
+    doc.recompute()
+    return obj
+
+
+def validate_tool_definition(tool):
+    required = ("ToolKind", "Diameter", "CuttingLength", "OverallReach",
+                "ShankDiameter", "StepoverFraction", "StepdownFraction")
+    if tool is None or any(not hasattr(tool, item) for item in required):
+        raise ValueError("Select WaxMold tool-definition objects.")
+    kind = str(tool.ToolKind)
+    if kind not in TOOL_KINDS:
+        raise ValueError("Unknown tool kind on {}.".format(tool.Label))
+    if (float(tool.Diameter.Value) <= 0 or
+            float(tool.CuttingLength.Value) <= 0 or
+            float(tool.OverallReach.Value) < float(tool.CuttingLength.Value) or
+            float(tool.ShankDiameter.Value) <= 0):
+        raise ValueError("Tool {} has invalid dimensions.".format(tool.Label))
+    return tool
+
+
+def _tool_score(tool, feature_kind, feature):
+    kind = str(tool.ToolKind)
+    diameter = float(tool.Diameter.Value)
+    radius = float(tool.CornerRadius.Value) if hasattr(tool, "CornerRadius") else 0.0
+    if feature_kind == "planar-face":
+        allowed = ("flat-endmill", "ball-endmill", "bullnose-endmill")
+        return (100.0 - diameter * 0.001) if kind in allowed else None
+    if feature_kind == "curved-face":
+        return (100.0 - diameter * 0.001) if kind in (
+            "ball-endmill", "bullnose-endmill", "lollipop") else None
+    if feature_kind == "bore":
+        bore_dia = feature["diameter"]
+        if diameter >= bore_dia - 1e-7:
+            return None
+        if kind == "drill":
+            return 120.0 - abs(bore_dia - diameter) * 0.1
+        if kind == "reamer":
+            return 110.0 - abs(bore_dia - diameter) * 0.1
+        if kind == "tap" and tool.ThreadDesignation:
+            return 90.0
+        return None
+    if feature_kind == "internal-radius":
+        if kind not in ("ball-endmill", "bullnose-endmill", "lollipop"):
+            return None
+        if kind == "bullnose" and radius > feature["radius"]:
+            return None
+        if kind == "ball-endmill" and diameter * 0.5 > feature["radius"]:
+            return None
+        return 115.0 - diameter * 0.001
+    if feature_kind == "slot":
+        return 100.0 - diameter * 0.001 if kind == "flat-endmill" else None
+    return None
+
+
+def choose_tool_for_feature(tools, feature_kind, feature):
+    candidates = []
+    for tool in tools:
+        validate_tool_definition(tool)
+        score = _tool_score(tool, feature_kind, feature)
+        if score is not None:
+            candidates.append((score, tool))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1] if candidates else None
+
+
+def _face_normal(face, u, v):
+    normal = face.normalAt(u, v)
+    if normal.Length <= 1e-10:
+        raise ValueError("Face returned a zero normal.")
+    normal.normalize()
+    return normal
+
+
+def _sample_face_rows(face, sample_density, stepover):
+    u0, u1, v0, v1 = face.ParameterRange
+    nu = max(4, int(sample_density))
+    nv = max(4, int(sample_density))
+    rows = []
+    tolerance = max(1e-5, float(stepover) * 0.05)
+    for j in range(nv + 1):
+        v = v0 + (v1 - v0) * j / nv
+        row = []
+        for i in range(nu + 1):
+            u = u0 + (u1 - u0) * i / nu
+            try:
+                point = face.valueAt(u, v)
+                if face.isInside(point, tolerance, True):
+                    normal = _face_normal(face, u, v)
+                    row.append((point, normal, u, v))
+                else:
+                    row.append(None)
+            except Exception:
+                row.append(None)
+        segments, current = [], []
+        previous = None
+        for item in row:
+            if item is None:
+                if len(current) >= 2:
+                    segments.append(current)
+                current, previous = [], None
+                continue
+            if previous is not None and (item[0] - previous[0]).Length > max(stepover * 2.5, 1e-5):
+                if len(current) >= 2:
+                    segments.append(current)
+                current = []
+            current.append(item)
+            previous = item
+        if len(current) >= 2:
+            segments.append(current)
+        for segment in segments:
+            if j % 2:
+                segment.reverse()
+            rows.append(segment)
+    return rows
+
+
+def _is_planar(face):
+    return "Plane" in face.Surface.__class__.__name__
+
+
+def _feature_inventory(source_obj):
+    shape = source_obj.Shape
+    planar, curved, cylindrical, radii = [], [], [], []
+    for index, face in enumerate(shape.Faces, 1):
+        if _is_planar(face):
+            planar.append((index, face))
+        else:
+            curved.append((index, face))
+        surface = face.Surface
+        if all(hasattr(surface, key) for key in ("Radius", "Axis", "Center")):
+            try:
+                sample = face.valueAt(
+                    0.5 * (face.ParameterRange[0] + face.ParameterRange[1]),
+                    0.5 * (face.ParameterRange[2] + face.ParameterRange[3]))
+                normal = _face_normal(face,
+                    0.5 * (face.ParameterRange[0] + face.ParameterRange[1]),
+                    0.5 * (face.ParameterRange[2] + face.ParameterRange[3]))
+                axis = surface.Axis
+                radial = sample - surface.Center
+                radial = radial - axis * radial.dot(axis)
+                if radial.Length > 1e-8:
+                    radial.normalize()
+                    if normal.dot(radial) < 0:
+                        cylindrical.append({
+                            "face_index": index,
+                            "diameter": 2.0 * float(surface.Radius),
+                            "radius": float(surface.Radius),
+                        })
+                    elif abs(float(surface.Radius)) > 1e-8:
+                        radii.append({"face_index": index,
+                                      "radius": float(surface.Radius)})
+            except Exception:
+                pass
+    return planar, curved, cylindrical, radii
+
+
+def _make_path_object(doc, label, points, axes, mode, face_index, tool):
+    if len(points) < 2:
+        return None
+    wire = Part.makePolygon(points)
+    if wire.isNull() or not wire.isValid():
+        return None
+    obj = doc.addObject("Part::Feature", "WaxMoldGeneratedToolpath")
+    obj.Label = label
+    obj.Shape = wire
+    _add_property(obj, "App::PropertyString", "OperationType", "surface-finish")
+    _add_property(obj, "App::PropertyString", "AxisMode", mode)
+    _add_property(obj, "App::PropertyInteger", "SourceFaceIndex", int(face_index))
+    _add_property(obj, "App::PropertyLink", "ToolDefinition", tool)
+    _add_property(obj, "App::PropertyVectorList", "ToolAxisSequence", axes)
+    _add_property(obj, "App::PropertyVectorList", "ContactPointSequence", points)
+    _add_property(obj, "App::PropertyLength", "NominalStepover",
+                  float(tool.Diameter.Value) * float(tool.StepoverFraction))
+    obj.ViewObject.LineColor = (0.0, 0.75, 1.0)
+    obj.ViewObject.LineWidth = 2.0
+    return obj
+
+
+def generate_surface_finish_paths(doc, source_obj, tool, axis_mode="3-axis",
+                                  fixed_axis=None, sample_density=24,
+                                  angular_tolerance_degrees=5.0,
+                                  max_paths=5000):
+    """Generate sampled face-following finishing paths for planar or 5-axis mode.
+
+    3-axis mode accepts planar faces normal to a fixed axis. 5-axis mode follows
+    sampled face normals and is a geometric orientation sequence, not machine
+    kinematics or a continuous collision proof.
+    """
+    validate_tool_definition(tool)
+    mode = str(axis_mode).lower()
+    if mode not in ("3-axis", "5-axis"):
+        raise ValueError("Axis mode must be 3-axis or 5-axis.")
+    density = int(sample_density)
+    if density < 4 or density > 128:
+        raise ValueError("Sample density must be between 4 and 128.")
+    angular = float(angular_tolerance_degrees)
+    if angular < 0 or angular >= 90:
+        raise ValueError("Angular tolerance must be in [0, 90).")
+    if mode == "3-axis":
+        axis = App.Vector(0, 0, 1) if fixed_axis is None else fixed_axis
+        if axis.Length <= 1e-10:
+            raise ValueError("Fixed tool axis cannot be zero.")
+        axis.normalize()
+    else:
+        axis = None
+    kind = str(tool.ToolKind)
+    if mode == "5-axis" and kind not in (
+            "ball-endmill", "bullnose-endmill", "lollipop"):
+        raise ValueError("5-axis surface following requires a ball, bullnose or lollipop tool.")
+    stepover = max(0.05, float(tool.Diameter.Value) *
+                   float(tool.StepoverFraction))
+    radius = 0.5 * float(tool.Diameter.Value)
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldGeneratedToolpaths")
+    group.Label = "{} surface finishing paths — {}".format(mode, source_obj.Label)
+    path_count = point_count = skipped_faces = 0
+    axis_sequences = []
+    for face_index, face in enumerate(source_obj.Shape.Faces, 1):
+        if mode == "3-axis":
+            if not _is_planar(face):
+                skipped_faces += 1
+                continue
+            u0, u1, v0, v1 = face.ParameterRange
+            normal = _face_normal(face, 0.5 * (u0 + u1), 0.5 * (v0 + v1))
+            if abs(normal.dot(axis)) < math.cos(math.radians(angular)):
+                skipped_faces += 1
+                continue
+        elif _is_planar(face) and face.Area < 1e-8:
+            skipped_faces += 1
+            continue
+        rows = _sample_face_rows(face, density, stepover)
+        for row_index, row in enumerate(rows):
+            if path_count >= int(max_paths):
+                break
+            contact_points, tool_axes = [], []
+            for point, normal, u, v in row:
+                tool_axis = axis if mode == "3-axis" else normal
+                if mode == "5-axis" and normal.dot(App.Vector(0, 0, 1)) < -0.999999:
+                    tool_axis = -normal
+                center = point + tool_axis * radius if kind in (
+                    "ball-endmill", "lollipop") else point
+                contact_points.append(center)
+                tool_axes.append(tool_axis)
+            path = _make_path_object(
+                doc, "Face {} — pass {}".format(face_index, row_index + 1),
+                contact_points, tool_axes, mode, face_index, tool)
+            if path is not None:
+                group.addObject(path)
+                path_count += 1
+                point_count += len(contact_points)
+                axis_sequences.extend(tool_axes)
+        if path_count >= int(max_paths):
+            break
+    props = (
+        ("SourceObject", "App::PropertyLink", source_obj),
+        ("ToolDefinition", "App::PropertyLink", tool),
+        ("AxisMode", "App::PropertyString", mode),
+        ("PathCount", "App::PropertyInteger", path_count),
+        ("PointCount", "App::PropertyInteger", point_count),
+        ("SkippedFaceCount", "App::PropertyInteger", skipped_faces),
+        ("SampleDensity", "App::PropertyInteger", density),
+        ("AnalysisStatus", "App::PropertyString",
+         "paths-generated" if path_count else "no-paths-generated"),
+        ("Limitations", "App::PropertyStringList", [
+            "Paths are sampled UV-row surface-finishing candidates, not offset-contour, pocket-clearing or adaptive roughing strategies.",
+            "3-axis mode is fixed-axis planar-face finishing only.",
+            "5-axis mode follows sampled face normals; it does not model machine kinematics, rotary limits or continuous orientation interpolation.",
+            "Ball/lollipop tool-centre compensation is simplified; bullnose contact geometry is not fully compensated.",
+            "No feeds, speeds, engagement, deflection, chatter, thermal or surface-finish model is applied.",
+            "Toolpaths must be verified and postprocessed for a real machine before use."
+        ]),
+    )
+    for name, prop_type, value in props:
+        _add_property(group, prop_type, name, value)
+    doc.recompute()
+    return group
+
+
+def create_swept_cutter_volume(doc, path_group, tool, maximum_segment_length=None):
+    """Create conservative translational cutter sweeps along generated wires."""
+    validate_tool_definition(tool)
+    if path_group is None or not hasattr(path_group, "Group"):
+        raise ValueError("Select a generated WaxMold toolpath group.")
+    radius = 0.5 * float(tool.Diameter.Value)
+    length = float(tool.CuttingLength.Value)
+    sweep_shapes, segment_count = [], 0
+    for path in path_group.Group:
+        if not hasattr(path, "Shape") or not hasattr(path, "ToolAxisSequence"):
+            continue
+        points = list(path.ContactPointSequence)
+        axes = list(path.ToolAxisSequence)
+        if len(points) < 2 or len(points) != len(axes):
+            continue
+        for index, (start, end) in enumerate(zip(points, points[1:])):
+            delta = end - start
+            distance = delta.Length
+            if distance <= 1e-8:
+                continue
+            axis = axes[min(index, len(axes) - 1)]
+            if axis.Length <= 1e-10:
+                continue
+            axis.normalize()
+            cutter = Part.makeCylinder(radius, length, start, axis)
+            try:
+                swept = _make_translation_swept_envelope(
+                    cutter, delta / distance, 0.0, distance)
+            except Exception:
+                swept = None
+            if swept is None or swept.isNull() or not swept.isValid() or not swept.Solids:
+                raise RuntimeError("Cutter sweep failed on generated path segment {}.".format(
+                    segment_count + 1))
+            sweep_shapes.extend(swept.Solids)
+            segment_count += 1
+    if not sweep_shapes:
+        raise ValueError("No valid cutter sweep segments were generated.")
+    compound = Part.makeCompound(sweep_shapes)
+    result = doc.addObject("Part::Feature", "WaxMoldSweptCutterVolume")
+    result.Label = "Conservative swept cutter volume — {}".format(tool.Label)
+    result.Shape = compound
+    _add_property(result, "App::PropertyLink", "ToolpathGroup", path_group)
+    _add_property(result, "App::PropertyLink", "ToolDefinition", tool)
+    _add_property(result, "App::PropertyInteger", "SegmentCount", segment_count)
+    _add_property(result, "App::PropertyString", "EnvelopeMeaning",
+                  "Translational sweep of nominal cylindrical cutting envelope; flute geometry and changing-axis interpolation are not modeled.")
+    doc.recompute()
+    return result
+
+
+def analyze_remaining_stock(doc, stock_obj, part_obj, swept_cutter_obj,
+                            volume_tolerance=1e-7):
+    """Subtract final part and generated cutter sweeps from selected stock."""
+    if any(obj is None or not hasattr(obj, "Shape")
+           for obj in (stock_obj, part_obj, swept_cutter_obj)):
+        raise ValueError("Select stock, target part and generated swept cutter volume.")
+    for obj in (stock_obj, part_obj, swept_cutter_obj):
+        if obj.Shape.isNull() or not obj.Shape.isValid():
+            raise ValueError("{} has invalid geometry.".format(obj.Label))
+    tolerance = float(volume_tolerance)
+    if tolerance < 0:
+        raise ValueError("Volume tolerance cannot be negative.")
+    stock_shape = stock_obj.Shape
+    part_common = stock_shape.common(part_obj.Shape)
+    if part_common.isNull() or part_common.Volume + tolerance < part_obj.Shape.Volume:
+        raise ValueError("Target part is not fully contained in selected stock.")
+    initial_excess = stock_shape.cut(part_obj.Shape)
+    remaining = initial_excess.cut(swept_cutter_obj.Shape)
+    if remaining.isNull():
+        remaining = Part.Shape()
+    if not remaining.isNull() and (not remaining.isValid()):
+        raise RuntimeError("Remaining-stock Boolean produced invalid geometry.")
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldRemainingStockReport")
+    result.Label = "Remaining stock analysis"
+    if not remaining.isNull() and remaining.Solids:
+        rest_obj = doc.addObject("Part::Feature", "WaxMoldRemainingStock")
+        rest_obj.Label = "Unremoved stock after generated toolpaths"
+        rest_obj.Shape = remaining
+        rest_obj.ViewObject.ShapeColor = (0.95, 0.45, 0.08)
+        result.addObject(rest_obj)
+    initial_volume = float(initial_excess.Volume)
+    remaining_volume = 0.0 if remaining.isNull() else float(remaining.Volume)
+    removed_volume = max(0.0, initial_volume - remaining_volume)
+    props = (
+        ("StockObject", "App::PropertyLink", stock_obj),
+        ("TargetPart", "App::PropertyLink", part_obj),
+        ("SweptCutterVolume", "App::PropertyLink", swept_cutter_obj),
+        ("InitialExcessVolume", "App::PropertyVolume", initial_volume),
+        ("RemainingVolume", "App::PropertyVolume", remaining_volume),
+        ("RemovedVolume", "App::PropertyVolume", removed_volume),
+        ("RemovalFraction", "App::PropertyFloat",
+         removed_volume / initial_volume if initial_volume > tolerance else 1.0),
+        ("AnalysisStatus", "App::PropertyString",
+         "remaining-stock-found" if remaining_volume > tolerance else "no-remaining-stock-detected"),
+        ("Limitation", "App::PropertyString",
+         "Geometric Boolean estimate only. Depends on the supplied stock and simplified swept cutter solids; does not model cutting engagement, tool flute gaps, chip evacuation, holder collision, tolerances or material behaviour."),
+    )
+    for name, prop_type, value in props:
+        _add_property(result, prop_type, name, value)
+    doc.recompute()
+    return result
+
+
+def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
+                              fixed_axis=None, sample_density=24,
+                              stock_obj=None, obstacles=None,
+                              angular_tolerance_degrees=5.0):
+    """Run feature recognition, tool selection, operation planning and path generation."""
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("Select one target solid.")
+    tool_list = [validate_tool_definition(item) for item in (tools or [])]
+    if not tool_list:
+        raise ValueError("At least one user-defined WaxMold tool is required.")
+    if source_obj.Shape.isNull() or not source_obj.Shape.isValid() or not source_obj.Shape.Solids:
+        raise ValueError("Target must be valid solid geometry.")
+    planar, curved, bores, radii = _feature_inventory(source_obj)
+    cyl_report = analyze_cylindrical_machining_features(doc, source_obj)
+    gap_report = analyze_narrow_machining_gaps(
+        doc, source_obj, min(float(item.Diameter.Value) for item in tool_list), 0.0)
+    radius_tool = min(float(item.Diameter.Value) for item in tool_list)
+    radius_profile = "ball"
+    radius_report = analyze_internal_radius_candidates(
+        doc, source_obj, radius_tool, tool_profile=radius_profile)
+    plan = doc.addObject("App::DocumentObjectGroup", "WaxMoldIntegratedCAMPlan")
+    plan.Label = "Integrated CAM planning — {}".format(source_obj.Label)
+    operations, recommendations, selected_tools = [], [], []
+    # Surface finishing: each face gets the best compatible tool from the user library.
+    for index, face in planar:
+        tool = choose_tool_for_feature(tool_list, "planar-face", {"face_index": index})
+        if tool is not None:
+            selected_tools.append(tool)
+            recommendations.append("Face {}: planar finishing candidate with {}.".format(
+                index, tool.Label))
+    for index, face in curved:
+        tool = choose_tool_for_feature(tool_list, "curved-face", {"face_index": index})
+        if tool is not None:
+            selected_tools.append(tool)
+            recommendations.append("Face {}: curved-surface finishing candidate with {}.".format(
+                index, tool.Label))
+    for feature in bores:
+        tool = choose_tool_for_feature(tool_list, "bore", feature)
+        recommendations.append("Face {}: bore diameter {:.3f} mm — {}.".format(
+            feature["face_index"], feature["diameter"],
+            "use {}".format(tool.Label) if tool else "no compatible drill/reamer in tool library"))
+    for feature in radii:
+        tool = choose_tool_for_feature(tool_list, "internal-radius", feature)
+        recommendations.append("Face {}: internal radius {:.3f} mm — {}.".format(
+            feature["face_index"], feature["radius"],
+            "use {}".format(tool.Label) if tool else "no compatible corner tool"))
+    mode = str(axis_mode).lower()
+    # Generate paths for planar faces in 3-axis, or sampled surface normals in 5-axis.
+    primary_tool = None
+    if mode == "3-axis":
+        primary_tool = next((item for item in tool_list
+                             if str(item.ToolKind) in (
+                                 "flat-endmill", "ball-endmill", "bullnose-endmill")), None)
+    else:
+        primary_tool = next((item for item in tool_list
+                             if str(item.ToolKind) in (
+                                 "ball-endmill", "bullnose-endmill", "lollipop")), None)
+    if primary_tool is None:
+        raise ValueError("No tool in the library matches the selected axis mode.")
+    paths = generate_surface_finish_paths(
+        doc, source_obj, primary_tool, mode, fixed_axis,
+        sample_density, angular_tolerance_degrees)
+    plan.addObject(paths)
+    operations.append(paths)
+    sweep = create_swept_cutter_volume(doc, paths, primary_tool)
+    plan.addObject(sweep)
+    rest_report = None
+    if stock_obj is not None:
+        rest_report = analyze_remaining_stock(doc, stock_obj, source_obj, sweep)
+        plan.addObject(rest_report)
+    plan.addObject(cyl_report)
+    plan.addObject(gap_report)
+    plan.addObject(radius_report)
+    props = (
+        ("SourceObject", "App::PropertyLink", source_obj),
+        ("StockObject", "App::PropertyLink", stock_obj) if stock_obj else
+            ("StockObject", "App::PropertyLink", None),
+        ("AxisMode", "App::PropertyString", mode),
+        ("PrimaryTool", "App::PropertyLink", primary_tool),
+        ("OperationCount", "App::PropertyInteger", len(operations)),
+        ("PlanarFaceCount", "App::PropertyInteger", len(planar)),
+        ("CurvedFaceCount", "App::PropertyInteger", len(curved)),
+        ("BoreCandidateCount", "App::PropertyInteger", len(bores)),
+        ("SelectedToolCount", "App::PropertyInteger", len(set(
+            item.Name for item in selected_tools + [primary_tool]))),
+        ("GeneratedPathCount", "App::PropertyInteger", paths.PathCount),
+        ("CutterSweepSegmentCount", "App::PropertyInteger", sweep.SegmentCount),
+        ("RemainingStockReport", "App::PropertyLink", rest_report),
+        ("OperationRecommendations", "App::PropertyStringList", recommendations),
+        ("AnalysisStatus", "App::PropertyString",
+         "cam-candidate-plan-generated" if paths.PathCount else "no-toolpaths-generated"),
+        ("ScopeLimitations", "App::PropertyStringList", [
+            "This planner generates sampled surface-finishing paths only; pocket clearing, adaptive roughing, true rest machining and drilling cycles are not automatically generated.",
+            "5-axis paths contain sampled surface-normal tool-axis vectors; there is no machine kinematic solver or continuous simultaneous-axis collision proof.",
+            "The cutter sweep uses conservative cylindrical cutting envelopes and straight translation per segment; it is not exact flute geometry.",
+            "Remaining stock is a Boolean estimate based on the supplied stock, part and cutter sweep; unmodeled operations are not included.",
+            "No feed/speed, cutting-force, deflection, chatter, thermal, tolerance, tool-life or surface-quality optimization is performed.",
+            "No machine-specific NC/G-code or postprocessor output is generated."
+        ]),
+    )
+    for name, prop_type, value in props:
+        _add_property(plan, prop_type, name, value)
+    doc.recompute()
+    return plan
