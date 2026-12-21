@@ -20,6 +20,7 @@ from .motion_analysis import (analyze_translation_motion,\n                     
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
+from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_slider_thermal_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
                             create_slider_guide_bushings,
@@ -1008,6 +1009,84 @@ class AssessSliderStructuralCapacityCommand:
 
 Gui.addCommand("WaxMold_AssessSliderStructuralCapacity",
                AssessSliderStructuralCapacityCommand())
+
+
+class AssessSliderThermalExpansionCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Assess Slider Thermal Expansion",
+            "ToolTip": "Screen hot guide/bushing clearance, support pitch mismatch and core axial drift",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")
+                    for obj in Gui.Selection.getSelection()))
+
+    def Activated(self):
+        try:
+            guide = next((obj for obj in Gui.Selection.getSelection()
+                          if hasattr(obj, "GuideAxis") and hasattr(obj, "GuideDiameter")), None)
+            if guide is None:
+                raise ValueError("Select a WaxMold slider guide layout group.")
+            specs = [
+                ("Cold diametral guide/bushing clearance (mm):", 0.05, 0.0, 1e6, 5),
+                ("Guide material CTE (µm/m/K):", 12.0, 0.0, 1e6, 4),
+                ("Guide operating temperature (°C):", 60.0, -273.15, 1e6, 2),
+                ("Bushing material CTE (µm/m/K):", 12.0, 0.0, 1e6, 4),
+                ("Bushing operating temperature (°C):", 60.0, -273.15, 1e6, 2),
+                ("Frame material CTE (µm/m/K):", 12.0, 0.0, 1e6, 4),
+                ("Frame operating temperature (°C):", 40.0, -273.15, 1e6, 2),
+                ("Common reference temperature (°C):", 20.0, -273.15, 1e6, 2),
+                ("Minimum required hot running clearance (mm):", 0.01, 0.0, 1e6, 5),
+                ("Guide support pitch (mm; 0 disables pitch check):", 0.0, 0.0, 1e9, 3),
+            ]
+            vals = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Thermal assessment", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                vals.append(value)
+            result = analyze_slider_thermal_expansion(
+                float(guide.GuideDiameter.Value), float(guide.GuideLength.Value),
+                vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6],
+                vals[7], vals[9] if vals[9] > 0 else None,
+                minimum_running_clearance_mm=vals[8])
+            obj = create_slider_thermal_assessment_object(
+                App.ActiveDocument, guide, result)
+            c = result["clearance"]
+            report = [
+                "THERMAL EXPANSION / CLEARANCE SCREEN",
+                "Guide layout: {}".format(guide.Label),
+                "Assessment object: {}".format(obj.Name),
+                "",
+                "Cold diametral clearance: {:.6f} mm".format(c["cold_diametral_mm"]),
+                "Hot diametral clearance: {:.6f} mm".format(c["hot_diametral_mm"]),
+                "Clearance change: {:+.6f} mm".format(c["change_mm"]),
+                "Required minimum: {:.6f} mm".format(c["minimum_running_mm"]),
+                "Clearance status: {}".format(c["status"]),
+                "Guide diameter growth: {:.6f} mm".format(result["guide"]["diameter_growth_mm"]),
+                "Guide axial growth: {:.6f} mm".format(result["guide"]["axial_growth_mm"]),
+                "Guide/frame axial growth difference: {:+.6f} mm".format(
+                    result["frame"]["guide_frame_axial_growth_difference_mm"]),
+            ]
+            if result["support_pitch"] is not None:
+                report.append("Support pitch differential: {:+.6f} mm".format(
+                    result["support_pitch"]["differential_pitch_change_mm"]))
+            report.extend(["", "OVERALL: {}".format(result["overall_status"]),
+                           "", result["limitations"]])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Thermal assessment", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Thermal assessment", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderThermalExpansion",
+               AssessSliderThermalExpansionCommand())
 
 
 class CalculateSliderActuatorSizingCommand:
