@@ -13,13 +13,13 @@
 - `pull_direction.py`: vector normalization, face-normal sampling and projection helpers.
 - `draft_analysis.py`: trimmed-face UV-grid draft screening with minimum/maximum sampled angles per face.
 - `undercut_analysis.py`: directional ray-occlusion screening that flags potential side-action faces; candidate detection only, not proof of release or a complete mold-side solver.
-- `parting.py`: bounding-box mid-projection plane proposal plus B-rep edge-based silhouette/parting-boundary candidates classified from adjacent face normals. Curved-face silhouette curves are not reconstructed and the candidates are not an optimized parting line.
+- `parting.py`: bounding-box mid-projection plane proposal plus B-rep edge-based silhouette/parting-boundary candidates classified from adjacent face normals. Tangent-only edges are filtered unless they adjoin a face with a meaningful pull-facing component. Curved-face silhouette curves are not reconstructed and the candidates are not an optimized parting line.
 - `shrinkage.py`: explicit uniform linear scaling helper; no process defaults. The scaling transform is covered by a FreeCAD smoke assertion for dimensions and centre preservation, but requires runtime execution in FreeCAD 1.0.x.
 - `compensation.py`: separate sequential wax-pattern and alloy-casting compensation factors.
 - `cores.py`: typed planning metadata for side cores, sliders, lifters and moving cores.
 - `core_geometry.py`: creates a solid prism core from one selected planar pattern face and a swept prism travel envelope. It records the source pattern and Boolean common-volume interference check; curved faces, shutoffs, retention, guides and full kinematic validation remain future work.
 - `feed_system.py`: standalone cylindrical sprue, runner, gate or vent layout primitives.
-- `mold_blank.py`: oriented two-half mold blank; maps the chosen pull vector to local Z, splits at a user-adjustable fraction of the projected pattern depth, intersects the pattern with each half blank, cuts each half independently, checks for volumetric overlap and conservation of the pattern volume across the two cavity halves, then returns geometry to world coordinates. It remains a planar proposal, not an optimized parting solution.
+- `mold_blank.py`: oriented two-half mold blank; maps the chosen pull vector to local Z, accepts either a split fraction or an explicit distance from the pull-side minimum, intersects the pattern with each half blank, cuts each half independently, checks for volumetric overlap and conservation of the pattern volume across the two cavity halves, then returns geometry to world coordinates. The split is a plane perpendicular to pull and remains a proposal, not an optimized parting solution.
 - `Commands.py`: FreeCAD GUI command layer.
 
 ## Planned subsystem boundaries
