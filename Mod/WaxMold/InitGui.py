@@ -25,6 +25,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AnalyzeAssemblyServiceSequence",
             "WaxMold_AnalyzeCoreRemovalServiceability",
             "WaxMold_ScreenPlanarMachiningAccess",
+            "WaxMold_CompareSixMachiningDirections",
             "WaxMold_AnalyzeCylindricalMachiningFeatures",
             "WaxMold_AnalyzeNarrowMachiningGaps",
             "WaxMold_AnalyzeInternalRadiusCandidates",
