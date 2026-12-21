@@ -2921,3 +2921,99 @@ def analyze_cylindrical_machining_features(doc, source_obj,
     doc.recompute()
     return result
 
+
+
+
+def analyze_narrow_machining_gaps(doc, source_obj, cutter_diameter,
+                                  radial_clearance=0.0,
+                                  angular_tolerance_degrees=3.0,
+                                  alignment_tolerance=0.25,
+                                  distance_tolerance=1e-7):
+    """Find opposing planar-face gaps narrower than a selected cutter.
+
+    Results are narrow-gap candidates, not definitive slot recognition:
+    thin walls, grooves and other opposed planar geometry can also qualify.
+    """
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("Select one source solid.")
+    shape = source_obj.Shape
+    if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
+        raise ValueError("Source must contain valid solid geometry.")
+    cutter = float(cutter_diameter)
+    clearance = float(radial_clearance)
+    angular = float(angular_tolerance_degrees)
+    alignment = float(alignment_tolerance)
+    tolerance = float(distance_tolerance)
+    if (cutter <= 0 or clearance < 0 or angular < 0 or angular >= 90 or
+            alignment < 0 or alignment >= 1 or tolerance < 0):
+        raise ValueError("Invalid cutter diameter, clearance or angular/alignment tolerance.")
+    planar = []
+    for index, face in enumerate(shape.Faces, 1):
+        surface = face.Surface
+        if not hasattr(surface, "Axis"):
+            try:
+                u0, u1, v0, v1 = face.ParameterRange
+                normal = face.normalAt(0.5 * (u0 + u1), 0.5 * (v0 + v1))
+                normal.normalize()
+                planar.append((index, face, normal, face.CenterOfMass))
+            except Exception:
+                continue
+    candidate_pairs = []
+    target_gap = cutter + 2.0 * clearance
+    cos_limit = math.cos(math.radians(angular))
+    for i in range(len(planar)):
+        index_a, face_a, normal_a, center_a = planar[i]
+        for j in range(i + 1, len(planar)):
+            index_b, face_b, normal_b, center_b = planar[j]
+            if normal_a.dot(normal_b) > -cos_limit:
+                continue
+            delta = center_b - center_a
+            projected = abs(delta.dot(normal_a))
+            if projected <= tolerance:
+                continue
+            lateral = delta - normal_a * delta.dot(normal_a)
+            if lateral.Length > max(projected * alignment, 0.05):
+                continue
+            try:
+                distance, points, details = face_a.distToShape(face_b)
+                distance = float(distance)
+            except Exception:
+                continue
+            if distance <= tolerance or distance >= target_gap:
+                continue
+            candidate_pairs.append({
+                "face_a": index_a, "face_b": index_b,
+                "gap": distance, "projected_gap": projected,
+                "lateral_offset": lateral.Length,
+                "cutter_diameter": cutter,
+                "required_gap": target_gap,
+            })
+    report = [
+        "Faces {} / {}: opposing planar gap {:.3f} mm; projected {:.3f} mm; "
+        "selected cutter + clearance envelope {:.3f} mm — narrow-gap candidate".format(
+            item["face_a"], item["face_b"], item["gap"],
+            item["projected_gap"], item["required_gap"])
+        for item in candidate_pairs
+    ]
+    result = doc.addObject("App::DocumentObjectGroup",
+                           "WaxMoldNarrowGapReport")
+    result.Label = "Narrow machining gap report"
+    values = (
+        ("SourceObject", "App::PropertyLink", source_obj),
+        ("CutterDiameter", "App::PropertyLength", cutter),
+        ("RadialClearance", "App::PropertyLength", clearance),
+        ("RequiredGap", "App::PropertyLength", target_gap),
+        ("AngularTolerance", "App::PropertyAngle", angular),
+        ("AlignmentTolerance", "App::PropertyFloat", alignment),
+        ("CandidatePairCount", "App::PropertyInteger", len(candidate_pairs)),
+        ("AnalysisStatus", "App::PropertyString",
+         "narrow-gap-candidates-found" if candidate_pairs else "no-narrow-gap-candidates"),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "Opposing planar-face proximity screening only. Candidates can include thin walls or non-slot geometry; it does not prove a slot, determine tool approach/access, check holder collision, corner radius, tool deflection, or generate CAM paths."),
+    )
+    for name, typ, value in values:
+        result.addProperty(typ, name, "WaxMold")
+        setattr(result, name, value)
+    doc.recompute()
+    return result
