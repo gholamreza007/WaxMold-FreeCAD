@@ -1160,11 +1160,12 @@ def build_integrated_cam_plan(doc, source_obj, tools, axis_mode="3-axis",
     gap_report = analyze_narrow_machining_gaps(
         doc, source_obj, min_diameter, 0.0)
     radius_tools = [item for item in tool_list if str(item.ToolKind) in (
-        "ball-endmill", "bullnose-endmill")]
+        "ball-endmill", "bullnose-endmill", "lollipop")]
     radius_tool = min(radius_tools,
                       key=lambda item: float(item.Diameter.Value)) if radius_tools else None
-    radius_profile = ("ball" if radius_tool and str(radius_tool.ToolKind) == "ball-endmill"
-                      else "bullnose" if radius_tool else "flat")
+    radius_profile = ("bullnose" if radius_tool and
+                      str(radius_tool.ToolKind) == "bullnose-endmill" else
+                      "ball" if radius_tool else "flat")
     radius_report = analyze_internal_radius_candidates(
         doc, source_obj,
         float(radius_tool.Diameter.Value) if radius_tool else min_diameter,
