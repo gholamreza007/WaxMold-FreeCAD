@@ -1545,11 +1545,12 @@ class AnalyzePlanarMachiningAccessCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
-                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
+                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nNeck-blocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
                     result.AnalysisStatus, result.AccessibleFaceCount,
                     result.PartiallyAccessibleFaceCount, result.BlockedFaceCount,
                     result.AccessibleSampleCount, result.TestedSampleCount,
-                    result.HolderBlockedFaceCount, result.SkippedFaceCount) +
+                    result.NeckBlockedFaceCount, result.HolderBlockedFaceCount,
+                    result.SkippedFaceCount) +
                 "\\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Machining access", str(exc))
