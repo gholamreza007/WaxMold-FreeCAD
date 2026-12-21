@@ -2704,6 +2704,8 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             neck_dia < 0 or neck_len < 0 or neck_clearance < 0 or
             neck_transition_len < 0 or neck_transition_len > neck_len or
             neck_relief_dia < 0 or neck_relief_len < 0 or
+            neck_relief_offset_value < 0 or
+            (neck_relief_blend > 1e-7 and neck_relief_len <= 1e-7) or
             (neck_relief_len > 1e-7 and
              (neck_dia <= 0 or neck_relief_dia <= 0 or
               neck_relief_dia >= neck_dia or
