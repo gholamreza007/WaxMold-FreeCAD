@@ -1055,7 +1055,7 @@ class SliderLiveMotionPreviewCommand:
     def GetResources(self):
         return {"MenuText": "Live Slider Motion Preview",
                 "ToolTip": "Animate display-only slider copies between configured home and working positions",
-                "Pixmap": "Std_Animation"}
+                "Pixmap": "Std_TransformManip"}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -2041,7 +2041,7 @@ class AnalyzeToolAssemblyPolylineFeedCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Polyline Feed",
                 "ToolTip": "Check cutter, shank, neck and holder along a connected feed wire, including discretized curves",
-                "Pixmap": "Part_Polyline"}
+                "Pixmap": "Part_Extrude"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -2406,7 +2406,7 @@ class RunComprehensiveMachiningAssessmentCommand:
     def GetResources(self):
         return {"MenuText": "Run Comprehensive Machining Assessment",
                 "ToolTip": "Screen the part from a full-sphere field of tool directions and summarize machining features",
-                "Pixmap": "Path_Job"}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2479,7 +2479,7 @@ class CreateCAMToolDefinitionCommand:
     def GetResources(self):
         return {"MenuText": "Create CAM Tool Definition",
                 "ToolTip": "Create a user-dimensioned WaxMold cutter-library entry",
-                "Pixmap": "Path_ToolBit"}
+                "Pixmap": "Part_Cylinder"}
 
     def IsActive(self):
         return App.ActiveDocument is not None
