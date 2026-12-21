@@ -22,6 +22,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_CreateSliderGuideRods",
             "WaxMold_CreateSliderRearRetainer",
             "WaxMold_CreateSliderCarriage",
+            "WaxMold_CreateSliderGuideBushings",
             "WaxMold_CreatePartingPlane",
             "WaxMold_CreateSilhouetteCandidates",
             "WaxMold_CreateMoldBlank",
