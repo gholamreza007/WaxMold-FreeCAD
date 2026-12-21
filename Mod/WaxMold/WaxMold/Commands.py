@@ -1124,6 +1124,11 @@ class AssessSliderClearanceToleranceCommand:
                 ("Bore lower deviation (mm; signed):", 0.0, -1e6, 1e6, 6),
                 ("Minimum required functional hot clearance (mm):", 0.01, 0.0, 1e6, 6),
                 ("Tolerance half-width / sigma factor (commonly 3):", 3.0, 0.001, 1000.0, 4),
+                ("Bushing bore form-error allowance (diametral mm):", 0.0, 0.0, 1000.0, 6),
+                ("Shaft form-error allowance (diametral mm):", 0.0, 0.0, 1000.0, 6),
+                ("Guide-axis offset at datum (radial mm):", 0.0, 0.0, 1000.0, 6),
+                ("Angular misalignment (degrees):", 0.0, 0.0, 89.0, 5),
+                ("Effective bushing bearing length (mm):", 20.0, 0.001, 1000000.0, 4),
             ]
             vals = []
             for label, default, minimum, maximum, decimals in specs:
@@ -1139,7 +1144,12 @@ class AssessSliderClearanceToleranceCommand:
                 thermal_change = float(thermal_data["clearance"]["change_mm"])
             result = analyze_slider_clearance_tolerance(
                 d, vals[0], vals[1], vals[2], vals[3], vals[4],
-                vals[5], thermal_change, vals[6])
+                vals[5], thermal_change, vals[6],
+                bore_form_error_mm=vals[7],
+                shaft_form_error_mm=vals[8],
+                axis_offset_mm=vals[9],
+                angular_misalignment_deg=vals[10],
+                bushing_length_mm=vals[11])
             obj = create_slider_tolerance_assessment_object(
                 App.ActiveDocument, guide, thermal, result)
             limits = result["limits"]
@@ -1157,6 +1167,16 @@ class AssessSliderClearanceToleranceCommand:
                     limits["hot_minimum_clearance_mm"], limits["hot_maximum_clearance_mm"]),
                 "Required minimum: {:.6f} mm".format(limits["required_minimum_clearance_mm"]),
                 "Worst-case result: {}".format(limits["worst_case_status"]),
+                "Geometric clearance penalty: {:.6f} mm".format(
+                    result["geometric_clearance_budget"]["total_diametral_clearance_penalty_mm"]),
+                "  Bore form allowance: {:.6f} mm".format(
+                    result["geometric_clearance_budget"]["bore_form_error_allowance_mm"]),
+                "  Shaft form allowance: {:.6f} mm".format(
+                    result["geometric_clearance_budget"]["shaft_form_error_allowance_mm"]),
+                "  Axis offset: {:.6f} mm".format(
+                    result["geometric_clearance_budget"]["guide_axis_offset_mm"]),
+                "  Angular offset across bushing: {:.6f} mm".format(
+                    result["geometric_clearance_budget"]["angular_offset_over_bushing_mm"]),
                 "",
                 "Clearance standard deviation (model): {:.6f} mm".format(
                     stats["clearance_sigma_mm"]),
