@@ -17,6 +17,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_core_mount_fasteners,
                             analyze_slider_assembly_motion,
                             analyze_slider_hardware_interference,
+                            analyze_slider_guide_alignment,
                             create_slider_motion_setup,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots,
@@ -1229,6 +1230,45 @@ class AnalyzeSliderHardwareInterferenceCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Hardware interference", str(exc))
+
+
+class AnalyzeSliderGuideAlignmentCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Slider Guide Alignment",
+                "ToolTip": "Check guide rod parallelism, centerline spacing and nominal rod geometry",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1:
+                raise ValueError("Select one slider guide layout group.")
+            angular, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Guide alignment",
+                "Maximum angular deviation (degrees):", 0.1, 0.0, 10.0, 3)
+            if not ok:
+                return
+            spacing, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Guide alignment",
+                "Maximum centerline spacing error (mm):", 0.05, 0.0, 100.0, 3)
+            if not ok:
+                return
+            result = analyze_slider_guide_alignment(
+                App.ActiveDocument, selected[0], angular, spacing)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Guide alignment",
+                "Status: {}\\n\\n".format(result.AnalysisStatus) +
+                "\\n".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Guide alignment", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeSliderGuideAlignment",
+               AnalyzeSliderGuideAlignmentCommand())
 
 
 Gui.addCommand("WaxMold_ValidateSliderHardwareInterference",
