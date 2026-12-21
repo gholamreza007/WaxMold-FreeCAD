@@ -14,6 +14,7 @@ if module_dir not in sys.path:
 from WaxMold.analysis import analyze_shape
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
+from WaxMold.undercut_analysis import analyze_undercuts
 from WaxMold.parting import create_parting_plane
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.shrinkage import linear_scale_factor
@@ -45,6 +46,10 @@ try:
     cylinder_draft = analyze_draft(cylinder, App.Vector(0, 0, 1), 1.0)
     check(cylinder_draft["sample_count"] > cylinder_draft["face_count"],
           "Curved-face draft screening should use multiple valid samples")
+    undercut = analyze_undercuts(pattern.Shape, App.Vector(0, 0, 1), 3)
+    check(undercut["face_count"] == 6, "Undercut screening should visit every face")
+    check(undercut["sample_count"] >= undercut["face_count"],
+          "Undercut screening should record ray samples")
 
     plane, proposal = create_parting_plane(
         doc, pattern.Shape, App.Vector(0, 0, 1))
