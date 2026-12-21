@@ -4407,8 +4407,8 @@ class AnalyzeCoupledSliderPlateBoltCommand:
                     result["maximum_absolute_deflection_mm"]),
                 "Maximum surface von Mises stress: {:.3f} MPa".format(
                     result["maximum_surface_von_mises_stress_mpa"]),
-                "Total bolt spring reaction: {:.3f} N".format(
-                    result["total_bolt_reaction_n"]),
+                "Total signed restoring reaction from bolt springs: {:.3f} N".format(
+                    result["total_bolt_restoring_reaction_n"]),
                 "Generalized equilibrium residual: {:.6e}".format(
                     result["generalized_equilibrium_residual_max"]),
                 "",
@@ -4417,10 +4417,10 @@ class AnalyzeCoupledSliderPlateBoltCommand:
             ]
             for bolt in result["bolt_springs"]:
                 report.append(
-                    "Bolt {} at ({:.2f}, {:.2f}) mm: deflection {:.6f} mm; reaction {:.2f} N".format(
+                    "Bolt {} at ({:.2f}, {:.2f}) mm: deflection {:.6f} mm; restoring reaction {:.2f} N".format(
                         bolt["index"] + 1, bolt["position_mm"][0],
                         bolt["position_mm"][1], bolt["plate_deflection_mm"],
-                        bolt["reaction_n"]))
+                        bolt["restoring_reaction_n"]))
             QtGui.QMessageBox.information(
                 None, "WaxMold — Coupled plate/bolt", "\n".join(report))
         except Exception as exc:
