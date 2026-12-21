@@ -84,3 +84,5 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Core-mount fastener fit test: checks four bolt/nut pairs, actual cylindrical bolt-hole faces and axes in both plates, nominal shank-to-hole radial gap, and nut-bore radial gap. Expected smoke dimensions are 0.20 mm bolt-hole radial gap and 0.20 mm nut-bore radial gap.
 
 - Core-mount socket access smoke test: eight annular tool envelopes (four heads and four nuts) must clear the mounting plates. A synthetic obstacle copied from an envelope must be detected as a blocked access condition. The test does not validate handle swing or real tool standards.
+
+- Assembly/service sequence smoke test: a two-box case must pass when the selected approach direction is clear and fail when the earlier-installed box blocks the later part's swept approach corridor. The test also verifies reverse disassembly ordering.
