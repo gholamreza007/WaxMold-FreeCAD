@@ -3245,9 +3245,12 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
     if not ordered_edges:
         raise ValueError("Feed path wire contains no edges.")
     points = []
+    curved_edge_count = 0
     for index, edge in enumerate(ordered_edges):
         if len(edge.Vertexes) != 2:
             raise ValueError("Feed path edge {} must have exactly two endpoints.".format(index + 1))
+        if edge.Curve.__class__.__name__ not in ("Line", "LineSegment"):
+            curved_edge_count += 1
         try:
             edge_points = list(edge.discretize(Deflection=deflection))
         except Exception as exc:
@@ -3282,6 +3285,8 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
         raise ValueError(
             "The first feed-path vertex must match the machining report preview tip (within {:.6g} mm).".format(
                 connection_tol))
+    approximation_margin = deflection if curved_edge_count else 0.0
+    effective_clearance = clearance + approximation_margin
     solids = list(assembly_envelope.Shape.Solids)
     kinds = list(assembly_envelope.ComponentEnvelopeTypes)
     if (not solids or len(solids) != len(kinds) or
@@ -3328,6 +3333,9 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
         ("VolumeTolerance", "App::PropertyFloat", tolerance),
         ("ConnectionTolerance", "App::PropertyLength", connection_tol),
         ("CurveDeflection", "App::PropertyLength", deflection),
+        ("CurvedEdgeCount", "App::PropertyInteger", curved_edge_count),
+        ("CurveApproximationMargin", "App::PropertyLength", approximation_margin),
+        ("EffectiveClearanceThreshold", "App::PropertyLength", effective_clearance),
         ("DiscretizedPointCount", "App::PropertyInteger", len(points)),
         ("ComponentCount", "App::PropertyInteger", len(solids)),
         ("ObstacleCount", "App::PropertyInteger", len(obstacle_objects)),
@@ -3346,7 +3354,8 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
         result.addProperty(kind, name, "WaxMold")
     result.AnalysisLimitation = (
         "Rigid translation along a connected open wire; curved B-rep edges are approximated by chords "
-        "within the requested discretization deflection. Tool axis remains fixed. No rotary motion, "
+        "within the requested discretization deflection; this deflection is added to the clearance threshold "
+        "as a conservative approximation margin. Tool axis remains fixed. No rotary motion, "
         "lateral cutting engagement model, spindle/machine head, "
         "unselected fixtures or machine kinematics are included.")
     lines, markers = [], []
@@ -3404,10 +3413,10 @@ def analyze_tool_assembly_polyline_sweep(doc, assembly_envelope, path_obj,
             elif distance is None or not boolean_ok:
                 unavailable += 1
                 lines.append("{}: CHECK INCOMPLETE".format(label))
-            elif distance + 1e-7 < clearance:
+            elif distance + 1e-7 < effective_clearance:
                 clearance_violations += 1
-                lines.append("{}: CLEARANCE VIOLATION ({:.6g} mm < {:.6g} mm)".format(
-                    label, distance, clearance))
+                lines.append("{}: CLEARANCE VIOLATION ({:.6g} mm < {:.6g} mm effective threshold; requested {:.6g} mm)".format(
+                    label, distance, effective_clearance, clearance))
             else:
                 lines.append("{}: clear (minimum {:.6g} mm)".format(label, distance))
     if markers:
