@@ -33,6 +33,7 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    create_core_mount_fasteners,
                                    analyze_slider_assembly_motion,
                                    analyze_slider_hardware_interference,
+                                   analyze_slider_guide_alignment,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
                                    create_slider_motion_state_snapshots,
@@ -278,6 +279,12 @@ try:
     check(abs(guide_group.GuideLength.Value -
               (generated_core.Shape.BoundBox.ZLength + generated_core.Travel.Value + 20.0)) < 1e-5,
           "Guide rod length should include core extent, travel and both engagement lengths")
+    alignment = analyze_slider_guide_alignment(doc, guide_group, 0.1, 0.05)
+    check(alignment.AnalysisStatus == "aligned-within-configured-tolerances" and
+          alignment.RodCount == 2 and
+          alignment.MutualRodAngleDegrees.Value < 1e-6 and
+          alignment.CenterlineSpacingError.Value < 1e-6,
+          "Generated slider guide rods should pass parallelism and spacing checks")
 
     retainer = create_slider_rear_retainer_plate(
         doc, guide_group, 3.0, 2.0, 4.0)
@@ -336,6 +343,15 @@ try:
           "Core-mount flange contact plane should abut the carriage plate")
     check(core_mount_flange.Shape.Volume > 0,
           "Core-mount flange should have positive material volume")
+    check(core_mount_flange.ComponentRole == "core-mount-flange" and
+          mount_carriage.ComponentRole == "core-mount-carriage",
+          "Core-mount flange and carriage should expose mating interface roles")
+    mount_contact = analyze_slider_hardware_interference(
+        doc, [mount_carriage, core_mount_flange], 0.1)
+    check(mount_contact.AnalysisStatus == "no-geometric-interference-detected" and
+          any("designed-flange-to-carriage-contact" in line
+              for line in mount_contact.Report),
+          "Flange-to-carriage contact should not be treated as a clearance violation")
     core_fastener_group, core_bolts, core_nuts = create_core_mount_fasteners(
         doc, mount_carriage, core_mount_flange, 3.5, 8.0, 4.0, 8.0, 0.2, 1.5)
     check(len(core_bolts) == 4 and len(core_nuts) == 4 and
@@ -391,6 +407,17 @@ try:
           abs(stop_group.OuterDiameter.Value - 8.10) < 1e-8 and
           abs(stop_group.CollarWidth.Value - 5.0) < 1e-8,
           "Stop-collar diameters and axial width should match input clearances")
+    check(all(item.ComponentRole == "stop-collar" and
+              abs(item.RodRadialClearance.Value - 0.05) < 1e-8
+              for item in stop_collars),
+          "Stop collars should expose role and radial guide-rod clearance")
+    stop_fit = analyze_slider_hardware_interference(
+        doc, [guide_group, stop_group], 0.2)
+    check(stop_fit.AnalysisStatus == "no-geometric-interference-detected" and
+          stop_fit.ClearanceViolationPairCount == 0 and
+          any("designed-guide-rod-to-stop-collar-fit" in line
+              for line in stop_fit.Report),
+          "Stop collar pairs should use their own radial rod clearance")
     split_group, split_collars, clamp_bolts = create_split_slider_stop_collars(
         doc, guide_group, 6.0, 3.0, 0.05, 1.0, 1.0, 6.0, 8.0, 4.0, 0.2)
     check(len(split_collars) == 2 and len(clamp_bolts) == 2,
