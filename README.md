@@ -48,3 +48,5 @@ The slider mounting prototype now includes a matching frame flange and a schemat
 The workbench now includes sampled full-slider motion analysis. It checks every shaped object in a moving assembly group against every shaped object in a fixed-frame group over the core travel and reports collision/clearance results. This is not a continuous collision proof.
 
 Slider motion setup now separates available core stroke, mechanical limits, home position and working position. Motion analysis can use the configured operating interval instead of assuming the full core travel.
+
+The workbench can now create assembled and exploded visual snapshots of selected slider components. Snapshots use independent shape copies and do not move the source parts; they are not a constraint-based assembly or kinematic animation.
