@@ -26,6 +26,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_helical_flute_centerline_preview,
                             create_helical_fluted_cutter,
                             create_conservative_tool_collision_envelope,
+                            create_conservative_tool_assembly_envelope,
                             analyze_helical_fluted_cutter,
                             analyze_planar_machining_directions,
                             analyze_cylindrical_machining_features,
@@ -1950,6 +1951,35 @@ class CreateConservativeToolEnvelopeCommand:
 
 Gui.addCommand("WaxMold_CreateConservativeToolEnvelope",
                CreateConservativeToolEnvelopeCommand())
+
+
+class CreateConservativeToolAssemblyEnvelopeCommand:
+    def GetResources(self):
+        return {"MenuText": "Create Conservative Tool Assembly Envelope",
+                "ToolTip": "Create a full-radius final-position envelope including cutter, shank, neck and holder",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+
+    def Activated(self):
+        try:
+            report = _selected_part()
+            envelope = create_conservative_tool_assembly_envelope(
+                App.ActiveDocument, report)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Tool assembly envelope",
+                "Created a conservative final-position compound.\\n"
+                "Cutter, optional transition, shank, full-diameter neck and holder are included.\\n"
+                "Flute valleys and neck reliefs are filled. No spindle or swept toolpath is included.")
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Tool assembly envelope", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateConservativeToolAssemblyEnvelope",
+               CreateConservativeToolAssemblyEnvelopeCommand())
 
 
 class AnalyzeCoreRemovalServiceabilityCommand:
