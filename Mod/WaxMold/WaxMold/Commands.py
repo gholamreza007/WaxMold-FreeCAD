@@ -235,8 +235,15 @@ class AnalyzeUndercutsCommand:
                       "Potential side-action faces: {}".format(faces),
                       "Connected candidate regions: {}".format(len(region_objects))]
             for region in region_objects:
-                report.append("Region {}: faces [{}], area {:.3f} mm²".format(
-                    region.RegionId, region.CandidateFaceIndices, region.AreaMm2))
+                vector = region.ProposedTravelDirection
+                direction_text = ("({:.3f}, {:.3f}, {:.3f})".format(
+                    vector.x, vector.y, vector.z)
+                    if region.DirectionAssessment == "review-direction-only"
+                    else "Not proposed")
+                report.append(
+                    "Region {}: faces [{}], area {:.3f} mm²; direction {}; status {}".format(
+                        region.RegionId, region.CandidateFaceIndices, region.AreaMm2,
+                        direction_text, region.DirectionAssessment))
             report.extend(["", result["note"]])
             QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
