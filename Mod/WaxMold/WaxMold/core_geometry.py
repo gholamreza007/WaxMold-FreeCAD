@@ -1251,3 +1251,82 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         result_group.addObject(marker)
     doc.recompute()
     return result_group
+
+
+def create_slider_assembly_snapshot(doc, component_objects, mode="assembled",
+                                    explode_distance=20.0):
+    """Create non-associative display copies of selected slider components.
+
+    Source document objects are never moved or modified. The resulting group is
+    a visual snapshot, not a constraint-based or kinematic assembly.
+    """
+    components = list(component_objects or [])
+    if len(components) < 2:
+        raise ValueError("Select at least two slider components.")
+    if mode not in ("assembled", "exploded"):
+        raise ValueError("Snapshot mode must be 'assembled' or 'exploded'.")
+    distance = float(explode_distance)
+    if distance < 0 or (mode == "exploded" and distance <= 0):
+        raise ValueError("Explode distance must be positive for an exploded snapshot.")
+    unique = []
+    names = set()
+    for obj in components:
+        if obj is None or getattr(obj, "Name", None) in names:
+            continue
+        if not hasattr(obj, "Shape") or obj.Shape.isNull() or not obj.Shape.isValid():
+            raise ValueError("Every selected component must have a valid Shape.")
+        if not obj.Shape.Solids:
+            raise ValueError("Every selected component must contain at least one solid.")
+        names.add(obj.Name)
+        unique.append(obj)
+    if len(unique) < 2:
+        raise ValueError("Select at least two distinct valid components.")
+
+    centers = [obj.Shape.BoundBox.Center for obj in unique]
+    assembly_center = App.Vector(
+        sum(point.x for point in centers) / len(centers),
+        sum(point.y for point in centers) / len(centers),
+        sum(point.z for point in centers) / len(centers))
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderSnapshot")
+    group.Label = "Slider {} snapshot".format(mode)
+    for prop, typ, value in (
+        ("SnapshotMode", "App::PropertyEnumeration", mode),
+        ("ComponentCount", "App::PropertyInteger", len(unique)),
+        ("ExplodeDistance", "App::PropertyLength", distance if mode == "exploded" else 0.0),
+        ("Associative", "App::PropertyBool", False),
+        ("SnapshotStatus", "App::PropertyString",
+         "Display-only shape copies. Source objects are unchanged; no assembly constraints or kinematics."),
+    ):
+        group.addProperty(typ, prop, "WaxMold")
+        if prop == "SnapshotMode":
+            setattr(group, prop, ["assembled", "exploded"])
+            group.SnapshotMode = mode
+        else:
+            setattr(group, prop, value)
+
+    for index, source in enumerate(unique):
+        shape = source.Shape.copy()
+        offset = App.Vector(0, 0, 0)
+        if mode == "exploded":
+            radial = centers[index] - assembly_center
+            if radial.Length < 1e-7:
+                radial = App.Vector(0, 0, 1 if index % 2 == 0 else -1)
+            radial.normalize()
+            offset = radial * distance
+            shape.translate(offset)
+        copy_obj = doc.addObject("Part::Feature", "WaxMoldSnapshotPart")
+        copy_obj.Label = "{} [{}]".format(source.Label, mode)
+        copy_obj.Shape = shape
+        copy_obj.addProperty("App::PropertyLink", "SourceComponent", "WaxMold")
+        copy_obj.SourceComponent = source
+        copy_obj.addProperty("App::PropertyVector", "VisualOffset", "WaxMold")
+        copy_obj.VisualOffset = offset
+        copy_obj.addProperty("App::PropertyString", "SnapshotRole", "WaxMold")
+        copy_obj.SnapshotRole = "display-copy"
+        try:
+            copy_obj.ViewObject.ShapeColor = source.ViewObject.ShapeColor
+        except Exception:
+            pass
+        group.addObject(copy_obj)
+    doc.recompute()
+    return group
