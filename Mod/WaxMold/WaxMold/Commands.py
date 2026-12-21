@@ -14,7 +14,8 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_split_slider_stop_collars,
                             create_core_mount_carriage,
                             create_core_mount_flange,
-                            create_core_mount_fasteners)
+                            create_core_mount_fasteners,
+                            analyze_slider_assembly_motion)
 from .pull_direction import project_bbox_corners
 
 try:
@@ -778,3 +779,62 @@ class CreateCoreMountFastenersCommand:
 
 Gui.addCommand("WaxMold_CreateCoreMountFasteners",
                CreateCoreMountFastenersCommand())
+
+
+class AnalyzeSliderAssemblyMotionCommand:
+    def GetResources(self):
+        return {"MenuText": "Analyze Full Slider Motion",
+                "ToolTip": "Check all moving assembly parts against the fixed frame at sampled stroke positions",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and len(selected) == 3 and
+                sum(1 for obj in selected if hasattr(obj, "Group")) == 2 and
+                sum(1 for obj in selected if hasattr(obj, "TravelDirection") and
+                    hasattr(obj, "Travel")) == 1)
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            groups = [obj for obj in selected if hasattr(obj, "Group")]
+            cores = [obj for obj in selected if hasattr(obj, "TravelDirection") and
+                     hasattr(obj, "Travel")]
+            if len(groups) != 2 or len(cores) != 1:
+                raise ValueError("Select two document groups and one generated WaxMold core.")
+            core = cores[0]
+            moving = next((group for group in groups
+                           if any(child == core for child in group.Group)), None)
+            if moving is None:
+                moving = groups[0]
+                if not hasattr(moving, "CoreInsert"):
+                    moving.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+                moving.CoreInsert = core
+                if core not in moving.Group:
+                    moving.addObject(core)
+            fixed = groups[1] if groups[0] == moving else groups[0]
+            if fixed == moving:
+                raise ValueError("Moving and fixed groups must be different.")
+            samples, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Slider motion",
+                "Number of stroke samples (minimum 2):", 21, 2, 501, 1)
+            if not ok:
+                return
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Slider motion",
+                "Required minimum clearance (mm):", 0.0, 0.0, 100.0, 3)
+            if not ok:
+                return
+            result = analyze_slider_assembly_motion(
+                App.ActiveDocument, moving, fixed, samples, clearance)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider motion",
+                "\
+".join(result.Report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Slider motion", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeSliderAssemblyMotion",
+               AnalyzeSliderAssemblyMotionCommand())
