@@ -2704,11 +2704,13 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
 
     result = doc.addObject("App::DocumentObjectGroup", "WaxMoldMachiningAccessReport")
     result.Label = "Planar machining access screening"
-    report, accessible, blocked, skipped, markers, cutters = [], 0, 0, 0, [], []
+    report, accessible, blocked, partial, skipped, markers, cutters = [], 0, 0, 0, 0, [], []
     holder_markers, holder_envelopes = [], []
     holder_blocked = 0
+    tested_samples = accessible_samples = blocked_samples = holder_blocked_samples = 0
     radius = 0.5 * diameter + clearance
     holder_radius = 0.5 * holder_dia + holder_clearance if holder_dia > 0 else 0.0
+    sample_divisions = 3
     for index, face in enumerate(shape.Faces, 1):
         surface = face.Surface
         if not hasattr(surface, "Axis"):
@@ -2716,7 +2718,6 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
             continue
         try:
             normal = normalized(surface.Axis)
-            centre = face.CenterOfMass
             alignment = -normal.dot(direction)
             deviation = math.degrees(math.acos(max(-1.0, min(1.0, alignment))))
         except Exception:
@@ -2725,71 +2726,105 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         if deviation > angle:
             skipped += 1
             continue
-        start = centre - direction * reach
         try:
-            cutter = _make_cutter_access_envelope(
-                direction, centre, reach, radius, profile, corner)
-        except Exception as exc:
-            skipped += 1
-            report.append("Face {}: cutter envelope unavailable ({}).".format(
-                index, exc))
-            continue
-        if cutter.isNull() or not cutter.isValid():
-            skipped += 1
-            report.append("Face {}: cutter envelope could not be created.".format(index))
-            continue
-        cutters.append(cutter)
-        face_blockers = []
-        holder_blockers = []
-        holder_envelope = None
-        if holder_dia > 0 and holder_len > 0:
-            holder_start = start - direction * holder_len
+            u0, u1, v0, v1 = face.ParameterRange
+            points = []
+            for iu in range(sample_divisions):
+                u = u0 + (u1 - u0) * (iu + 0.5) / sample_divisions
+                for iv in range(sample_divisions):
+                    v = v0 + (v1 - v0) * (iv + 0.5) / sample_divisions
+                    point = face.valueAt(u, v)
+                    if face.isInside(point, 1e-7, True):
+                        points.append(point)
+        except Exception:
+            points = []
+        if not points:
             try:
-                holder_envelope = Part.makeCylinder(
-                    holder_radius, holder_len, holder_start, direction)
-                if holder_envelope.isNull() or not holder_envelope.isValid():
-                    raise ValueError("invalid holder envelope")
-                holder_envelopes.append(holder_envelope)
-            except Exception as exc:
-                holder_blockers.append(("holder-envelope-unavailable: {}".format(exc), None, None))
-        for obstacle in obstacles_list:
-            try:
-                common = cutter.common(obstacle.Shape)
-                overlap = float(common.Volume) if not common.isNull() else 0.0
-            except Exception as exc:
-                face_blockers.append((obstacle.Label, None, None))
-                report.append("Face {} vs {}: check unavailable ({})".format(
-                    index, obstacle.Label, exc))
+                points = [face.CenterOfMass]
+            except Exception:
+                skipped += 1
                 continue
-            if overlap > tolerance:
-                face_blockers.append((obstacle.Label, overlap, common))
-            if holder_envelope is not None:
+        face_clear = face_blocked = face_holder_blocked = 0
+        face_reasons = set()
+        for sample_index, point in enumerate(points, 1):
+            tested_samples += 1
+            start = point - direction * reach
+            try:
+                cutter = _make_cutter_access_envelope(
+                    direction, point, reach, radius, profile, corner)
+                if cutter.isNull() or not cutter.isValid():
+                    raise ValueError("invalid cutter envelope")
+                cutters.append(cutter)
+            except Exception as exc:
+                blocked_samples += 1
+                face_blocked += 1
+                face_reasons.add("cutter-envelope-unavailable: {}".format(exc))
+                continue
+            holder_envelope = None
+            if holder_dia > 0 and holder_len > 0:
                 try:
-                    holder_common = holder_envelope.common(obstacle.Shape)
-                    holder_overlap = (float(holder_common.Volume)
-                                      if not holder_common.isNull() else 0.0)
-                    if holder_overlap > tolerance:
-                        holder_blockers.append((obstacle.Label, holder_overlap,
-                                                holder_common))
+                    holder_start = start - direction * holder_len
+                    holder_envelope = Part.makeCylinder(
+                        holder_radius, holder_len, holder_start, direction)
+                    if holder_envelope.isNull() or not holder_envelope.isValid():
+                        raise ValueError("invalid holder envelope")
+                    holder_envelopes.append(holder_envelope)
                 except Exception as exc:
-                    holder_blockers.append(("{} (holder check unavailable: {})".format(
-                        obstacle.Label, exc), None, None))
-        if holder_blockers:
+                    holder_blocked_samples += 1
+                    face_holder_blocked += 1
+                    face_reasons.add("holder-envelope-unavailable: {}".format(exc))
+            sample_blocked = False
+            sample_holder_blocked = False
+            for obstacle in obstacles_list:
+                try:
+                    common = cutter.common(obstacle.Shape)
+                    overlap = float(common.Volume) if not common.isNull() else 0.0
+                    if overlap > tolerance:
+                        sample_blocked = True
+                        face_reasons.add(obstacle.Label)
+                        if not common.isNull():
+                            markers.append(common)
+                except Exception as exc:
+                    sample_blocked = True
+                    face_reasons.add("{} (cutter check unavailable: {})".format(
+                        obstacle.Label, exc))
+                if holder_envelope is not None:
+                    try:
+                        holder_common = holder_envelope.common(obstacle.Shape)
+                        holder_overlap = (float(holder_common.Volume)
+                                          if not holder_common.isNull() else 0.0)
+                        if holder_overlap > tolerance:
+                            sample_holder_blocked = True
+                            face_reasons.add("{} (holder)".format(obstacle.Label))
+                            if not holder_common.isNull():
+                                holder_markers.append(holder_common)
+                    except Exception as exc:
+                        sample_holder_blocked = True
+                        face_reasons.add("{} (holder check unavailable: {})".format(
+                            obstacle.Label, exc))
+            if sample_holder_blocked:
+                holder_blocked_samples += 1
+                face_holder_blocked += 1
+            if sample_blocked or sample_holder_blocked:
+                blocked_samples += 1
+                face_blocked += 1
+            else:
+                accessible_samples += 1
+                face_clear += 1
+        if face_holder_blocked:
             holder_blocked += 1
-            report.append("Face {}: holder collision/uncertain clearance with {}.".format(
-                index, ", ".join(item[0] for item in holder_blockers)))
-            holder_markers.extend(item[2] for item in holder_blockers
-                                  if item[2] is not None and not item[2].isNull())
-        if face_blockers or holder_blockers:
-            blocked += 1
-            reasons = [item[0] for item in face_blockers + holder_blockers]
-            report.append("Face {}: access blocked by {}.".format(
-                index, ", ".join(reasons)))
-            markers.extend(item[2] for item in face_blockers
-                           if item[2] is not None and not item[2].isNull())
-        else:
+        if face_blocked == 0:
             accessible += 1
-            report.append("Face {}: cutter and holder corridors clear.".format(index))
+            report.append("Face {}: all {} sampled tool/holder corridors clear.".format(
+                index, len(points)))
+        elif face_clear > 0:
+            partial += 1
+            report.append("Face {}: partially accessible; {}/{} samples clear. {}".format(
+                index, face_clear, len(points), ", ".join(sorted(face_reasons))))
+        else:
+            blocked += 1
+            report.append("Face {}: blocked at all {} samples. {}".format(
+                index, len(points), ", ".join(sorted(face_reasons))))
     if cutters:
         cutter_obj = doc.addObject("Part::Feature", "WaxMoldMachiningToolEnvelopes")
         cutter_obj.Label = "Machining tool access envelopes"
@@ -2832,13 +2867,19 @@ def analyze_planar_machining_access(doc, source_obj, approach_direction,
         ("HolderRadialClearance", "App::PropertyLength", holder_clearance),
         ("HolderBlockedFaceCount", "App::PropertyInteger", holder_blocked),
         ("AccessibleFaceCount", "App::PropertyInteger", accessible),
+        ("PartiallyAccessibleFaceCount", "App::PropertyInteger", partial),
         ("BlockedFaceCount", "App::PropertyInteger", blocked),
+        ("TestedSampleCount", "App::PropertyInteger", tested_samples),
+        ("AccessibleSampleCount", "App::PropertyInteger", accessible_samples),
+        ("BlockedSampleCount", "App::PropertyInteger", blocked_samples),
+        ("HolderBlockedSampleCount", "App::PropertyInteger", holder_blocked_samples),
+        ("SamplesPerFaceAxis", "App::PropertyInteger", sample_divisions),
         ("SkippedFaceCount", "App::PropertyInteger", skipped),
         ("ObstacleCount", "App::PropertyInteger", len(obstacles_list)),
         ("AnalysisStatus", "App::PropertyString", status),
         ("Report", "App::PropertyStringList", report),
         ("AnalysisLimitation", "App::PropertyString",
-         "Planar-face centre screening with straight cylindrical cutter and optional cylindrical holder envelopes. Holder collision is checked only against supplied obstacle solids; holder geometry is a simplified cylinder and does not model spindle nose, taper, collet, tool length gauge, flute geometry, full face coverage, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
+         "Each qualifying planar face is screened at a 3x3 UV grid of points inside its trimmed boundary. This is sampled coverage, not continuous full-face proof. Cutter and optional cylindrical holder envelopes are checked only against supplied obstacle solids; the source part itself is not checked as a collision obstacle. No spindle nose, taper, collet, flute geometry, pockets/slots, cutting forces, fixturing, rotary axes or actual CAM feasibility."),
     )
     for name, typ, value in values:
         result.addProperty(typ, name, "WaxMold")
