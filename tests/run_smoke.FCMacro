@@ -285,6 +285,18 @@ try:
           alignment.MutualRodAngleDegrees.Value < 1e-6 and
           alignment.CenterlineSpacingError.Value < 1e-6,
           "Generated slider guide rods should pass parallelism and spacing checks")
+    original_second_rod_shape = guide_rods[1].Shape.copy()
+    shifted_second_rod_shape = original_second_rod_shape.copy()
+    shifted_second_rod_shape.translate(App.Vector(0, 0.2, 0))
+    guide_rods[1].Shape = shifted_second_rod_shape
+    doc.recompute()
+    shifted_alignment = analyze_slider_guide_alignment(
+        doc, guide_group, 0.1, 0.05)
+    check(shifted_alignment.AnalysisStatus == "centerline-spacing-mismatch" and
+          shifted_alignment.CenterlineSpacingError.Value > 0.15,
+          "Guide alignment must detect a physical centerline shift in the B-rep")
+    guide_rods[1].Shape = original_second_rod_shape
+    doc.recompute()
 
     retainer = create_slider_rear_retainer_plate(
         doc, guide_group, 3.0, 2.0, 4.0)
