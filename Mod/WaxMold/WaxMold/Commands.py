@@ -1345,18 +1345,33 @@ class AnalyzeInternalRadiusCandidatesCommand:
                 "Cutter diameter (mm):", 6.0, 0.01, 500.0, 2)
             if not ok:
                 return
+            profile, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Internal radii",
+                "Cutter profile:", ["flat", "ball", "bullnose"], 0, False)
+            if not ok:
+                return
             clearance, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Internal radii",
                 "Radial clearance (mm):", 0.0, 0.0, 50.0, 2)
             if not ok:
                 return
+            corner = 0.0
+            if profile == "bullnose":
+                corner, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Internal radii",
+                    "Bullnose corner radius (mm):", 1.0, 0.01,
+                    diameter * 0.499, 2)
+                if not ok:
+                    return
             result = analyze_internal_radius_candidates(
-                App.ActiveDocument, source, diameter, clearance)
+                App.ActiveDocument, source, diameter, clearance,
+                tool_profile=profile, corner_radius=corner)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Internal radii",
-                "Status: {}\nCandidates: {}\nTool too large: {}\n\n".format(
+                "Status: {}\nCandidates: {}\nCorner fits: {}\nCorner radius too large: {}\nProfile: {}\n\n".format(
                     result.AnalysisStatus, result.CandidateCount,
-                    result.ToolTooLargeCount) + "\n".join(result.Report))
+                    result.CornerFitCount, result.ToolTooLargeCount,
+                    result.ToolProfile) + "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Internal radii", str(exc))
