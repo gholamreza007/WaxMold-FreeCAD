@@ -83,7 +83,7 @@ class ValidateShapeCommand:
             lines = ["WaxMold — Validation", "Object: {}".format(obj.Label)]
             lines += ["ERROR: " + x for x in result["issues"]]
             lines += ["WARNING: " + x for x in result["warnings"]]
-            QtGui.QMessageBox.information(None, "WaxMold — Validation", "\\n".join(lines))
+            QtGui.QMessageBox.information(None, "WaxMold — Validation", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -108,7 +108,7 @@ class AnalyzeDraftCommand:
                      "Normal samples: {}".format(result.get("sample_count", "n/a")),
                      "Low-draft face indices: {}".format(", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
                      "", result["note"]]
-            QtGui.QMessageBox.information(None, "WaxMold — Draft", "\\n".join(lines))
+            QtGui.QMessageBox.information(None, "WaxMold — Draft", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -262,7 +262,7 @@ class AnalyzeUndercutsCommand:
                         region.RegionId, region.CandidateFaceIndices, region.AreaMm2,
                         direction_text, region.DirectionAssessment))
             report.extend(["", result["note"]])
-            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\\n".join(report))
+            QtGui.QMessageBox.information(None, "WaxMold — Undercut", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
 
@@ -346,7 +346,7 @@ class AnalyzeCoreTravelCommand:
             lines.append("")
             lines.append("This check covers only the selected obstacle shapes and the stored swept envelope.")
             QtGui.QMessageBox.information(
-                None, "WaxMold — Core travel check", "\\n".join(lines))
+                None, "WaxMold — Core travel check", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core travel", str(exc))
 
@@ -845,7 +845,7 @@ class AnalyzeSliderAssemblyMotionCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider motion",
-                "\\n".join(result.Report))
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Slider motion", str(exc))
 
@@ -935,7 +935,7 @@ class CreateSliderAssemblySnapshotCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Slider snapshot",
-                "Created {} snapshot with {} component copies.\\nSource components were not moved.".format(
+                "Created {} snapshot with {} component copies.\nSource components were not moved.".format(
                     mode, group.ComponentCount))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Slider snapshot", str(exc))
@@ -983,7 +983,7 @@ class CreateSliderMotionStateSnapshotsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Motion states",
-                "Created closed and open state snapshots.\\nHome: {:.3f} mm\\nWorking: {:.3f} mm".format(
+                "Created closed and open state snapshots.\nHome: {:.3f} mm\nWorking: {:.3f} mm".format(
                     root.HomePosition.Value, root.WorkingPosition.Value))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Motion states", str(exc))
@@ -1018,7 +1018,7 @@ class ExportSliderAssemblySTEPCommand:
             path, components = export_step_components(selected, filename)
             QtGui.QMessageBox.information(
                 None, "WaxMold — STEP export",
-                "Exported {} independent solid components.\\n{}".format(
+                "Exported {} independent solid components.\n{}".format(
                     len(components), path))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — STEP export", str(exc))
@@ -1214,10 +1214,10 @@ class AnalyzeSliderHardwareInterferenceCommand:
                 return
             result = analyze_slider_hardware_interference(
                 App.ActiveDocument, selected, clearance)
-            message = "\\n".join(result.Report)
-            summary = ("Status: {}\\nComponents: {}\\nPairs: {}\\n"
-                       "Collisions: {}\\nClearance violations: {}\\n"
-                       "Unavailable checks: {}\\nMinimum separation: {} mm").format(
+            message = "\n".join(result.Report)
+            summary = ("Status: {}\nComponents: {}\nPairs: {}\n"
+                       "Collisions: {}\nClearance violations: {}\n"
+                       "Unavailable checks: {}\nMinimum separation: {} mm").format(
                 result.AnalysisStatus, result.ComponentCount, result.PairCount,
                 result.CollisionPairCount, result.ClearanceViolationPairCount,
                 result.UnavailablePairCount,
@@ -1225,7 +1225,7 @@ class AnalyzeSliderHardwareInterferenceCommand:
                 "{:.6f}".format(result.MinimumPairSeparation.Value))
             QtGui.QMessageBox.information(
                 None, "WaxMold — Hardware interference",
-                summary + "\\n\\n" + message)
+                summary + "\n\n" + message)
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Hardware interference", str(exc))
