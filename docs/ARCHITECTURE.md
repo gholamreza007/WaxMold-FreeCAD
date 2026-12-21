@@ -109,3 +109,7 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 
 
 - **Multi-direction neck screening**: `analyze_planar_machining_directions` and **Compare Six Machining Directions** now accept the same optional neck diameter, length and radial clearance as the single-direction command. Each child report retains independent neck collision markers/counts, and the parent stores the aggregate neck-blocked face count. This remains a discrete six-axis comparison with simplified cylindrical neck geometry.
+
+
+## Tool assembly versus finished-part geometry
+- Planar access screening intentionally does not treat the source solid as an obstacle for the cutter envelope, because the cutter is expected to remove stock. The optional neck and holder envelopes are additionally checked against the source solid itself. This detects shank/holder interference with pocket walls and finished geometry, separately from external fixture/obstacle interference. A Boolean failure is treated as an unavailable/blocked check, not as clearance. This is still a sampled planar-face analysis with simplified cylindrical neck/holder shapes.
