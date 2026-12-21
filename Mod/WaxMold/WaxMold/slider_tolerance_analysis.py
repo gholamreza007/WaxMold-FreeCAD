@@ -158,7 +158,7 @@ def analyze_slider_clearance_tolerance(
 
 
 def create_slider_tolerance_assessment_object(doc, guide_group, thermal_obj, result,
-                                              structural_obj=None):
+                                              structural_obj=None, support_rigidity_obj=None):
     if doc is None or guide_group is None:
         raise ValueError("Document and slider guide layout are required.")
     obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderToleranceAssessment")
@@ -171,6 +171,9 @@ def create_slider_tolerance_assessment_object(doc, guide_group, thermal_obj, res
     if structural_obj is not None:
         obj.addProperty("App::PropertyLink", "StructuralAssessment", "WaxMold Tolerance Assessment")
         obj.StructuralAssessment = structural_obj
+    if support_rigidity_obj is not None:
+        obj.addProperty("App::PropertyLink", "SupportRigidityAssessment", "WaxMold Tolerance Assessment")
+        obj.SupportRigidityAssessment = support_rigidity_obj
     values = (
         ("OverallStatus", result["overall_status"]),
         ("WorstCaseHotMinimum", result["limits"]["hot_minimum_clearance_mm"]),
