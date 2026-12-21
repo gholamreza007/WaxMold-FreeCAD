@@ -20,6 +20,7 @@ from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_assembly_snapshot,
                             create_slider_motion_state_snapshots)
 from .pull_direction import project_bbox_corners
+from .step_export import export_step_components
 
 try:
     from PySide import QtGui
@@ -980,3 +981,38 @@ class CreateSliderMotionStateSnapshotsCommand:
 
 Gui.addCommand("WaxMold_CreateSliderMotionStates",
                CreateSliderMotionStateSnapshotsCommand())
+
+
+
+class ExportSliderAssemblySTEPCommand:
+    def GetResources(self):
+        return {"MenuText": "Export Slider Assembly as STEP",
+                "ToolTip": "Export selected slider components or groups as separate STEP solids",
+                "Pixmap": ""}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            filename, selected_filter = QtGui.QFileDialog.getSaveFileName(
+                None, "WaxMold — Export STEP", "SliderAssembly.step",
+                "STEP files (*.step *.stp)")
+            if isinstance(filename, (tuple, list)):
+                filename = filename[0]
+            if not filename:
+                return
+            if not filename.lower().endswith((".step", ".stp")):
+                filename += ".step"
+            path, components = export_step_components(selected, filename)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — STEP export",
+                "Exported {} independent solid components.\\n{}".format(
+                    len(components), path))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — STEP export", str(exc))
+
+
+Gui.addCommand("WaxMold_ExportSliderAssemblySTEP",
+               ExportSliderAssemblySTEPCommand())
