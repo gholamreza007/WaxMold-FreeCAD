@@ -34,7 +34,8 @@ from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelo
                                    analyze_slider_assembly_motion,
                                    create_slider_motion_setup,
                                    create_slider_assembly_snapshot,
-                                   create_slider_motion_state_snapshots)
+                                   create_slider_motion_state_snapshots,
+                                   create_slider_motion_preview)
 from WaxMold.step_export import collect_step_components
 from WaxMold.feed_system import make_cylindrical_feed
 
@@ -436,6 +437,23 @@ try:
     check(abs(synthetic_core.Shape.BoundBox.Center.x - source_core_center.x) < 1e-8 and
           abs(fixed_obstacle.Shape.BoundBox.Center.x - source_fixed_center.x) < 1e-8,
           "Motion-state snapshots must not modify source assembly geometry")
+    live_preview_test = create_slider_motion_preview(
+        doc, moving_group, fixed_group, synthetic_core, motion_setup_test)
+    live_moving = next(obj for obj in live_preview_test.Group if obj.MovesWithSlider)
+    live_fixed = next(obj for obj in live_preview_test.Group if not obj.MovesWithSlider)
+    check(len(live_preview_test.Group) == 2 and
+          live_preview_test.CurrentPosition.Value == 1.0 and
+          abs(live_moving.Shape.BoundBox.Center.x -
+              (source_core_center.x + 1.0)) < 1e-8 and
+          abs(live_fixed.Shape.BoundBox.Center.x -
+              source_fixed_center.x) < 1e-8,
+          "Live preview should create moving/fixed display copies at the configured home position")
+    live_moving.Shape = synthetic_core.Shape.copy()
+    live_moving.Shape.translate(synthetic_core.TravelDirection * 4.0)
+    check(abs(synthetic_core.Shape.BoundBox.Center.x - source_core_center.x) < 1e-8 and
+          abs(fixed_obstacle.Shape.BoundBox.Center.x - source_fixed_center.x) < 1e-8,
+          "Editing live-preview copies must not alter source assembly geometry")
+
     clear_group = doc.addObject("App::DocumentObjectGroup", "TestClearSliderFrame")
     clear_fixed = doc.addObject("Part::Feature", "TestClearSliderObstacle")
     clear_fixed.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 5, 0))
