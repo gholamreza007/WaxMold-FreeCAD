@@ -123,7 +123,84 @@ def validate_tool_definition(tool):
             float(tool.OverallReach.Value) < float(tool.CuttingLength.Value) or
             float(tool.ShankDiameter.Value) <= 0):
         raise ValueError("Tool {} has invalid dimensions.".format(tool.Label))
+    if kind == "tap" and (
+            not str(tool.ThreadDesignation).strip() or
+            float(tool.ThreadPitch.Value) <= 0):
+        raise ValueError("Tap {} requires a thread designation and positive pitch.".format(tool.Label))
+    if kind in ("drill", "spot-drill") and not 0 < float(tool.PointAngle.Value) < 180:
+        raise ValueError("{} requires a valid point angle.".format(kind))
+    if kind in ("chamfer-mill", "dovetail") and not 0 < float(tool.IncludedAngle.Value) < 180:
+        raise ValueError("{} requires a valid included angle.".format(kind))
+    if kind in ("lollipop", "t-slot", "dovetail"):
+        head = float(tool.HeadDiameter.Value)
+        neck = float(tool.NeckDiameter.Value)
+        neck_length = float(tool.NeckLength.Value)
+        if head <= 0 or neck <= 0 or neck >= head or neck_length <= 0:
+            raise ValueError("{} has invalid head/neck geometry.".format(kind))
+        if kind == "t-slot" and (
+                float(tool.HeadLength.Value) <= 0 or
+                float(tool.HeadLength.Value) + neck_length > float(tool.CuttingLength.Value) + 1e-7):
+            raise ValueError("T-slot head/neck lengths exceed cutting length.")
     return tool
+
+
+def _tool_cutting_components(tool, start, axis):
+    """Return simplified nominal B-rep cutting components and their sweep modes."""
+    validate_tool_definition(tool)
+    kind = str(tool.ToolKind)
+    diameter = float(tool.Diameter.Value)
+    radius = 0.5 * diameter
+    cutting_length = float(tool.CuttingLength.Value)
+    components = []
+    if kind == "ball-endmill":
+        components.append((Part.makeSphere(radius, start), "sphere"))
+        shaft_length = max(0.0, cutting_length - radius)
+        if shaft_length > 1e-7:
+            components.append((Part.makeCylinder(
+                radius, shaft_length, start + axis * radius, axis), "linear"))
+    elif kind == "lollipop":
+        head_radius = 0.5 * float(tool.HeadDiameter.Value)
+        neck_radius = 0.5 * float(tool.NeckDiameter.Value)
+        components.append((Part.makeSphere(head_radius, start), "sphere"))
+        neck_length = float(tool.NeckLength.Value)
+        components.append((Part.makeCylinder(
+            neck_radius, neck_length, start + axis * head_radius, axis), "linear"))
+    elif kind == "t-slot":
+        head_radius = 0.5 * float(tool.HeadDiameter.Value)
+        neck_radius = 0.5 * float(tool.NeckDiameter.Value)
+        head_length = float(tool.HeadLength.Value)
+        neck_length = float(tool.NeckLength.Value)
+        components.append((Part.makeCylinder(head_radius, head_length, start, axis), "linear"))
+        components.append((Part.makeCylinder(
+            neck_radius, neck_length, start + axis * head_length, axis), "linear"))
+    elif kind == "dovetail":
+        head_radius = 0.5 * float(tool.HeadDiameter.Value)
+        neck_radius = 0.5 * float(tool.NeckDiameter.Value)
+        half_angle = math.radians(0.5 * float(tool.IncludedAngle.Value))
+        taper_length = (head_radius - neck_radius) / max(math.tan(half_angle), 1e-8)
+        if taper_length + float(tool.NeckLength.Value) > cutting_length + 1e-7:
+            raise ValueError("Dovetail taper and neck exceed the tool cutting length.")
+        components.append((Part.makeCone(
+            head_radius, neck_radius, taper_length, start, axis), "linear"))
+        components.append((Part.makeCylinder(
+            neck_radius, float(tool.NeckLength.Value),
+            start + axis * taper_length, axis), "linear"))
+    elif kind in ("drill", "spot-drill", "chamfer-mill"):
+        angle = (float(tool.PointAngle.Value) if kind in ("drill", "spot-drill")
+                 else float(tool.IncludedAngle.Value))
+        cone_length = radius / max(math.tan(math.radians(angle * 0.5)), 1e-8)
+        if cone_length > cutting_length + 1e-7:
+            raise ValueError("{} point/cone length exceeds cutting length.".format(kind))
+        components.append((Part.makeCone(0.0, radius, cone_length, start, axis), "linear"))
+        remaining_length = cutting_length - cone_length
+        if remaining_length > 1e-7 and kind != "spot-drill":
+            components.append((Part.makeCylinder(
+                radius, remaining_length, start + axis * cone_length, axis), "linear"))
+    else:
+        components.append((Part.makeCylinder(radius, cutting_length, start, axis), "linear"))
+    if not components:
+        raise ValueError("No cutting geometry could be generated for {}.".format(tool.Label))
+    return components
 
 
 def _tool_score(tool, feature_kind, feature):
