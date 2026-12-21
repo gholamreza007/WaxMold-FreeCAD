@@ -105,7 +105,7 @@ def analyze_comprehensive_machining(doc, source_obj, tool_diameter,
     face_best = {}
     for score, axis, child in ranked:
         for line in getattr(child, "Report", []):
-            match = re.match(r"Face (\\d+):\\s*(.*)", str(line))
+            match = re.match(r"Face (\d+):\s*(.*)", str(line))
             if not match:
                 continue
             face_index = int(match.group(1))
