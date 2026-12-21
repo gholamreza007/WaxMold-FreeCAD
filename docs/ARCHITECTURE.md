@@ -187,3 +187,10 @@ The initial model assumes sequential contractions from tool cavity to wax patter
 The **Create Conservative Tool Assembly Envelope** command builds a final-position compound from the selected planar machining-access report. It includes the full-radius cutter envelope, optional flute-to-shank transition, shank, neck and holder using the report's stored dimensions and radial clearances. It deliberately fills helical flute valleys and neck relief/taper reductions so those details cannot create optimistic collision clearance. The compound is coaxial and located at the report's preview sample.
 
 This is not a swept approach path, surface-following CAM toolpath, rotary simulation or machine-wide collision check. No spindle nose, collet, toolholder taper, spindle head, fixtures not supplied as obstacles, or machine axes are inferred. A missing or inconsistent dimension aborts envelope creation rather than silently inventing geometry.
+
+
+## Linear tool-assembly approach sweep
+
+The **Analyze Tool Assembly Approach Sweep** command takes a generated conservative tool assembly envelope and checks each component separately while translating it from a retracted position to the final preview position along the report's approach axis. The linked source part is always checked; additional selected solid obstacles are included. The result contains one swept-envelope object per component, pairwise collision/clearance results, and red overlap markers where OpenCascade returns a valid common solid. The cutter, transition, shank, neck and holder remain separately identifiable.
+
+The path is a rigid, straight axial translation only. It does not simulate lateral cutting feed, rotation, toolpath coverage, spindle nose, machine head, unselected fixtures or machine kinematics. A clear result applies only to the selected geometry and this single approach segment. Boolean or distance failures are reported as incomplete, never as clear.
