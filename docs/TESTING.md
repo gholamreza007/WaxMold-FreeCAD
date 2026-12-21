@@ -135,3 +135,6 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 
 
 - **Tapered neck transition**: the smoke macro creates a neck with a cylindrical segment and a conical transition, then checks its dimensions and blocked status against a pocketed source solid. This test is authored but has not been executed in FreeCAD in this environment.
+
+
+- **Reduced-diameter neck relief**: the neck-transition smoke case now includes a one-millimetre reduced-diameter segment and verifies the relief dimensions and overall neck interference classification. The macro is syntax-checked by CI but has not been executed in FreeCAD here.
