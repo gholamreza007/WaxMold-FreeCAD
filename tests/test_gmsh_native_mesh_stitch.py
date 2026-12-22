@@ -30,13 +30,25 @@ class FakeMesh:
         coords = [v for tag in tags for v in self.gmsh.nodes[tag]]
         return tags, coords, []
     def getElements(self, dim, entity):
-        if dim != 3:
+        if dim == 3:
+            tags = sorted(self.gmsh.elements)
+            if entity >= 0:
+                tags = [tag for tag in tags if self.gmsh.entity_by_element[tag] == entity]
+            return ([4], [[tag for tag in tags]],
+                    [[node for tag in tags for node in self.gmsh.elements[tag]]])
+        entries = self.gmsh.lower_elements.get((dim, entity), {})
+        if not entries:
             return [], [], []
-        tags = sorted(self.gmsh.elements)
-        if entity >= 0:
-            tags = [tag for tag in tags if self.gmsh.entity_by_element[tag] == entity]
-        return ([4], [[tag for tag in tags]],
-                [[node for tag in tags for node in self.gmsh.elements[tag]]])
+        kind = next(iter(entries.values()))[0]
+        tags = sorted(entries)
+        return ([kind], [tags], [[node for tag in tags for node in entries[tag][1]]])
+    def getElementsForPhysicalGroup(self, dim, tag):
+        entities = self.gmsh.model.getEntitiesForPhysicalGroup(dim, tag)
+        element_types, element_tags, node_tags = [], [], []
+        for entity in entities:
+            kinds, tags, nodes = self.getElements(dim, entity)
+            element_types.extend(kinds); element_tags.extend(tags); node_tags.extend(nodes)
+        return element_types, element_tags, node_tags
     def getMaxElementTag(self):
         return max(self.gmsh.elements, default=0)
     def addNodes(self, dim, entity, tags, coords):
@@ -63,13 +75,13 @@ class FakeModel:
         self.gmsh = gmsh
         self.mesh = FakeMesh(gmsh)
     def getEntities(self, dim):
-        return [(3, 5)] if dim == 3 else []
+        return {1: [(1, 8)], 2: [(2, 9)], 3: [(3, 5)]}.get(dim, [])
     def getPhysicalGroups(self):
-        return [(3, 7)]
+        return [(2, 6), (3, 7)]
     def getPhysicalName(self, dim, tag):
-        return "MeltVolume"
+        return "SurfaceBoundary" if dim == 2 else "MeltVolume"
     def getEntitiesForPhysicalGroup(self, dim, tag):
-        return [5]
+        return [9] if dim == 2 else [5]
 
 
 class FakeOption:
@@ -87,6 +99,10 @@ class FakeGmsh:
         self.nodes = dict(nodes)
         self.elements = dict(elements)
         self.entity_by_element = {tag: 5 for tag in elements}
+        self.lower_elements = {
+            (1, 8): {301: (1, (1, 2))},
+            (2, 9): {300: (2, (1, 2, 3))},
+        }
         self.model = FakeModel(self)
         self.option = FakeOption()
     def open(self, path):
@@ -141,6 +157,9 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         result = read_tetra_mesh(self.output)
         self.assertEqual(report.status, "stitched_unvalidated")
         self.assertEqual(report.physical_groups_before, report.physical_groups_after)
+        self.assertEqual(report.non_volume_elements_before, report.non_volume_elements_after)
+        self.assertEqual(report.physical_group_elements_before, report.physical_group_elements_after)
+        self.assertEqual(len(report.non_volume_elements_before), 2)
         self.assertEqual(result.elements[101], self.elements[101])
         self.assertNotIn(100, result.elements)
         self.assertEqual(report.merged_element_count, 2)
