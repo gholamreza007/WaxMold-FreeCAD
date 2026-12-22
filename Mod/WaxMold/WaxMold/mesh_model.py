@@ -168,6 +168,7 @@ class MeshArtifact:
             if (self.quality.inverted_element_count or
                 self.quality.degenerate_element_count or
                 self.quality.duplicate_element_count or
+                self.quality.isolated_node_count or
                 self.quality.nonmanifold_edge_count or
                 self.quality.nonmanifold_face_count):
                 raise ValueError("Mesh with known invalid topology cannot be marked validated.")
