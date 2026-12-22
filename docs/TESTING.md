@@ -280,3 +280,6 @@ FreeCAD/Gmsh resolver tests use mock B-rep and OCC signatures to verify unique m
 
 
 FreeCAD mesh-export tests use a Part exporter test double to verify unique-object export, output checksum/size, missing-object and stale-face rejection, checksum mismatch handling and overwrite protection. A live FreeCAD Part STEP export and subsequent Gmsh import/mesh run remain integration tests to execute in a FreeCAD installation.
+
+
+A live integration macro is provided at `tests/test_gmsh_live.FCMacro`. Run it inside FreeCAD with the Gmsh Python module installed in the same interpreter. It creates a temporary 10 mm cube, exports the referenced geometry to STEP, resolves six boundary faces and the volume against imported Gmsh OCC entities, generates a tetrahedral MSH file, and checks node/element counts and physical groups. The macro is syntax-checked by CI but is not executed on GitHub runners because they do not provide the target FreeCAD+Gmsh runtime. It leaves its temporary STEP and MSH files in a temporary directory for inspection.
