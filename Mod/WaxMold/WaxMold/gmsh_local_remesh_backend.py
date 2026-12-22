@@ -4,9 +4,12 @@ This backend deliberately stops at REPAIRED_UNVALIDATED. It does not stitch
 the replacement cells into the source mesh or claim CAD boundary conformity.
 """
 import math
+import os
+import tempfile
 
 from .gmsh_discrete_volume_mesher import GmshDiscreteVolumeMesher
 from .gmsh_repair_preflight import prepare_gmsh_repair_preflight
+from .mesh_stitch import stitch_replacement_region
 from .mesh_repair_contracts import (
     MeshRepairBackend,
     MeshRepairResult,
@@ -22,14 +25,17 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
     version = "0.1"
 
     def __init__(self, gmsh_module, mesher_factory=GmshDiscreteVolumeMesher,
-                 preflight_builder=prepare_gmsh_repair_preflight):
+                 preflight_builder=prepare_gmsh_repair_preflight,
+                 stitcher=stitch_replacement_region):
         if gmsh_module is None:
             raise TypeError("A Gmsh module/API instance is required.")
-        if not callable(mesher_factory) or not callable(preflight_builder):
-            raise TypeError("Mesher factory and preflight builder must be callable.")
+        if (not callable(mesher_factory) or not callable(preflight_builder)
+                or not callable(stitcher)):
+            raise TypeError("Mesher factory, preflight builder and stitcher must be callable.")
         self.gmsh = gmsh_module
         self.mesher_factory = mesher_factory
         self.preflight_builder = preflight_builder
+        self.stitcher = stitcher
 
     @staticmethod
     def _metadata(request):
@@ -103,18 +109,40 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
             raise ValueError("A nonmanifold repair boundary cannot be remeshed automatically.")
 
         mesher = self.mesher_factory(self.gmsh)
-        generated = mesher.generate(
-            zone["oriented_surface"],
-            zone["boundary_node_coordinates"],
-            request.output_mesh_uri,
-            mesh_size_min=metadata["mesh_size_min"],
-            mesh_size_max=metadata["mesh_size_max"],
-            coordinate_unit=preflight.coordinate_unit,
-            classification_angle_degrees=metadata.get(
-                "classification_angle_degrees", 40.0),
-            curve_angle_degrees=metadata.get("curve_angle_degrees", 180.0),
-        )
-
+        output_directory = os.path.dirname(os.path.abspath(request.output_mesh_uri))
+        if not os.path.isdir(output_directory):
+            raise FileNotFoundError(output_directory)
+        fd, replacement_uri = tempfile.mkstemp(
+            prefix=".waxmold-replacement-", suffix=".msh", dir=output_directory)
+        os.close(fd)
+        os.remove(replacement_uri)
+        try:
+            generated = mesher.generate(
+                zone["oriented_surface"],
+                zone["boundary_node_coordinates"],
+                replacement_uri,
+                mesh_size_min=metadata["mesh_size_min"],
+                mesh_size_max=metadata["mesh_size_max"],
+                coordinate_unit=preflight.coordinate_unit,
+                classification_angle_degrees=metadata.get(
+                    "classification_angle_degrees", 40.0),
+                curve_angle_degrees=metadata.get("curve_angle_degrees", 180.0),
+            )
+            plan_zone = request.plan["zones"][0]
+            interface_faces = [
+                item["nodes"] for item in zone["boundary"]["interior_interface_faces"]
+            ]
+            stitched = self.stitcher(
+                request.source_mesh_uri, generated.output_mesh_uri,
+                request.output_mesh_uri,
+                plan_zone["affected_element_tags"],
+                interface_faces, zone["oriented_surface"]["triangles"],
+                coordinate_tolerance=metadata.get(
+                    "coordinate_tolerance", request.maximum_boundary_deviation),
+            )
+        finally:
+            if os.path.exists(replacement_uri):
+                os.remove(replacement_uri)
         plan_zone = request.plan["zones"][0]
         interfaces = tuple(
             tuple(int(node) for node in face)
@@ -126,8 +154,8 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
             request.source_mesh_checksum_sha256,
             self.name,
             self.version,
-            output_mesh_uri=generated.output_mesh_uri,
-            output_mesh_checksum_sha256=generated.output_mesh_checksum_sha256,
+            output_mesh_uri=stitched.output_mesh_uri,
+            output_mesh_checksum_sha256=stitched.output_mesh_checksum_sha256,
             modified_element_tags=tuple(
                 int(tag) for tag in plan_zone["affected_element_tags"]),
             preserved_interface_faces=interfaces,
@@ -136,11 +164,10 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 "replacement_tetrahedron_count": generated.tetrahedron_count,
                 "replacement_node_count": generated.node_count,
                 "geometry_deviation": "not_measured",
-                "source_mesh_stitching": "not_performed",
+                "source_mesh_stitching": stitched.to_dict(),
             },
-            warnings=tuple(preflight.warnings) + tuple(generated.warnings) + (
-                "Output is a replacement-region artifact, not a merged full source mesh.",
-                "CAD projection, geometric boundary deviation, element quality and stitching are not validated.",
+            warnings=tuple(preflight.warnings) + tuple(generated.warnings) + tuple(stitched.warnings) + (
+                "The merged mesh remains REPAIRED_UNVALIDATED; element quality, orientation and CAD deviation are not validated.",
             ),
             provenance={
                 "diagnostics_uri": metadata["diagnostics_uri"],
