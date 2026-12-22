@@ -68,7 +68,12 @@ class TransientThermalSolver:
         self.coordinates = {int(k): tuple(float(v) for v in xyz) for k, xyz in coordinates.items()}
         self.tetrahedra = {int(k): tuple(int(n) for n in cell) for k, cell in tetrahedra.items()}
         self.coordinate_unit = coordinate_unit
-        self.density = density.base_value if isinstance(density, Quantity) else float(density)
+        if isinstance(density, Quantity):
+            if density.dimension != "density":
+                raise ValueError("Density quantity must have kg/m3 dimensions.")
+            self.density = density.base_value
+        else:
+            self.density = float(density)
         self.enthalpy = enthalpy_model
         self.conductivity = conductivity_model
         self.initial_temperature = dict(initial_temperature)
@@ -106,6 +111,12 @@ class TransientThermalSolver:
             raise ValueError("At least one explicit boundary-face condition is required.")
         if self.cg_tolerance <= 0 or not math.isfinite(self.cg_tolerance):
             raise ValueError("CG tolerance must be finite and positive.")
+        if self.cg_max_iterations is not None and (
+                isinstance(self.cg_max_iterations, bool) or int(self.cg_max_iterations) != self.cg_max_iterations
+                or self.cg_max_iterations < 1):
+            raise ValueError("CG iteration limit must be a positive integer.")
+        if isinstance(self.nonlinear_max_iterations, bool) or self.nonlinear_max_iterations < 1:
+            raise ValueError("Nonlinear iteration limit must be a positive integer.")
         if self.nonlinear_tolerance <= 0 or not math.isfinite(self.nonlinear_tolerance):
             raise ValueError("Nonlinear tolerance must be finite and positive.")
         if self.nonlinear_max_iterations < 1:
