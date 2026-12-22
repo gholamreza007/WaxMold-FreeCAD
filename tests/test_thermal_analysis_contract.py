@@ -58,6 +58,17 @@ class TransientThermalContractTests(unittest.TestCase):
         self.assertEqual(clone.input_manifest()["contact_interface_count"],2)
         self.assertEqual(TransientThermalAnalysisRequest.from_json(clone.to_json()).to_dict(),clone.to_dict())
 
+    def test_contact_interface_persists_explicit_surface_group_names(self):
+        item=ThermalContactInterface("wax-ceramic","wax","ceramic",Quantity(1e-6,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="WaxContact",side_b_surface_group="CeramicContact")
+        clone=ThermalContactInterface.from_dict(item.to_dict())
+        self.assertEqual(clone.side_a_surface_group,"WaxContact")
+        self.assertEqual(clone.side_b_surface_group,"CeramicContact")
+        with self.assertRaisesRegex(ValueError,"both contact surface-group"):
+            ThermalContactInterface("bad","wax","ceramic",Quantity(1e-6,"m"),
+                conductance_model_id="law",side_a_surface_group="WaxContact")
+
     def test_contact_interface_requires_exactly_one_conductance_definition(self):
         with self.assertRaises(ValueError):
             ThermalContactInterface("bad","a","b",Quantity(1e-6,"m"))
