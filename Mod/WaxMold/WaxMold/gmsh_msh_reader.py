@@ -122,10 +122,10 @@ def _read_v4(sections):
         if cursor + 4 > len(node_tokens):
             raise ValueError("Truncated MSH 4.x node block header.")
         entity_dim = int(node_tokens[cursor])
-        cursor += 4  # entity tag, parametric flag included
-        parametric = int(node_tokens[cursor - 1])
-        block_count = int(node_tokens[cursor])
-        cursor += 1
+        _entity_tag = int(node_tokens[cursor + 1])
+        parametric = int(node_tokens[cursor + 2])
+        block_count = int(node_tokens[cursor + 3])
+        cursor += 4
         if entity_dim < 0 or entity_dim > 3 or parametric not in (0, 1) or block_count < 0:
             raise ValueError("Invalid MSH 4.x node block metadata.")
         if cursor + block_count > len(node_tokens):
