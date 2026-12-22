@@ -1455,11 +1455,12 @@ try:
     check(len(complete_plate_result["bolt_strength"]) == 4 and
           "bolt_tension_shear_interaction_screen" in complete_plate_result["checks"] and
           "bolt_tensile_rupture_screen" in complete_plate_result["checks"] and
+          "bolt_shear_rupture_screen" in complete_plate_result["checks"] and
           "thread_stripping_screen" in complete_plate_result["checks"] and
           "plate_pullthrough_screen" in complete_plate_result["checks"] and
           "washer_bearing_screen" in complete_plate_result["checks"],
           "Complete plate assessment should check every bolt for tension/shear interaction and rupture")
-    check(len(complete_plate_result["checks"]) == 11,
+    check(len(complete_plate_result["checks"]) == 12,
           "Complete plate assessment should expose seven distinct screening checks")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
