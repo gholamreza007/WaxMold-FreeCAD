@@ -30,8 +30,7 @@ $EndElements
 
 
 class FakeMesh:
-    def __init__(self, gmsh):
-        self.gmsh = gmsh
+    def __init__(self):
         self.calls = []
         self.generated = True
         self.element_type = 4
@@ -59,8 +58,11 @@ class FakeMesh:
         pass
 
     def classifySurfaces(self, angle, boundary, for_reparametrization, curve_angle):
-        self.calls.append(("classifySurfaces", angle, boundary, for_reparametrization, curve_angle))
-\n    def createGeometry(self, dim_tags=()):
+        self.calls.append((
+            "classifySurfaces", angle, boundary,
+            for_reparametrization, curve_angle))
+
+    def createGeometry(self, dim_tags=()):
         self.calls.append(("createGeometry", list(dim_tags)))
 
     def generate(self, dimension):
@@ -71,14 +73,13 @@ class FakeMesh:
             return ("Tetrahedron 4", 3, 1, 4, 4, [])
         return ("Unsupported volume cell", 3, 2, 8, 8, [])
 
-    
+
 class FakeModel:
-    def __init__(self, gmsh):
-        self.gmsh = gmsh
+    def __init__(self):
         self.names = []
         self.current = ""
         self.entities = []
-        self.mesh = FakeMesh(gmsh)
+        self.mesh = FakeMesh()
 
     def list(self):
         return list(self.names)
@@ -114,7 +115,12 @@ class FakeModel:
 
 class FakeOption:
     def __init__(self):
-        self.values = {"Mesh.MshFileVersion": 2.2, "Mesh.Binary": 0.0,\n                         "Mesh.MeshSizeMin": 0.01, "Mesh.MeshSizeMax": 100.0}
+        self.values = {
+            "Mesh.MshFileVersion": 2.2,
+            "Mesh.Binary": 0.0,
+            "Mesh.MeshSizeMin": 0.01,
+            "Mesh.MeshSizeMax": 100.0,
+        }
 
     def getNumber(self, name):
         return self.values[name]
@@ -126,7 +132,7 @@ class FakeOption:
 class FakeGmsh:
     def __init__(self):
         self.initialized = False
-        self.model = FakeModel(self)
+        self.model = FakeModel()
         self.option = FakeOption()
         self.write_calls = []
 
@@ -160,16 +166,22 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
             "connected_components": [[0, 1, 2, 3]],
         }
         self.coordinates = {
-            1: [0.0, 0.0, 0.0], 2: [1.0, 0.0, 0.0],
-            3: [0.0, 1.0, 0.0], 4: [0.0, 0.0, 1.0],
+            1: [0.0, 0.0, 0.0],
+            2: [1.0, 0.0, 0.0],
+            3: [0.0, 1.0, 0.0],
+            4: [0.0, 0.0, 1.0],
         }
 
     def tearDown(self):
         self.temp.cleanup()
 
+    def generate(self):
+        return self.mesher.generate(
+            self.surface, self.coordinates, self.output,
+            mesh_size_min=0.2, mesh_size_max=1.0)
+
     def test_generates_and_independently_reads_tetrahedral_artifact(self):
-        result = self.mesher.generate(
-            self.surface, self.coordinates, self.output,\n            mesh_size_min=0.2, mesh_size_max=1.0)
+        result = self.generate()
         self.assertEqual(result.status, "generated_unvalidated")
         self.assertEqual(result.tetrahedron_count, 1)
         self.assertEqual(result.node_count, 4)
@@ -177,39 +189,51 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
         self.assertTrue(os.path.isfile(self.output))
         self.assertEqual(self.gmsh.model.names, [])
         calls = self.gmsh.model.mesh.calls
-        self.assertLess(calls.index(("createGeometry", [(2, 1)])),
-                        calls.index(("generate", 3)))
+        names = [call[0] for call in calls]
+        self.assertLess(names.index("classifySurfaces"), names.index("createGeometry"))
+        self.assertLess(names.index("createGeometry"), names.index("generate"))
 
-    def test_restores_options_and_existing_model_when_gmsh_is_already_initialized(self):
+    def test_restores_options_and_existing_model_when_gmsh_is_initialized(self):
         self.gmsh.initialized = True
         self.gmsh.model.names = ["UserModel"]
         self.gmsh.model.current = "UserModel"
-        result = self.mesher.generate(
-            self.surface, self.coordinates, self.output)
+        result = self.generate()
         self.assertEqual(result.status, "generated_unvalidated")
         self.assertEqual(self.gmsh.option.values["Mesh.MshFileVersion"], 2.2)
-        self.assertEqual(self.gmsh.option.values["Mesh.Binary"], 0.0)\n        self.assertEqual(self.gmsh.option.values["Mesh.MeshSizeMin"], 0.01)\n        self.assertEqual(self.gmsh.option.values["Mesh.MeshSizeMax"], 100.0)
+        self.assertEqual(self.gmsh.option.values["Mesh.Binary"], 0.0)
+        self.assertEqual(self.gmsh.option.values["Mesh.MeshSizeMin"], 0.01)
+        self.assertEqual(self.gmsh.option.values["Mesh.MeshSizeMax"], 100.0)
         self.assertEqual(self.gmsh.model.names, ["UserModel"])
         self.assertEqual(self.gmsh.model.current, "UserModel")
         self.assertTrue(self.gmsh.initialized)
-    def test_requires_explicit_positive_mesh_size_bounds(self):\n        with self.assertRaisesRegex(ValueError, "Explicit mesh_size_min"):\n            self.mesher.generate(self.surface, self.coordinates, self.output)\n        with self.assertRaisesRegex(ValueError, "finite, positive and ordered"):\n            self.mesher.generate(self.surface, self.coordinates, self.output,\n                                 mesh_size_min=2.0, mesh_size_max=1.0)\n        self.assertEqual(self.gmsh.model.names, [])\n    def test_refuses_to_overwrite_existing_output(self):
+
+    def test_requires_explicit_positive_mesh_size_bounds(self):
+        with self.assertRaisesRegex(ValueError, "Explicit mesh_size_min"):
+            self.mesher.generate(self.surface, self.coordinates, self.output)
+        with self.assertRaisesRegex(ValueError, "finite, positive and ordered"):
+            self.mesher.generate(
+                self.surface, self.coordinates, self.output,
+                mesh_size_min=2.0, mesh_size_max=1.0)
+        self.assertEqual(self.gmsh.model.names, [])
+
+    def test_refuses_to_overwrite_existing_output(self):
         with open(self.output, "w", encoding="ascii") as stream:
             stream.write("existing")
         with self.assertRaises(FileExistsError):
-            self.mesher.generate(self.surface, self.coordinates, self.output)
+            self.generate()
         with open(self.output, encoding="ascii") as stream:
             self.assertEqual(stream.read(), "existing")
 
     def test_rejects_generation_without_tetrahedra(self):
         self.gmsh.model.mesh.generated = False
         with self.assertRaisesRegex(RuntimeError, "no supported tetrahedral"):
-            self.mesher.generate(self.surface, self.coordinates, self.output)
+            self.generate()
         self.assertFalse(os.path.exists(self.output))
 
     def test_rejects_unsupported_volume_element_type(self):
         self.gmsh.model.mesh.element_type = 17
         with self.assertRaisesRegex(NotImplementedError, "Unsupported 3D"):
-            self.mesher.generate(self.surface, self.coordinates, self.output)
+            self.generate()
         self.assertFalse(os.path.exists(self.output))
 
 
