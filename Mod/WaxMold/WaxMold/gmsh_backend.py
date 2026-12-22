@@ -1,0 +1,167 @@
+"""Gmsh 3D mesh generation backend.
+
+The backend meshes an already-exported CAD geometry. A caller-supplied entity
+resolver must map named physical regions to Gmsh entity tags after the CAD
+file is opened. It never guesses FaceN mappings from stale FreeCAD references.
+"""
+from dataclasses import dataclass
+import hashlib
+import os
+
+from .mesh_model import (
+    MeshArtifact, MeshFormat, MeshQualityMetrics, MeshStatus, MeshTopology,
+)
+from .mesh_adapter import MeshGenerationRequest, RegionRole
+
+
+@dataclass(frozen=True)
+class GmshGenerationReport:
+    artifact: MeshArtifact
+    physical_group_tags: dict
+    gmsh_version: str
+
+
+class GmshMeshGenerator:
+    """Generate a tetrahedral volume mesh through the optional gmsh Python API."""
+
+    def __init__(self, gmsh_module=None):
+        if gmsh_module is None:
+            try:
+                import gmsh as gmsh_module
+            except ImportError as exc:
+                raise RuntimeError(
+                    "Gmsh Python API is unavailable. Install a compatible gmsh "
+                    "Python package in the FreeCAD Python environment."
+                ) from exc
+        self.gmsh = gmsh_module
+
+    def generate(self, request, geometry_path, output_path, entity_resolver,
+                 coordinate_unit, overwrite=False):
+        if not isinstance(request, MeshGenerationRequest):
+            raise TypeError("Expected MeshGenerationRequest.")
+        if not os.path.isfile(geometry_path):
+            raise FileNotFoundError(geometry_path)
+        if os.path.exists(output_path) and not overwrite:
+            raise FileExistsError(output_path)
+        if request.requested_output_format != MeshFormat.GMSH_MSH.value:
+            raise ValueError("Gmsh backend currently writes Gmsh MSH format only.")
+        if request.requested_topology != MeshTopology.TETRAHEDRAL.value:
+            raise ValueError("Gmsh backend currently generates tetrahedral volume meshes only.")
+        if request.mesh_specification.boundary_layer_count:
+            raise NotImplementedError(
+                "Boundary-layer extrusion is not yet implemented by this backend."
+            )
+        if coordinate_unit not in ("m", "cm", "mm", "um", "in"):
+            raise ValueError("An explicit supported coordinate unit is required.")
+        if not callable(entity_resolver):
+            raise TypeError("entity_resolver must be callable.")
+
+        gmsh = self.gmsh
+        was_initialized = bool(gmsh.isInitialized())
+        if not was_initialized:
+            gmsh.initialize()
+        try:
+            gmsh.clear()
+            gmsh.open(os.path.abspath(geometry_path))
+            resolved = entity_resolver(gmsh, request)
+            if not isinstance(resolved, dict):
+                raise TypeError("Entity resolver must return a region-name to entity-tag mapping.")
+
+            group_tags = {}
+            for region in request.regions:
+                if region.role == RegionRole.INTERNAL_INTERFACE:
+                    raise NotImplementedError("Internal-interface physical groups are not yet supported.")
+                tags = resolved.get(region.name)
+                if not tags:
+                    raise ValueError("No Gmsh entities resolved for physical region: " + region.name)
+                tags = sorted(set(int(tag) for tag in tags))
+                if any(tag <= 0 for tag in tags):
+                    raise ValueError("Gmsh entity tags must be positive integers.")
+                dimension = 3 if region.role == RegionRole.FLUID_VOLUME else 2
+                available = {tag for dim, tag in gmsh.model.getEntities(dimension)}
+                missing = [tag for tag in tags if tag not in available]
+                if missing:
+                    raise ValueError(
+                        "Resolved entities do not exist in Gmsh model for region " +
+                        region.name + ": " + ", ".join(map(str, missing))
+                    )
+                physical_tag = gmsh.model.addPhysicalGroup(dimension, tags)
+                gmsh.model.setPhysicalName(dimension, physical_tag, region.name)
+                group_tags[region.name] = physical_tag
+
+            spec = request.mesh_specification
+            gmsh.option.setNumber("Mesh.MeshSizeMin", spec.minimum_element_size.to(coordinate_unit).value)
+            gmsh.option.setNumber("Mesh.MeshSizeMax", spec.target_element_size.to(coordinate_unit).value)
+            gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 1 if spec.curvature_refinement else 0)
+            gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1)
+            if spec.geometry_tolerance is not None:
+                gmsh.option.setNumber("Geometry.Tolerance",
+                                      spec.geometry_tolerance.to(coordinate_unit).value)
+
+            gmsh.model.mesh.generate(3)
+            if spec.element_order == 2:
+                gmsh.model.mesh.setOrder(2)
+            gmsh.write(os.path.abspath(output_path))
+
+            node_tags, _, _ = gmsh.model.mesh.getNodes()
+            element_types, element_tag_blocks, _ = gmsh.model.mesh.getElements(3)
+            element_counts = {}
+            quality_values = []
+            inverted = 0
+            for element_type, element_tags in zip(element_types, element_tag_blocks):
+                count = len(element_tags)
+                element_name = str(gmsh.model.mesh.getElementProperties(element_type)[0])
+                element_counts[element_name] = element_counts.get(element_name, 0) + count
+                if count:
+                    values = [float(x) for x in gmsh.model.mesh.getElementQualities(
+                        element_tags, "minSICN")]
+                    quality_values.extend(values)
+                    inverted += sum(1 for value in values if value < 0.0)
+            element_count = sum(element_counts.values())
+            if not node_tags or not element_count:
+                raise RuntimeError("Gmsh produced an empty volume mesh.")
+
+            quality = MeshQualityMetrics(
+                minimum_scaled_jacobian=min(quality_values) if quality_values else None,
+                inverted_element_count=inverted,
+            )
+            digest = hashlib.sha256()
+            with open(output_path, "rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            artifact = MeshArtifact(
+                name=request.name + " — Gmsh mesh",
+                topology=MeshTopology.TETRAHEDRAL,
+                file_format=MeshFormat.GMSH_MSH,
+                generator="Gmsh",
+                generator_version=str(gmsh.option.getString("General.Version")),
+                coordinate_unit=coordinate_unit,
+                source_geometry_refs=[
+                    request.geometry_document_ref + "::" + entity.object_ref +
+                    (("." + entity.subelement_ref) if entity.subelement_ref else "")
+                    for region in request.regions for entity in region.entities
+                ],
+                node_count=len(node_tags),
+                element_count=element_count,
+                status=MeshStatus.GENERATED,
+                artifact_uri=os.path.abspath(output_path),
+                checksum_sha256=digest.hexdigest(),
+                element_counts=element_counts,
+                physical_groups={name: [str(tag)] for name, tag in group_tags.items()},
+                quality=quality,
+                metadata={
+                    "analysis_request_id": request.analysis_request_id,
+                    "mesh_request_id": request.request_id,
+                    "coordinate_unit": coordinate_unit,
+                    "element_order": spec.element_order,
+                    "quality_method": "Gmsh minSICN",
+                    "quality_sample_count": len(quality_values),
+                },
+            )
+            return GmshGenerationReport(
+                artifact=artifact, physical_group_tags=group_tags,
+                gmsh_version=str(gmsh.option.getString("General.Version")),
+            )
+        finally:
+            if not was_initialized and gmsh.isInitialized():
+                gmsh.finalize()
