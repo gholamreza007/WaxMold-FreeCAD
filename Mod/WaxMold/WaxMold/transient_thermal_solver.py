@@ -673,7 +673,8 @@ class TransientThermalSolver:
         return {"status": "computed_unvalidated",
                 "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
                 "material_mode": "elementwise" if self.element_material_input is not None else "homogeneous",
-                "contact_interface_count": len(self.contact_interfaces),
+                "contact_interface_count": len({item["name"] for item in self.contact_interfaces}),
+                "contact_face_pair_count": len(self.contact_interfaces),
                 "contact_conductance_models": [
                     interface["conductance_model"].provenance_summary()
                     for interface in self.contact_interfaces
