@@ -72,6 +72,15 @@ class MeshAdapterContractTests(unittest.TestCase):
             MeshGenerationRequest("Duplicate mapping", "a", "doc",
                                   base.mesh_specification, regions)
 
+    def test_region_entities_must_belong_to_declared_document(self):
+        base = make_request()
+        regions = list(base.regions)
+        regions[0] = PhysicalRegion("Cavity volume", RegionRole.FLUID_VOLUME,
+            [GeometryEntityReference("other.FCStd", "Cavity", "solid")])
+        with self.assertRaises(ValueError):
+            MeshGenerationRequest("Wrong document", "a", "wax-project.FCStd",
+                                  base.mesh_specification, regions)
+
     def test_geometry_checksum_validation(self):
         base = make_request()
         with self.assertRaises(ValueError):
