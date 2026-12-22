@@ -14,7 +14,7 @@ import tempfile
 from .gmsh_model_session import GmshModelSession
 from .gmsh_msh_reader import GmshMshConnectivityReader
 from .mesh_geometry_quality import validate_tetrahedral_geometry
-from .tetrahedron_intersection import tetrahedra_overlap_positive_volume, tetrahedron_aabb, aabb_may_overlap
+from .tetrahedron_intersection import find_positive_volume_overlap_pairs
 
 
 @dataclass(frozen=True)
@@ -355,37 +355,21 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 tag: tuple(final_nodes[node] for node in cell)
                 for tag, cell in retained_cells.items()
             }
-            replacement_bounds = {
-                tag: tetrahedron_aabb(points)
-                for tag, points in replacement_geometry.items()
-            }
-            retained_bounds = {
-                tag: tetrahedron_aabb(points)
-                for tag, points in retained_geometry.items()
-            }
-            for new_tag, new_points in replacement_geometry.items():
-                new_bounds = replacement_bounds[new_tag]
-                for old_tag, old_points in retained_geometry.items():
-                    if not aabb_may_overlap(
-                            new_bounds, retained_bounds[old_tag], tolerance):
-                        continue
-                    if tetrahedra_overlap_positive_volume(
-                            new_points, old_points, tolerance):
-                        replacement_overlap_count += 1
-                        raise ValueError(
-                            "Replacement tetrahedron {} overlaps retained source tetrahedron {}.".format(
-                                new_tag, old_tag))
-            replacement_items = list(replacement_geometry.items())
-            for index, (tag_a, points_a) in enumerate(replacement_items):
-                for tag_b, points_b in replacement_items[index + 1:]:
-                    if not aabb_may_overlap(
-                            replacement_bounds[tag_a], replacement_bounds[tag_b], tolerance):
-                        continue
-                    if tetrahedra_overlap_positive_volume(
-                            points_a, points_b, tolerance):
-                        replacement_overlap_count += 1
-                        raise ValueError(
-                            "Replacement tetrahedra {} and {} overlap.".format(tag_a, tag_b))
+            cross_overlaps = find_positive_volume_overlap_pairs(
+                replacement_geometry, retained_geometry, tolerance)
+            if cross_overlaps:
+                replacement_overlap_count = len(cross_overlaps)
+                first_new, first_old = cross_overlaps[0]
+                raise ValueError(
+                    "Replacement tetrahedron {} overlaps retained source tetrahedron {}.".format(
+                        first_new, first_old))
+            internal_overlaps = find_positive_volume_overlap_pairs(
+                replacement_geometry, tolerance=tolerance)
+            if internal_overlaps:
+                replacement_overlap_count = len(internal_overlaps)
+                first_a, first_b = internal_overlaps[0]
+                raise ValueError(
+                    "Replacement tetrahedra {} and {} overlap.".format(first_a, first_b))
             if affected.intersection(final_elements):
                 raise ValueError("Selected source tetrahedra remain after removal.")
             if final_element_count != source_count - len(affected) + len(replacement_elements):
