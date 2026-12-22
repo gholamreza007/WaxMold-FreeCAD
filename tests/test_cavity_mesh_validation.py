@@ -49,7 +49,8 @@ class CavityMeshValidationTests(unittest.TestCase):
                 {10: (1, 2, 3, 4), 11: (4, 3, 2, 1)})
 
     def test_unused_nodes_are_rejected(self):
-        nodes = dict(NODES, **{5: (2.0, 2.0, 2.0)})
+        nodes = dict(NODES)
+        nodes[5] = (2.0, 2.0, 2.0)
         with self.assertRaisesRegex(ValueError, "unused nodes"):
             audit_cavity_mesh_volume(
                 1.0 / 6.0, nodes, {10: (1, 2, 3, 4)})
@@ -68,20 +69,18 @@ class CavityMeshValidationTests(unittest.TestCase):
 
     def test_open_boundary_is_rejected(self):
         # Two tetrahedra sharing only an edge create a non-closed boundary.
-        nodes = dict(NODES, **{
-            5: (0.0, 0.0, -1.0),
-            6: (0.0, -1.0, 0.0),
-        })
+        nodes = dict(NODES)
+        nodes[5] = (0.0, 0.0, -1.0)
+        nodes[6] = (0.0, -1.0, 0.0)
         cells = {10: (1, 2, 3, 4), 11: (1, 2, 5, 6)}
         with self.assertRaisesRegex(ValueError, "boundary is open"):
             audit_cavity_mesh_volume(
                 1.0 / 3.0, nodes, cells)
 
     def test_nonmanifold_face_is_rejected(self):
-        nodes = dict(NODES, **{
-            5: (0.0, 0.0, -1.0),
-            6: (0.0, 0.0, 2.0),
-        })
+        nodes = dict(NODES)
+        nodes[5] = (0.0, 0.0, -1.0)
+        nodes[6] = (0.0, 0.0, 2.0)
         cells = {
             10: (1, 2, 3, 4),
             11: (1, 3, 2, 5),
