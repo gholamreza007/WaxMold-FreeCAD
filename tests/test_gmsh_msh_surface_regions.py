@@ -44,6 +44,49 @@ $Elements
 $EndElements
 """
 
+MSH41="""$MeshFormat
+4.1 0 8
+$EndMeshFormat
+$PhysicalNames
+4
+2 11 "Wax Contact"
+2 12 "Ceramic Contact"
+3 21 "Wax"
+3 22 "Ceramic"
+$EndPhysicalNames
+$Entities
+0 0 2 2
+1 0 0 0 1 1 0 1 11 0
+2 0 0 0 1 1 0 1 12 0
+3 0 0 0 1 1 1 1 21 0
+4 0 0 -1 1 1 0 1 22 0
+$EndEntities
+$Nodes
+1 8 1 8
+3 3 0 8
+1 2 3 4 5 6 7 8
+0 0 0
+1 0 0
+0 1 0
+0 0 1
+0 0 0
+1 0 0
+0 1 0
+0 0 -1
+$EndNodes
+$Elements
+4 4 101 202
+2 1 2 1
+101 1 2 3
+2 2 2 1
+102 5 6 7
+3 3 4 1
+201 1 2 3 4
+3 4 4 1
+202 5 7 6 8
+$EndElements
+"""
+
 
 class GmshSurfaceRegionTests(unittest.TestCase):
     def load(self, payload=MSH22):
@@ -66,6 +109,12 @@ class GmshSurfaceRegionTests(unittest.TestCase):
         self.assertEqual(data["groups"]["Wax Contact"][0]["nodes"],(1,2,3))
         self.assertEqual(data["groups"]["Ceramic Contact"][0]["nodes"],(5,6,7))
         self.assertEqual(data["coordinates"][7],(0.0,1.0,0.0))
+
+    def test_reads_msh41_surface_entities_and_physical_groups(self):
+        data=self.load(MSH41)
+        self.assertEqual(data["groups"]["Wax Contact"][0]["entity_tag"],1)
+        self.assertEqual(data["groups"]["Ceramic Contact"][0]["physical_tags"],(12,))
+        self.assertEqual(data["coordinates"][8],(0.0,0.0,-1.0))
 
     def test_resolves_duplicate_node_contact_triangles(self):
         data=self.load()
