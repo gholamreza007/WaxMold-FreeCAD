@@ -132,7 +132,7 @@ class MeshStitchTests(unittest.TestCase):
     def test_refuses_to_drop_source_physical_groups(self):
         self.write_replacement()
         data = open(self.source, encoding="ascii").read()
-        data = data.replace("$Nodes", "$PhysicalNames\\n1\\n2 1 \\"Wall\\"\\n$EndPhysicalNames\\n$Nodes")
+        data = data.replace("$Nodes", '$PhysicalNames\\n1\\n2 1 "Wall"\\n$EndPhysicalNames\\n$Nodes')
         with open(self.source, "w", encoding="ascii") as stream:
             stream.write(data)
         with self.assertRaisesRegex(NotImplementedError, "physical groups"):
