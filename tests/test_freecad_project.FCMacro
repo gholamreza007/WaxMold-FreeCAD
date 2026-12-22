@@ -15,10 +15,12 @@ from WaxMold.freecad_project import (
     create_project, add_project_object, validate_document, read_project,
     update_project_metadata, remove_project_object,
     add_material_to_project, read_material_from_project,
+    add_wax_process_recipe_to_project, read_wax_process_recipe_from_project,
 )
 from WaxMold.units import Quantity
 from WaxMold.engineering_data import DataStatus, MaterialProperty, MaterialRecord
 from WaxMold.material_library import MaterialLibraryEntry
+from WaxMold.wax_process import ProcessParameter, WaxProcessRecipe
 
 
 def check(condition, message):
@@ -34,23 +36,37 @@ try:
     density = MaterialProperty(
         "density", Quantity(7800, "kg/m3"),
         "Integration-test supplied data", DataStatus.USER_ENTERED,
-        material_grade="Test Alloy")
+        material_grade="Test Wax")
     record = MaterialRecord(
-        "Test Alloy", "alloy", properties={"density": density}, grade="Test Alloy")
+        "Test Injection Wax", "wax", properties={"density": density}, grade="Test Wax")
     library_entry = MaterialLibraryEntry(record=record)
     material = add_material_to_project(doc, library_entry)
     restored_material = read_material_from_project(doc, material.ObjectId)
     check(restored_material.record.properties["density"].value.to("kg/m3").value == 7800,
           "Typed material properties must round-trip through the project adapter")
-    process = add_project_object(
-        doc, "wax_process", {"injection_pressure": {"value": 5, "unit": "bar"}},
-        links=[material.ObjectId], label="Wax Process")
+    source = "Integration-test measured cycle record"
+    settings = {
+        "wax_temperature": ProcessParameter("wax_temperature", Quantity(70, "degC"), source, DataStatus.MEASURED),
+        "mold_temperature": ProcessParameter("mold_temperature", Quantity(25, "degC"), source, DataStatus.MEASURED),
+        "injection_pressure": ProcessParameter("injection_pressure", Quantity(5, "bar"), source, DataStatus.MEASURED),
+        "fill_time": ProcessParameter("fill_time", Quantity(2, "s"), source, DataStatus.MEASURED),
+        "holding_pressure": ProcessParameter("holding_pressure", Quantity(3, "bar"), source, DataStatus.MEASURED),
+        "holding_time": ProcessParameter("holding_time", Quantity(4, "s"), source, DataStatus.MEASURED),
+        "cooling_time": ProcessParameter("cooling_time", Quantity(30, "s"), source, DataStatus.MEASURED),
+    }
+    recipe = WaxProcessRecipe("Integration test recipe", material.ObjectId,
+                              settings=settings, machine_id="test-machine")
+    process = add_wax_process_recipe_to_project(doc, recipe)
+    restored_recipe = read_wax_process_recipe_from_project(doc, process.ObjectId)
+    check(restored_recipe.is_complete and
+          restored_recipe.settings["injection_pressure"].value.to("bar").value == 5,
+          "Typed wax process recipe must round-trip through the project adapter")
     material_id = material.ObjectId
     process_id = process.ObjectId
     check(validate_document(doc), "New FreeCAD project must validate")
     model = read_project(doc)
     check(model.name == "Investment Casting Validation", "Project name must round-trip")
-    check(len(model.objects) == 2, "Both engineering objects must be reconstructed")
+    check(len(model.objects) == 2, "Material and wax-process objects must be reconstructed")
     check(model.objects[process_id].links == [material_id],
           "Domain links must be reconstructed from native FreeCAD links")
 
@@ -68,7 +84,7 @@ try:
     check(reopened_model.metadata["customer"] == "updated",
           "Project metadata must survive FCStd save/reopen")
     check(len(reopened_model.objects) == 2,
-          "Engineering objects must survive FCStd save/reopen")
+          "Material and wax-process objects must survive FCStd save/reopen")
     reopened_process = reopened_model.objects[process_id]
     check(reopened_process.links == [material_id],
           "Native dependencies must survive FCStd save/reopen")
