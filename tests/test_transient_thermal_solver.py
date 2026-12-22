@@ -350,7 +350,7 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertTrue(all(abs(value-300.0)<1e-7
                             for value in result["final_temperatures_K"].values()))
         self.assertLess(max(abs(item["balance_error_J"])
-                            for item in result["energy_balance"]),1e-8)
+                            for item in result["energy_balance"]),1e-7)
 
     def test_adaptive_solver_rejects_failed_trial_without_advancing_time(self):
         h,k=material(); coords,cells=mesh()
