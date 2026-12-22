@@ -14,6 +14,7 @@ from WaxMold.engineering_data import DataStatus
 from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
 from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel, RheologyModelType
 from WaxMold.feed_filling_request import FeedFillingControls, FeedNetworkFillingRequest
+from WaxMold.gas_venting import VentDuct, VentPath
 
 
 def fixtures():
@@ -62,6 +63,24 @@ class FeedFillingRequestTests(unittest.TestCase):
                          network.network_id)
         self.assertEqual(result.provenance["rheology_model"]["model_id"],
                          rheology.model_id)
+
+    def test_finite_vent_request_round_trip_and_execution(self):
+        network, rheology, segment, request = fixtures()
+        path = VentPath("vent-" + segment.segment_id, (
+            VentDuct(Quantity(1, "mm"), Quantity(0.1, "mm")),))
+        request.vent_paths_by_front = {segment.segment_id: (path,)}
+        request.gas_dynamic_viscosity = Quantity(1.8e-5, "Pa.s")
+        request.gas_temperature = Quantity(293.15, "K")
+        request.gas_specific_gas_constant = 287.05
+        request.gas_outlet_absolute_pressure = Quantity(101325, "Pa")
+        request.__post_init__()
+        restored = FeedNetworkFillingRequest.from_json(request.to_json())
+        self.assertEqual(
+            restored.vent_paths_by_front[segment.segment_id][0].path_id,
+            path.path_id)
+        result = restored.execute(network, rheology)
+        self.assertGreater(result.front_gas_pressures_Pa[segment.segment_id], 0)
+        self.assertGreater(result.gas_coupling_iterations, 0)
 
     def test_stale_network_or_rheology_revision_rejected(self):
         network, rheology, segment, request = fixtures()
