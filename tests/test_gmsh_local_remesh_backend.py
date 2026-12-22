@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+import tempfile
 from types import SimpleNamespace
 
 ROOT = os.path.abspath(os.path.join(
@@ -52,6 +53,7 @@ class GmshLocalRemeshBackendTests(unittest.TestCase):
                 "boundary": {
                     "external_faces": [],
                     "nonmanifold_faces": [],
+                    "interior_interface_faces": [{"nodes": [1, 2, 3]}],
                 },
                 "oriented_surface": {
                     "status": "closed_oriented_surface",
@@ -68,10 +70,20 @@ class GmshLocalRemeshBackendTests(unittest.TestCase):
             warnings=("preflight warning",),
         )
         self.gmsh = SimpleNamespace(__version__="test-gmsh")
+        self.stitch_calls = []
+        def fake_stitcher(*args, **kwargs):
+            self.stitch_calls.append((args, kwargs))
+            return SimpleNamespace(
+                output_mesh_uri=args[2],
+                output_mesh_checksum_sha256="d" * 64,
+                to_dict=lambda: {"status": "stitched_unvalidated", "interface_face_count": 1},
+                warnings=("fake stitch warning",),
+            )
         self.backend = GmshLocalRemeshBackend(
             self.gmsh,
             mesher_factory=lambda gmsh: self.mesher,
             preflight_builder=lambda *args: self.preflight,
+            stitcher=fake_stitcher,
         )
         self.request = MeshRepairRequest(
             request_id="gmsh-local-1",
@@ -153,6 +165,13 @@ class GmshLocalRemeshBackendTests(unittest.TestCase):
         result = self.backend.repair(self.request)
         self.assertEqual(result.status, MeshRepairStatus.REPAIRED_UNVALIDATED)
         self.assertEqual(result.output_mesh_uri, self.request.output_mesh_uri)
+        self.assertEqual(result.output_mesh_checksum_sha256, "d" * 64)
+        self.assertEqual(result.validation_report["source_mesh_stitching"]["status"], "stitched_unvalidated")
+        self.assertEqual(len(self.stitch_calls), 1)
+        self.assertEqual(self.stitch_calls[0][0][0], self.request.source_mesh_uri)
+        self.assertEqual(self.stitch_calls[0][0][2], self.request.output_mesh_uri)
+        self.assertEqual(self.stitch_calls[0][0][3], [10, 11])
+        self.assertEqual(self.stitch_calls[0][0][4], [[1, 2, 3]])
         self.assertEqual(result.modified_element_tags, (10, 11))
         self.assertEqual(result.preserved_interface_faces, ((1, 2, 3),))
         self.assertEqual(result.validation_report["geometry_deviation"], "not_measured")
