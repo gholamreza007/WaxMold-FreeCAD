@@ -253,3 +253,6 @@ The macro is syntax-checked in CI, but its FreeCAD runtime assertions are not ex
 
 
 The FreeCAD project integration macro also exercises typed material-library entry persistence through `add_material_to_project` / `read_material_from_project`, including property units and provenance. Syntax compilation in CI is not a substitute for running the macro inside FreeCAD and checking an actual `.FCStd` save/reopen cycle.
+
+
+The pure-Python test suite includes wax-process schema, dimensional validation, operating ranges, incomplete draft handling, material-link checks, serialization and optimistic revision updates. The FreeCAD integration macro now exercises typed material and wax-recipe persistence. CI syntax compilation does not execute FreeCAD; run `tests/test_freecad_project.FCMacro` inside the supported FreeCAD runtime to validate native document save/reopen behaviour.
