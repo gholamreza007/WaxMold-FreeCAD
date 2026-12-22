@@ -146,6 +146,7 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         self.assertEqual(report.merged_element_count, 2)
 
     def test_adds_and_remaps_replacement_interior_nodes(self):
+        os.remove(self.replacement)
         self.write_replacement(refined=True)
         report = self.stitch()
         result = read_tetra_mesh(self.output)
@@ -168,6 +169,7 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
     def test_rejects_bad_shell_coordinate(self):
         nodes = {1: self.nodes[1], 2: (1.01, 0, 0),
                  3: self.nodes[3], 4: self.nodes[4]}
+        os.remove(self.replacement)
         write_tetra_mesh(self.replacement, nodes, {200: (1, 2, 3, 4)})
         with self.assertRaisesRegex(ValueError, "coordinate mismatch"):
             self.stitch()
