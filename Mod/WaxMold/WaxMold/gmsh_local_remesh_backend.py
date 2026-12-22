@@ -9,7 +9,7 @@ import tempfile
 
 from .gmsh_discrete_volume_mesher import GmshDiscreteVolumeMesher
 from .gmsh_repair_preflight import prepare_gmsh_repair_preflight
-from .mesh_stitch import stitch_replacement_region
+from .gmsh_native_mesh_stitch import stitch_with_gmsh
 from .mesh_repair_contracts import (
     MeshRepairBackend,
     MeshRepairResult,
@@ -26,12 +26,12 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
 
     def __init__(self, gmsh_module, mesher_factory=GmshDiscreteVolumeMesher,
                  preflight_builder=prepare_gmsh_repair_preflight,
-                 stitcher=stitch_replacement_region):
+                 stitcher=None):
         if gmsh_module is None:
             raise TypeError("A Gmsh module/API instance is required.")
         if (not callable(mesher_factory) or not callable(preflight_builder)
-                or not callable(stitcher)):
-            raise TypeError("Mesher factory, preflight builder and stitcher must be callable.")
+                or (stitcher is not None and not callable(stitcher))):
+            raise TypeError("Mesher factory, preflight builder and optional stitcher must be callable.")
         self.gmsh = gmsh_module
         self.mesher_factory = mesher_factory
         self.preflight_builder = preflight_builder
@@ -132,7 +132,9 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
             interface_faces = [
                 item["nodes"] for item in zone["boundary"]["interior_interface_faces"]
             ]
-            stitched = self.stitcher(
+            stitcher = self.stitcher or (
+                lambda *args, **kwargs: stitch_with_gmsh(self.gmsh, *args, **kwargs))
+            stitched = stitcher(
                 request.source_mesh_uri, generated.output_mesh_uri,
                 request.output_mesh_uri,
                 plan_zone["affected_element_tags"],
