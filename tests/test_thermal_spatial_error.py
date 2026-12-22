@@ -180,6 +180,30 @@ class ThermalSpatialErrorTests(unittest.TestCase):
             estimate_thermal_spatial_error_from_solver(
                 solver, {"final_temperatures_K": {1: 300.0}})
 
+
+    def test_solver_adapter_refuses_adiabatic_residual_for_nonadiabatic_boundary(self):
+        class Conductivity:
+            def conductivity_at(self, temperature):
+                return Quantity(10.0, "W/(m.K)")
+        class Boundary:
+            class Kind:
+                value = "convection"
+            kind = Kind()
+        class Solver:
+            pass
+        solver = Solver()
+        solver.coordinates = {tag:self.coordinates[tag] for tag in (1,2,3,4)}
+        solver.tetrahedra = {10:self.cells[10]}
+        solver.coordinate_unit = "m"
+        solver.element_materials = {10:{"conductivity_model":Conductivity()}}
+        solver.boundaries = [((1,2,3),1.0,Boundary())]
+        solver.contact_interfaces = []
+        temperatures = {tag:self.temperatures[tag] for tag in (1,2,3,4)}
+        with self.assertRaisesRegex(ValueError,"incompatible with non-adiabatic"):
+            estimate_thermal_spatial_error_from_solver(
+                solver, {"final_temperatures_K":temperatures},
+                include_adiabatic_boundary_residual=True)
+
     def test_mm_coordinates_are_converted_to_si(self):
         mm = {tag:tuple(v*1000 for v in xyz) for tag,xyz in self.coordinates.items()}
         a = estimate_thermal_spatial_error(self.coordinates,self.cells,
