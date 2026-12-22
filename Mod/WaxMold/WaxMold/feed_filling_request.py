@@ -7,6 +7,7 @@ from .feed_network import FeedNetwork
 from .feed_network_filling import simulate_feed_network_filling
 from .units import Quantity
 from .wax_rheology import WaxRheologyModel, RheologyModelType
+from .gas_venting import VentDuct, VentPath
 
 FEED_FILLING_REQUEST_SCHEMA_VERSION = 1
 
@@ -83,6 +84,13 @@ class FeedNetworkFillingRequest:
     revision: int = 1
     process_recipe_id: str = ""
     metadata: dict = field(default_factory=dict)
+    vent_paths_by_front: dict = field(default_factory=dict)
+    gas_dynamic_viscosity: Quantity = None
+    gas_temperature: Quantity = None
+    gas_specific_gas_constant: float = None
+    gas_outlet_absolute_pressure: Quantity = None
+    vent_pressure_tolerance_Pa: float = 1e-3
+    maximum_gas_coupling_iterations: int = 50
 
     def __post_init__(self):
         for name in ("name", "feed_network_id", "wax_material_id",
@@ -106,6 +114,8 @@ class FeedNetworkFillingRequest:
         self.inlet_pressures = dict(self.inlet_pressures)
         self.vent_pressures = dict(self.vent_pressures)
         self.metadata = dict(self.metadata)
+        self.vent_paths_by_front = {
+            sid: tuple(paths) for sid, paths in self.vent_paths_by_front.items()}
         if not self.segment_temperatures:
             raise ValueError("At least one segment temperature is required.")
         if not self.inlet_pressures or not self.vent_pressures:
@@ -120,6 +130,30 @@ class FeedNetworkFillingRequest:
             for node_id, pressure in mapping.items():
                 if not str(node_id).strip() or not isinstance(pressure, Quantity) or pressure.dimension != "pressure":
                     raise ValueError(mapping_name + " must map node IDs to pressure Quantities.")
+        if self.vent_paths_by_front:
+            if set(self.vent_paths_by_front) != set(self.segment_temperatures):
+                raise ValueError("Finite vent-path map must cover every feed segment exactly.")
+            if any(not paths or any(not isinstance(path, VentPath) for path in paths)
+                   for paths in self.vent_paths_by_front.values()):
+                raise ValueError("Every segment requires valid finite vent paths.")
+            if not isinstance(self.gas_dynamic_viscosity, Quantity) or self.gas_dynamic_viscosity.dimension != "dynamic_viscosity" or self.gas_dynamic_viscosity.base_value <= 0:
+                raise ValueError("Finite venting requires positive gas dynamic viscosity.")
+            if not isinstance(self.gas_temperature, Quantity) or self.gas_temperature.dimension != "temperature" or self.gas_temperature.base_value <= 0:
+                raise ValueError("Finite venting requires positive absolute gas temperature.")
+            if not isinstance(self.gas_outlet_absolute_pressure, Quantity) or self.gas_outlet_absolute_pressure.dimension != "pressure" or self.gas_outlet_absolute_pressure.base_value <= 0:
+                raise ValueError("Finite venting requires positive absolute outlet pressure.")
+            gas_r = float(self.gas_specific_gas_constant)
+            tolerance = float(self.vent_pressure_tolerance_Pa)
+            if not math.isfinite(gas_r) or gas_r <= 0:
+                raise ValueError("Gas specific gas constant must be positive.")
+            if not math.isfinite(tolerance) or tolerance <= 0:
+                raise ValueError("Vent pressure tolerance must be positive.")
+            if isinstance(self.maximum_gas_coupling_iterations, bool) or not isinstance(self.maximum_gas_coupling_iterations, int) or self.maximum_gas_coupling_iterations < 1:
+                raise ValueError("Maximum gas coupling iterations must be positive.")
+        elif any(value is not None for value in (
+                self.gas_dynamic_viscosity, self.gas_temperature,
+                self.gas_specific_gas_constant, self.gas_outlet_absolute_pressure)):
+            raise ValueError("Gas properties cannot be supplied without finite vent paths.")
 
     def to_dict(self):
         return {
@@ -142,6 +176,19 @@ class FeedNetworkFillingRequest:
                 key: value.to_dict() for key, value in sorted(self.vent_pressures.items())},
             "controls": self.controls.to_dict(),
             "metadata": dict(self.metadata),
+            "vent_paths_by_front": {
+                sid: [path.to_dict() for path in paths]
+                for sid, paths in sorted(self.vent_paths_by_front.items())},
+            "gas_dynamic_viscosity": (
+                self.gas_dynamic_viscosity.to_dict() if self.gas_dynamic_viscosity else None),
+            "gas_temperature": (
+                self.gas_temperature.to_dict() if self.gas_temperature else None),
+            "gas_specific_gas_constant": self.gas_specific_gas_constant,
+            "gas_outlet_absolute_pressure": (
+                self.gas_outlet_absolute_pressure.to_dict()
+                if self.gas_outlet_absolute_pressure else None),
+            "vent_pressure_tolerance_Pa": self.vent_pressure_tolerance_Pa,
+            "maximum_gas_coupling_iterations": self.maximum_gas_coupling_iterations,
         }
 
     def to_json(self, indent=2):
@@ -174,6 +221,25 @@ class FeedNetworkFillingRequest:
             revision=data["revision"],
             process_recipe_id=data.get("process_recipe_id", ""),
             metadata=dict(data.get("metadata", {})),
+            vent_paths_by_front={
+                sid: tuple(VentPath(
+                    item["path_id"], tuple(VentDuct(
+                        Quantity.from_dict(duct["length"]),
+                        Quantity.from_dict(duct["diameter"]))
+                        for duct in item["ducts"])) for item in paths)
+                for sid, paths in data.get("vent_paths_by_front", {}).items()},
+            gas_dynamic_viscosity=(
+                Quantity.from_dict(data["gas_dynamic_viscosity"])
+                if data.get("gas_dynamic_viscosity") else None),
+            gas_temperature=(
+                Quantity.from_dict(data["gas_temperature"])
+                if data.get("gas_temperature") else None),
+            gas_specific_gas_constant=data.get("gas_specific_gas_constant"),
+            gas_outlet_absolute_pressure=(
+                Quantity.from_dict(data["gas_outlet_absolute_pressure"])
+                if data.get("gas_outlet_absolute_pressure") else None),
+            vent_pressure_tolerance_Pa=data.get("vent_pressure_tolerance_Pa", 1e-3),
+            maximum_gas_coupling_iterations=data.get("maximum_gas_coupling_iterations", 50),
         )
 
     @classmethod
@@ -207,4 +273,11 @@ class FeedNetworkFillingRequest:
             maximum_steps=self.controls.maximum_steps,
             continuity_tolerance=self.controls.continuity_tolerance,
             minimum_front_fraction=self.controls.minimum_front_fraction,
+            vent_paths_by_front=(self.vent_paths_by_front or None),
+            gas_dynamic_viscosity=self.gas_dynamic_viscosity,
+            gas_temperature=self.gas_temperature,
+            gas_specific_gas_constant=self.gas_specific_gas_constant,
+            gas_outlet_absolute_pressure=self.gas_outlet_absolute_pressure,
+            vent_pressure_tolerance_Pa=self.vent_pressure_tolerance_Pa,
+            maximum_gas_coupling_iterations=self.maximum_gas_coupling_iterations,
         )
