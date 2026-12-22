@@ -278,6 +278,10 @@ class TransientThermalSolver:
                 constant_conductance = None
             else:
                 raise TypeError("Contact conductance must be a Quantity or a temperature-dependent contact model.")
+            face_tolerance = float(item.get("coordinate_tolerance_m",
+                                             self.contact_coordinate_tolerance))
+            if not math.isfinite(face_tolerance) or face_tolerance <= 0.0:
+                raise ValueError("Per-interface contact coordinate tolerance must be finite and positive in metres.")
             remaining = list(face_b)
             pairs = []
             for node_a in face_a:
@@ -285,7 +289,7 @@ class TransientThermalSolver:
                 matches = [node_b for node_b in remaining
                            if math.sqrt(_dot(tuple(xa[i] - self.xyz[node_b][i] for i in range(3)),
                                              tuple(xa[i] - self.xyz[node_b][i] for i in range(3))))
-                           <= self.contact_coordinate_tolerance]
+                           <= face_tolerance]
                 if len(matches) != 1:
                     raise ValueError("Contact faces must have one-to-one coincident vertex coordinates.")
                 node_b = matches[0]
@@ -301,7 +305,9 @@ class TransientThermalSolver:
             self.contact_interfaces.append({"pairs": tuple(pairs), "area_m2": area,
                                              "conductance_W_m2K": constant_conductance,
                                              "conductance_model": conductance_model,
-                                             "face_a": face_a, "face_b": face_b})
+                                             "face_a": face_a, "face_b": face_b,
+                                             "coordinate_tolerance_m": face_tolerance,
+                                             "name": str(item.get("name", ""))})
             used_faces.update((face_a, face_b))
         self.unassigned_boundary_faces = tuple(sorted(
             self.external_faces - self.assigned_boundary_faces - used_faces))
