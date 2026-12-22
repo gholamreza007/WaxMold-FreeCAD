@@ -32,6 +32,7 @@ from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
+                                        assess_bolted_plate_complete_limit_states,
                                         create_plate_limit_state_assessment_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
@@ -5009,8 +5010,17 @@ class AssessBoltedPlateLimitStatesCommand:
             fy = ask("Plate material yield strength (MPa):", 250.0)
             fu = ask("Plate material ultimate strength (MPa):", 400.0)
             factor = ask("Screening safety factor:", 1.5)
-            result = assess_bolted_plate_limit_states(
-                bolts, width, thickness, hole, count, edge, fy, fu, factor)
+            block_agv = ask("Block-shear gross shear area Agv (mm²), from selected tear path:", 400.0)
+            block_anv = ask("Block-shear net shear area Anv (mm²):", 300.0)
+            block_ant = ask("Block-shear net tension area Ant (mm²):", 120.0)
+            bolt_at = ask("Bolt tensile stress area (mm²; use thread tensile area):", 58.0)
+            bolt_av = ask("Bolt shear area per shear plane (mm²):", 78.5)
+            bolt_fy = ask("Bolt material yield strength (MPa):", 640.0)
+            bolt_fu = ask("Bolt material ultimate strength (MPa):", 800.0)
+            result = assess_bolted_plate_complete_limit_states(
+                bolts, width, thickness, hole, count, edge, fy, fu,
+                block_agv, block_anv, block_ant, bolt_at, bolt_av,
+                bolt_fy, bolt_fu, factor)
             obj = create_plate_limit_state_assessment_object(
                 App.ActiveDocument, source, result)
             report = [
@@ -5027,6 +5037,9 @@ class AssessBoltedPlateLimitStatesCommand:
                     result["maximum_bearing_utilization"]),
                 "Maximum edge tear-out utilization: {:.3f}".format(
                     result["maximum_edge_tearout_utilization"]),
+                "Block shear utilization: {:.3f}".format(result["block_shear"]["utilization"]),
+                "Hole elastic Kt: {:.3f}".format(result["finite_width_hole_stress_concentration"]["elastic_stress_concentration_factor"]),
+                "Peak bolt tension/shear interaction: {:.3f}".format(result["maximum_bolt_tension_shear_interaction"]),
                 "Assessment object: {}".format(obj.Name),
                 result["limitations"]
             ]
