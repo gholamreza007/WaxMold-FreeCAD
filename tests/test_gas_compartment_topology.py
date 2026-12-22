@@ -76,6 +76,41 @@ class GasCompartmentTopologyTests(unittest.TestCase):
         self.assertEqual(comp.vent_node_ids, ("D",))
         self.assertEqual(comp.front_segment_ids, (ids[2],))
 
+    def test_two_fronts_merge_into_one_downstream_gas_compartment(self):
+        nodes = [
+            FeedNode("Inlet", (0, 0, 0), node_id="A"),
+            FeedNode("Wet junction", (0, 0, 100), node_id="B"),
+            FeedNode("Branch 1", (-50, 0, 100), node_id="C1"),
+            FeedNode("Branch 2", (50, 0, 100), node_id="C2"),
+            FeedNode("Merge", (0, 0, 200), node_id="D"),
+            FeedNode("Vent", (0, 0, 300), node_id="V"),
+        ]
+        segments = [
+            FeedSegment("Filled sprue", "sprue", "A", "B",
+                        [(0, 0, 0), (0, 0, 100)], [circle(10)]),
+            FeedSegment("Front 1", "runner", "B", "C1",
+                        [(0, 0, 100), (-50, 0, 100)], [circle(6)]),
+            FeedSegment("Front 2", "runner", "B", "C2",
+                        [(0, 0, 100), (50, 0, 100)], [circle(6)]),
+            FeedSegment("Dry link 1", "runner", "C1", "D",
+                        [(-50, 0, 100), (0, 0, 200)], [circle(6)]),
+            FeedSegment("Dry link 2", "runner", "C2", "D",
+                        [(50, 0, 100), (0, 0, 200)], [circle(6)]),
+            FeedSegment("Vent runner", "runner", "D", "V",
+                        [(0, 0, 200), (0, 0, 300)], [circle(6)]),
+        ]
+        net = FeedNetwork("Merging gas pocket", nodes, segments)
+        ids = list(net.segments)
+        fractions = {sid: 0.0 for sid in net.segments}
+        fractions[ids[0]] = 1.0
+        fractions[ids[1]] = 0.3
+        fractions[ids[2]] = 0.4
+        result = analyze_gas_compartments(
+            net, fractions, {"V"}, {ids[1], ids[2]})
+        self.assertEqual(len(result.compartments), 1)
+        self.assertEqual(
+            set(result.compartments[0].front_segment_ids), {ids[1], ids[2]})
+
     def test_partial_front_can_become_trapped_after_vent_path_closes(self):
         nodes = [
             FeedNode("Inlet", (0, 0, 0), node_id="A"),
