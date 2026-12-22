@@ -189,6 +189,12 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
         raise TypeError("surface_data must come from GmshMshSurfaceRegionReader.")
     groups = surface_data["groups"]
     coordinates = surface_data.get("coordinates", {})
+    interfaces = tuple(contact_interfaces)
+    if any(not isinstance(item, ThermalContactInterface) for item in interfaces):
+        raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
+    interface_names = [item.name for item in interfaces]
+    if len(interface_names) != len(set(interface_names)):
+        raise ValueError("Contact interface names must be unique.")
     if not isinstance(physical_region_map, dict) or not physical_region_map:
         raise ValueError("Explicit physical-name to geometry-region mapping is required.")
     region_to_names = {}
@@ -202,7 +208,10 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
     def xyz(node):
         if node not in coordinates:
             raise ValueError("Contact surface references a missing mesh node.")
-        return tuple(float(v) * scale for v in coordinates[node])
+        point = tuple(float(v) for v in coordinates[node])
+        if len(point) != 3 or not all(math.isfinite(v) for v in point):
+            raise ValueError("Contact surface node coordinates must be finite 3D points.")
+        return tuple(v * scale for v in point)
 
     def match(a, b, tolerance):
         remaining = list(b)
@@ -220,9 +229,10 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
     explicit_group_map = contact_surface_group_map or {}
     if not isinstance(explicit_group_map, dict):
         raise TypeError("contact_surface_group_map must be a mapping.")
-    for interface in contact_interfaces:
-        if not isinstance(interface, ThermalContactInterface):
-            raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
+    unknown_selectors = set(explicit_group_map) - set(interface_names)
+    if unknown_selectors:
+        raise ValueError("Contact surface selectors reference unknown interface names.")
+    for interface in interfaces:
         names_a = region_to_names.get(interface.side_a_geometry_tag, [])
         names_b = region_to_names.get(interface.side_b_geometry_tag, [])
         if interface.name in explicit_group_map or interface.side_a_surface_group:
@@ -254,6 +264,8 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
         if not triangles_a or len(triangles_a) != len(triangles_b):
             raise ValueError("Contact surface groups must contain equal non-zero triangle counts.")
         tolerance = interface.coordinate_tolerance.base_value
+        if not math.isfinite(tolerance) or tolerance <= 0.0:
+            raise ValueError("Contact coordinate tolerance must be finite and positive.")
         unmatched = list(triangles_b)
         for triangle_a in triangles_a:
             nodes_a = tuple(triangle_a["nodes"])
