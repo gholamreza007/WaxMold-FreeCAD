@@ -567,6 +567,7 @@ class TransientThermalSolver:
         if not adaptive:
             while time < end_time - max(1e-14, end_time * 1e-14):
                 dt = min(time_step, end_time - time)
+                attempted_steps += 1
                 old = list(temperatures)
                 candidate, stats = self._advance_step(old, dt, fixed)
                 temperatures = candidate
@@ -662,7 +663,7 @@ class TransientThermalSolver:
                                         for i in range(len(old))]
                         snapshots.append({"time_s": next_output,
                                           "temperatures_K": dict(zip(self.node_tags, interpolated)),
-                                          "interpolated_between_accepted_steps": True})
+                                          "interpolated_between_accepted_steps": fraction < 1.0 - 1e-12})
                         next_output += output_interval
                 if time >= end_time - eps_time:
                     if not snapshots or abs(snapshots[-1]["time_s"] - end_time) > eps_time:
