@@ -255,3 +255,14 @@ The implementation should converge on independently testable Core Platform, CAD,
 - Persistent FreeCAD objects and project records require schema versions and a migration strategy.
 
 These requirements are architectural acceptance criteria for new modules. They do not retroactively upgrade the maturity of existing geometry helpers or experimental CAM features.
+
+
+## Core Platform implementation status
+
+The first shared, FreeCAD-independent engineering contracts are now present:
+
+- `units.py`: explicit unit registry and scalar `Quantity` conversion/arithmetic, including absolute-temperature conversion and rejection of unknown or dimensionally incompatible units.
+- `engineering_data.py`: versioned material records and properties, source/provenance, data-status classification, uncertainty and optional temperature applicability ranges.
+- `engineering_results.py`: traceable result envelope with maturity/status classes, assumptions, warnings, input references, method version, convergence metadata and evidence requirements for validated predictions.
+
+These modules are deliberately independent of FreeCAD so their data contracts can be tested with standard Python. They are foundational schemas and utilities, not a material database, thermophysical-property model, solver, or project-persistence implementation. Persistent FreeCAD document integration, schema migration, richer compound units and domain-specific material models remain subsequent work.
