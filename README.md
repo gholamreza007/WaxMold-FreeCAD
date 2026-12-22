@@ -142,3 +142,8 @@ An optional Gmsh Python API backend now generates tetrahedral volume meshes from
 ### FreeCAD-to-Gmsh entity resolution
 
 A strict resolver now maps live FreeCAD Face/Solid references to imported Gmsh OCC entities using area/volume, center-of-mass and bounding-box signatures. It requires an explicit tolerance and rejects zero or multiple matches. Current implementation assumes millimetre STEP coordinates and single-solid objects; it does not silently guess ambiguous face identities.
+
+
+### FreeCAD geometry export
+
+The mesh pipeline can now export only the CAD objects referenced by a mesh request to STEP, validating object/face references and single-solid requirements and recording the output SHA-256. This provides the geometry hand-off to the Gmsh backend; live FreeCAD/Gmsh execution still needs environment validation.
