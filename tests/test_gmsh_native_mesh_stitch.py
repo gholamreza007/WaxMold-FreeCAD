@@ -144,6 +144,10 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         self.assertEqual(result.elements[101], self.elements[101])
         self.assertNotIn(100, result.elements)
         self.assertEqual(report.merged_element_count, 2)
+        self.assertGreater(report.minimum_replacement_volume, 0.0)
+        self.assertEqual(report.replacement_inverted_element_count, 0)
+        self.assertEqual(report.replacement_degenerate_element_count, 0)
+        self.assertEqual(report.replacement_overlap_pair_count, 0)
 
     def test_adds_and_remaps_replacement_interior_nodes(self):
         os.remove(self.replacement)
@@ -155,6 +159,7 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         self.assertNotIn(99, result.nodes)
         self.assertEqual(report.replacement_element_count, 4)
         self.assertEqual(report.merged_element_count, 5)
+        self.assertGreater(report.maximum_replacement_aspect_ratio, 0.0)
 
     def test_source_file_remains_unchanged(self):
         before = open(self.source, "rb").read()
@@ -172,6 +177,18 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         os.remove(self.replacement)
         write_tetra_mesh(self.replacement, nodes, {200: (1, 2, 3, 4)})
         with self.assertRaisesRegex(ValueError, "coordinate mismatch"):
+            self.stitch()
+        self.assertFalse(os.path.exists(self.output))
+
+    def test_rejects_inverted_replacement_tetrahedron(self):
+        os.remove(self.replacement)
+        write_tetra_mesh(
+            self.replacement,
+            {1: self.nodes[1], 2: self.nodes[2],
+             3: self.nodes[3], 4: self.nodes[4]},
+            {200: (1, 3, 2, 4)},
+        )
+        with self.assertRaisesRegex(ValueError, "inverted or degenerate"):
             self.stitch()
         self.assertFalse(os.path.exists(self.output))
 
