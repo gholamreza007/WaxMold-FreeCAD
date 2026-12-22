@@ -117,3 +117,8 @@ The new WaxMold.feed_network module models branched sprue/runner/gate/vent netwo
 ### Wax rheology data
 
 WaxMold now has traceable rheology datasets for Newtonian temperature curves and apparent-viscosity surfaces over temperature and shear rate. Data points preserve source, status and optional uncertainty. Interpolation is bounded by supplied measurements; extrapolation is rejected. This is a material-data and interpolation contract, not a mold-filling solver.
+
+
+### Wax-flow analysis request contract
+
+A solver-neutral request model now connects the feed network, wax material, rheology data and process recipe. It validates mesh sizing, inlet/outlet/wall boundary conditions, units and geometry tags, and persists with native dependencies in .FCStd. No mesh generation or flow solver is claimed yet; this contract prepares the external/embedded CAE adapter layer.
