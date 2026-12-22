@@ -194,3 +194,70 @@ class MeshRepairBackend:
 
     def repair(self, request):
         raise NotImplementedError
+
+
+class MeshRepairCoordinator:
+    """Execute a backend under artifact-integrity and evidence gates."""
+
+    @staticmethod
+    def _file_sha256(path):
+        import hashlib
+        digest = hashlib.sha256()
+        with open(path, "rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        return digest.hexdigest()
+
+    def execute(self, request, backend):
+        import os
+        if not isinstance(request, MeshRepairRequest):
+            raise TypeError("request must be MeshRepairRequest.")
+        if not isinstance(backend, MeshRepairBackend):
+            raise TypeError("backend must implement MeshRepairBackend.")
+        source_path = os.path.abspath(request.source_mesh_uri)
+        if not os.path.isfile(source_path):
+            raise FileNotFoundError(source_path)
+        source_before = self._file_sha256(source_path)
+        if source_before != request.source_mesh_checksum_sha256:
+            raise ValueError("Source mesh checksum does not match repair request.")
+        if not backend.supports(request):
+            return MeshRepairResult(
+                request.request_id, MeshRepairStatus.UNSUPPORTED,
+                source_before, backend.name, backend.version,
+                warnings=("Backend does not support this repair request.",),
+            )
+        result = backend.repair(request)
+        source_after = self._file_sha256(source_path)
+        if source_after != source_before:
+            raise RuntimeError("Repair backend modified the immutable source mesh.")
+        if not isinstance(result, MeshRepairResult):
+            raise TypeError("Backend must return MeshRepairResult.")
+        if result.request_id != request.request_id:
+            raise ValueError("Backend result request_id does not match request.")
+        if result.source_mesh_checksum_sha256 != source_before:
+            raise ValueError("Backend result references a different source mesh.")
+        if result.status == MeshRepairStatus.VALIDATED:
+            if result.boundary_deviation_maximum > request.maximum_boundary_deviation:
+                raise ValueError("Validated result exceeds requested boundary deviation.")
+            expected_faces = {
+                tuple(sorted(face))
+                for zone in request.plan["zones"]
+                for face in zone.get("protected_interface_faces", [])
+            } if request.preserve_region_interfaces else set()
+            actual_faces = {
+                tuple(sorted(face)) for face in result.preserved_interface_faces
+            }
+            if expected_faces != actual_faces:
+                raise ValueError("Validated result does not prove preservation of every protected interface face.")
+        if result.output_mesh_uri:
+            output_path = os.path.abspath(result.output_mesh_uri)
+            if output_path == source_path:
+                raise ValueError("Repair output must never overwrite the source mesh.")
+            if result.status in (MeshRepairStatus.REPAIRED_UNVALIDATED,
+                                 MeshRepairStatus.VALIDATED):
+                if not os.path.isfile(output_path):
+                    raise FileNotFoundError(output_path)
+                actual_output = self._file_sha256(output_path)
+                if actual_output != result.output_mesh_checksum_sha256:
+                    raise ValueError("Output mesh checksum does not match backend result.")
+        return result
