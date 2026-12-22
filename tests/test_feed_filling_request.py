@@ -156,7 +156,7 @@ class FeedFillingRequestTests(unittest.TestCase):
                               "Measured rheometer", DataStatus.MEASURED,
                               Quantity(1000000, "1/s")),
             ])
-        request.inlet_pressures = {"A": Quantity(1000, "Pa")}
+        request.inlet_pressures = {"A": Quantity(100, "Pa")}
         request.rheology_model_id = rheology.model_id
         request.rheology_model_revision = rheology.revision
         result = request.execute(network, rheology)
