@@ -13,6 +13,8 @@ from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSe
 from WaxMold.units import Quantity
 from WaxMold.freecad_cavity_geometry import (
     extract_freecad_cavity_geometry, CavityGeometryManifest,
+    add_cavity_geometry_manifest_to_project,
+    read_cavity_geometry_manifest_from_project,
 )
 
 
@@ -90,6 +92,44 @@ def network():
     return FeedNetwork("Network", [a, b], [segment])
 
 
+
+
+class FakeProjectObject:
+    def __init__(self, name):
+        self.Name = name
+        self.Label = name
+        self.PropertiesList = []
+
+    def addProperty(self, property_type, name, group, description):
+        self.PropertiesList.append(name)
+        setattr(self, name, None)
+
+
+class FakeGroup(FakeProjectObject):
+    def __init__(self, name):
+        super().__init__(name)
+        self.Group = []
+
+    def addObject(self, obj):
+        if obj not in self.Group:
+            self.Group.append(obj)
+
+
+class FakeProjectDocument:
+    def __init__(self):
+        self.Objects = []
+        self._counter = 0
+
+    def addObject(self, type_name, name):
+        self._counter += 1
+        obj = FakeGroup(name) if type_name == "App::DocumentObjectGroup" else FakeProjectObject(name)
+        self.Objects.append(obj)
+        return obj
+
+    def recompute(self):
+        return None
+
+
 class FreeCADDavityGeometryTests(unittest.TestCase):
     def extract(self, document=None, mapping=None, net=None):
         selected_network = net if net is not None else network()
@@ -99,6 +139,20 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
         return extract_freecad_cavity_geometry(
             selected_document, "project.FCStd", selected_network,
             selected_mapping, "cavity-manifest-1")
+
+    def test_manifest_persists_and_reloads_through_native_project_records(self):
+        from WaxMold.freecad_project import create_project, validate_document
+        net = network()
+        manifest = self.extract(net=net)
+        document = FakeProjectDocument()
+        create_project(document, "Cavity test project")
+        persisted = add_cavity_geometry_manifest_to_project(document, manifest)
+        self.assertEqual(persisted.DomainType, "cavity_geometry_manifest")
+        self.assertEqual(persisted.ObjectRevision, manifest.revision)
+        self.assertTrue(validate_document(document))
+        restored = read_cavity_geometry_manifest_from_project(
+            document, manifest.manifest_id)
+        self.assertEqual(restored.manifest_sha256, manifest.manifest_sha256)
 
     def test_extracts_solid_metrics_and_converts_mm_to_si(self):
         net = network()
