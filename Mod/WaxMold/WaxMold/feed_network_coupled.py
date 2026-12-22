@@ -10,6 +10,7 @@ from .feed_network import FeedNetwork
 from .feed_network_flow import solve_feed_network_flow
 from .feed_network_thermal import solve_feed_network_thermal_transport
 from .thermal_enthalpy import ThermalEnthalpyModel
+from .wax_rheology import WaxRheologyModel
 from .units import Quantity
 
 
@@ -25,6 +26,7 @@ class CoupledFeedNetworkResult:
     temperature_history_K: tuple
     warnings: tuple
     assumptions: tuple
+    provenance: dict
 
     def to_dict(self):
         return {
@@ -38,6 +40,7 @@ class CoupledFeedNetworkResult:
             "temperature_history_K": [dict(item) for item in self.temperature_history_K],
             "warnings": list(self.warnings),
             "assumptions": list(self.assumptions),
+            "provenance": dict(self.provenance),
             "evidence": "steady_1d_thermo_hydraulic_fixed_point_screening_not_transient_3d_cfd",
         }
 
@@ -59,6 +62,8 @@ def solve_coupled_feed_network(
         raise TypeError("network must be a FeedNetwork.")
     if not isinstance(enthalpy_model, ThermalEnthalpyModel):
         raise TypeError("enthalpy_model must be a ThermalEnthalpyModel.")
+    if not isinstance(viscosity_model, WaxRheologyModel):
+        raise TypeError("viscosity_model must be a WaxRheologyModel.")
     if isinstance(maximum_coupling_iterations, bool) or not isinstance(maximum_coupling_iterations, int) or maximum_coupling_iterations < 2:
         raise ValueError("maximum_coupling_iterations must be an integer of at least two.")
     temperature_tolerance_K = float(temperature_tolerance_K)
@@ -142,6 +147,29 @@ def solve_coupled_feed_network(
                 ("No advancing fill front, air displacement, conjugate mold conduction or freeze-off blockage is solved.",
                  "No production wax or mold properties are embedded; all data are caller-supplied.",
                  "This coupled result is engineering screening, not validated prediction."),
+                {
+                    "feed_network": network.to_dict(),
+                    "rheology_model": viscosity_model.to_dict(),
+                    "enthalpy_model": enthalpy_model.to_dict(),
+                    "density": density.to_dict(),
+                    "boundary_pressures": {
+                        key: value.to_dict() for key, value in boundary_pressures.items()},
+                    "inlet_temperatures": {
+                        key: value.to_dict() for key, value in inlet_temperatures.items()},
+                    "wall_temperatures": {
+                        key: value.to_dict() for key, value in wall_temperatures.items()},
+                    "heat_transfer_coefficients": {
+                        key: value.to_dict()
+                        for key, value in heat_transfer_coefficients.items()},
+                    "coupling_controls": {
+                        "maximum_coupling_iterations": maximum_coupling_iterations,
+                        "temperature_tolerance_K": temperature_tolerance_K,
+                        "relative_flow_tolerance": relative_flow_tolerance,
+                        "temperature_relaxation": temperature_relaxation,
+                    },
+                    "hydraulic_options": dict(hydraulic_options),
+                    "thermal_options": dict(thermal_options),
+                },
             )
         previous_flows = dict(hydraulic.segment_flows_m3_s)
         for key in effective:
