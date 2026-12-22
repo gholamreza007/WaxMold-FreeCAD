@@ -163,7 +163,7 @@ class TransientThermalSolverTests(unittest.TestCase):
         boundaries={(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC),
                     (5,6,8):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
         solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
-            initial,boundaries,contact_interfaces=contacts)
+            initial,boundaries,cg_tolerance=1e-12,contact_interfaces=contacts)
         return solver
 
     def test_finite_contact_resistance_transfers_heat_and_conserves_energy(self):
