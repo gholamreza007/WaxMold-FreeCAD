@@ -655,19 +655,18 @@ def simulate_feed_network_filling(
                 "Laminar filling model is invalid at Reynolds number >= 2000 "
                 "for segment(s): " + ", ".join(offending))
         if any(not math.isfinite(q) or q <= 0 for q in front_flows.values()):
-            raise RuntimeError(
-                "One or more active wax fronts have no positive advancing flow.")
-        if gas_compartment_compression and any(
-                front_flows[sid] <= 0.0 for sid in active):
             trapped_fronts = [
                 sid for sid in active
-                if not compartments_by_id[
+                if gas_compartment_compression and
+                not compartments_by_id[
                     gas_topology.component_by_front[sid]].is_vented]
             if trapped_fronts:
                 raise RuntimeError(
                     "Sealed-gas air lock: compressed absolute gas pressure "
                     "leaves no positive wax pressure head at front(s): " +
                     ", ".join(trapped_fronts))
+            raise RuntimeError(
+                "One or more active wax fronts have no positive advancing flow.")
         fraction_limited_dt = min(
             fraction_step * volumes[sid] / front_flows[sid]
             for sid in active)
@@ -774,6 +773,15 @@ def simulate_feed_network_filling(
             "newly_filled_segments": list(newly_filled),
         })
 
+    if gas_compartment_compression:
+        final_topology = analyze_gas_compartments(
+            network, fractions, set(vents), (), wet_node_ids=wet_nodes)
+        gas_state_tracker.update(final_topology)
+        last_gas_state_snapshot = gas_state_tracker.snapshot
+        warnings.append(
+            "Sealed gas pockets use an isothermal fixed-mass ideal-gas law with explicit initial absolute pressure; no gas heat transfer, dissolution, leakage or porous vent flow is modelled.")
+        warnings.append(
+            "Gas compression time steps are limited by the configured maximum residual-volume fraction change; a pressure-head exhaustion is reported as an air lock.")
     final_volume = math.fsum(volumes.values())
     final_residual = inlet_volume - final_volume - vented_volume
     final_flows = {
@@ -794,6 +802,7 @@ def simulate_feed_network_filling(
          ("Each moving front is coupled to its explicitly supplied finite gas vent paths." if finite_venting else ("Moving fronts inject gas into one shared compressible vent network." if shared_venting else "Every moving front is assumed gas-vented at uniform declared vent pressure.")),
          "Quasi-steady one-dimensional laminar resistance governs instantaneous flow.",
          "A small minimum liquid-column fraction regularizes the zero-length front at startup.",
+         ("Sealed residual gas pockets use an isothermal fixed-mass ideal-gas pressure law." if gas_compartment_compression else "Trapped residual gas pockets are rejected unless an explicit compression model is enabled."),
          "The result is feed-network filling screening, not mold-cavity filling or a validated prediction."),
         {
             "feed_network": network.to_dict(),
@@ -835,9 +844,14 @@ def simulate_feed_network_filling(
             "gas_specific_gas_constant_J_kg_K": gas_r,
             "vent_pressure_tolerance_Pa": gas_tol,
             "maximum_gas_coupling_iterations": maximum_gas_coupling_iterations,
+            "gas_compartment_compression": gas_compartment_compression,
+            "trapped_gas_initial_pressures": {
+                key: value.to_dict() for key, value in trapped_gas_initial_pressures.items()},
+            "maximum_gas_volume_fraction_change": maximum_gas_volume_fraction_change,
         },
         dict(last_front_gas_pressures),
         {sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
         maximum_observed_gas_iterations, dict(last_shared_gas_diagnostics),
         dict(viscosities), rheology_iterations, rheology_relative_change,
+        (last_gas_state_snapshot.to_dict() if last_gas_state_snapshot else {}),
     )
