@@ -226,6 +226,35 @@ def read_feed_network_from_project(doc, network_id):
     return FeedNetwork.from_dict(obj.data)
 
 
+def add_wax_rheology_model_to_project(doc, model):
+    """Persist a WaxRheologyModel and link its source wax material."""
+    from .wax_rheology import WaxRheologyModel
+    if not isinstance(model, WaxRheologyModel):
+        raise TypeError("Expected WaxRheologyModel.")
+    existing = {obj.ObjectId: obj for obj in project_objects(doc)}
+    material = existing.get(model.material_id)
+    if material is None or material.DomainType != "material":
+        raise ValueError("Rheology model must reference a material stored in this project.")
+    return add_project_object(
+        doc, "wax_rheology_model", model.to_dict(), label=model.name,
+        links=[model.material_id], object_id=model.model_id,
+        revision=model.revision,
+    )
+
+
+def read_wax_rheology_model_from_project(doc, model_id):
+    """Reconstruct a typed wax rheology model from project persistence."""
+    from .wax_rheology import WaxRheologyModel
+    model = read_project(doc)
+    try:
+        obj = model.objects[model_id]
+    except KeyError:
+        raise KeyError("Unknown wax rheology model ID: " + str(model_id))
+    if obj.object_type != "wax_rheology_model":
+        raise ValueError("Project object is not a wax rheology model.")
+    return WaxRheologyModel.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
