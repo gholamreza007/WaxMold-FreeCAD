@@ -14,7 +14,7 @@ class ThermalConductivityTests(unittest.TestCase):
         return ThermalConductivityModel("Test alloy", "alloy-1", [point(20, 15), point(100, 18), point(500, 25)])
 
     def test_linear_interpolation_and_units(self):
-        self.assertAlmostEqual(self.model().conductivity_at(Quantity(60, "degC")).value, 16.8)
+        self.assertAlmostEqual(self.model().conductivity_at(Quantity(60, "degC")).value, 16.5)
 
     def test_rejects_extrapolation_and_wrong_dimension(self):
         model = self.model()
