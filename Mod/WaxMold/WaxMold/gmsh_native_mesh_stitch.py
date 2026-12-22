@@ -475,6 +475,33 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 gmsh_module.option.setNumber("Mesh.MshFileVersion", previous_version)
                 gmsh_module.option.setNumber("Mesh.Binary", previous_binary)
 
+        if source_field_datasets:
+            merged_artifact = read_tetra_mesh(temporary_path)
+            inserted_node_tags = set(merged_artifact.nodes) - set(source_nodes)
+            inserted_element_tag_set = set(merged_artifact.elements) - set(source_elements)
+            retained_node_tags = set(merged_artifact.nodes) - inserted_node_tags
+            retained_element_tags = set(merged_artifact.elements) - inserted_element_tag_set
+            transfer = field_data_provider(
+                datasets=source_field_datasets,
+                source_nodes=source_nodes,
+                source_elements={tag: item[2] for tag, item in source_elements.items()},
+                merged_nodes=merged_artifact.nodes,
+                merged_elements=merged_artifact.elements,
+                retained_node_tags=retained_node_tags,
+                retained_element_tags=retained_element_tags,
+                inserted_node_tags=inserted_node_tags,
+                inserted_element_tags=inserted_element_tag_set,
+                coordinate_unit=coordinate_unit)
+            if not isinstance(transfer, dict):
+                raise TypeError("field_data_provider must return a dictionary.")
+            merged_fields = merge_msh_field_data(
+                source_field_datasets, retained_node_tags, retained_element_tags,
+                inserted_node_values=transfer.get("inserted_node_values"),
+                inserted_element_values=transfer.get("inserted_element_values"),
+                required_inserted_node_tags=inserted_node_tags,
+                required_inserted_element_tags=inserted_element_tag_set)
+            replace_msh_field_sections(temporary_path, merged_fields)
+            field_data_manifest = tuple(dataset.to_dict() for dataset in merged_fields)
         written = connectivity_reader(temporary_path)
         if not isinstance(written, dict) or len(written) != final_element_count:
             raise ValueError("Written native MSH artifact failed independent tetrahedron read-back.")
@@ -510,7 +537,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         (cad_deviation.to_dict() if cad_deviation is not None else None),
         (maximum_cad_deviation if maximum_cad_deviation is not None else None),
         (whole_mesh_audit.to_dict() if whole_mesh_audit is not None else None),
-        before_groups, after_groups, "stitched_unvalidated",
+        field_data_manifest, before_groups, after_groups, "stitched_unvalidated",
         (
             "Gmsh native model editing preserved non-repair entities and physical group definitions.",
             "Selected tetrahedra were removed from their original volume entity; replacement tetrahedra were added to that entity.",
@@ -519,6 +546,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             "Replacement tetrahedra were checked for signed orientation, the configured minimum volume, and any configured maximum aspect ratio.",
             "Replacement-to-retained and replacement-to-replacement positive-volume intersections were checked using the separating-axis theorem.",
             "An independent whole-mesh audit compared source and merged geometry, retained elements, duplicate cells, nonmanifold faces and global boundary topology.",
+            ("Source NodeData/ElementData were retained on surviving entities and new values came from the explicit field-data provider." if source_field_datasets else "No supported NodeData/ElementData sections were present in the source artifact."),
             "Pre-existing defects are reported separately from newly introduced defects.",
             "The source file was not modified; output was written to a separate atomic artifact.",
             "A user-approved minimum-volume criterion, mesh-quality threshold, CAD deviation, curved/high-order geometry, solver-field transfer and engineering validity remain unvalidated.",
