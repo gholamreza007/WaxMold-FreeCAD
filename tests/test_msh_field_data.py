@@ -146,7 +146,7 @@ class MshFieldDataTests(unittest.TestCase):
         with open(self.path, "a", encoding="ascii") as stream:
             stream.write(
                 '$ElementNodeData\n1\n"StressAtNodes"\n1\n0.0\n3\n0\n3\n1\n'
-                '10 4 1 0 0 0 1 0 0 0 1 0 0 0 1\n$EndElementNodeData\n')
+                '10 4 1 0 0 0 1 0 0 0 1 1 1 1\n$EndElementNodeData\n')
         datasets = read_msh_field_data(self.path)
         field = next(item for item in datasets if item.section == "ElementNodeData")
         self.assertEqual(len(field.values[10]), 4)
@@ -183,7 +183,7 @@ class MshFieldDataTests(unittest.TestCase):
         with open(self.path, "a", encoding="ascii") as stream:
             stream.write(
                 '$ElementNodeData\n1\n"StressAtNodes"\n1\n0.0\n3\n0\n3\n1\n'
-                '10 4 1 0 0 0 1 0 0 0 1 0 0 0 1\n$EndElementNodeData\n')
+                '10 4 1 0 0 0 1 0 0 0 1 1 1 1\n$EndElementNodeData\n')
         datasets = read_msh_field_data(self.path)
         with self.assertRaisesRegex(ValueError, "Missing explicit"):
             merge_msh_field_data(
@@ -200,7 +200,7 @@ class MshFieldDataTests(unittest.TestCase):
         with open(self.path, "a", encoding="ascii") as stream:
             stream.write(
                 '$ElementNodeData\n1\n"StressAtNodes"\n1\n0.0\n3\n0\n3\n1\n'
-                '10 4 1 0 0 0 1 0 0 0 1 0 0 0 1\n$EndElementNodeData\n')
+                '10 4 1 0 0 0 1 0 0 0 1 1 1 1\n$EndElementNodeData\n')
         datasets = read_msh_field_data(self.path)
         self.assertTrue(validate_element_node_data_connectivity(
             datasets, {10: (1, 2, 3, 4)}))
