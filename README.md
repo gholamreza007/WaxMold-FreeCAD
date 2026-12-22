@@ -132,3 +132,8 @@ WaxMold now has a typed mesh-artifact record with topology/format, generator pro
 ### Geometry-to-mesh mapping
 
 The mesh adapter now models stable document/object/Face/Edge/Solid references, fluid-volume and boundary physical groups, and a versioned mesh-generation request tied to a wax-flow analysis. It validates required region roles and boundary mappings. Actual B-Rep extraction, fluid-domain construction and mesh generation are still pending.
+
+
+### Gmsh mesh generation backend
+
+An optional Gmsh Python API backend now generates tetrahedral volume meshes from an exported CAD file, creates named physical groups from explicitly resolved Gmsh entity tags, applies mesh-size/curvature controls, writes MSH output and records counts, version, checksum and minimum scaled-Jacobian diagnostics. It requires an explicit geometry-entity resolver and refuses unsupported boundary-layer requests. It does not yet resolve FreeCAD Face references automatically; generated meshes are not automatically marked validated.
