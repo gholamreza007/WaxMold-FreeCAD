@@ -2,9 +2,10 @@
 
 Uses a lumped enthalpy capacity, elementwise isotropic conductivity, backward
 Euler time integration, Picard linearization, and a Jacobi-preconditioned CG
-solver. Coordinates are converted to SI before assembly. Boundary faces are
-explicit node-tag triples; positive heat flux is defined into the domain.
-This is a research-grade first solver, not yet a validated industrial CAE.
+solver. Optional adaptive integration uses full-step/two-half-step estimation.
+Coordinates are converted to SI before assembly. Boundary faces are explicit
+node-tag triples; positive heat flux is defined into the domain. This remains
+a research-grade solver, not a validated industrial CAE.
 """
 import math
 
