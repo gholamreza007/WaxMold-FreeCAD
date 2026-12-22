@@ -35,14 +35,21 @@ def assess_bolted_plate_limit_states(
     fy = _positive(yield_strength_mpa, "Plate yield strength")
     fu = _positive(ultimate_strength_mpa, "Plate ultimate strength")
     factor = _positive(safety_factor, "Safety factor")
-    count = int(holes_on_critical_net_section)
+    raw_count = float(holes_on_critical_net_section)
+    if not math.isfinite(raw_count) or not raw_count.is_integer():
+        raise ValueError("Critical net-section hole count must be an integer.")
+    count = int(raw_count)
     if count < 1:
         raise ValueError("At least one hole must cross the critical net section.")
     net_width = width - count * diameter
     if net_width <= 0.0:
         raise ValueError("Critical net width is zero or negative.")
+    if fu < fy:
+        raise ValueError("Plate ultimate strength must not be below yield strength.")
     if edge < diameter * 0.5:
         raise ValueError("Edge distance must be at least half the hole diameter.")
+    if edge > width:
+        raise ValueError("Hole-center edge distance cannot exceed the plate width.")
     clear_edge = edge - diameter * 0.5
     if clear_edge <= 0.0:
         raise ValueError("Clear edge ligament must be positive.")
@@ -60,7 +67,7 @@ def assess_bolted_plate_limit_states(
         bearing = shear / (thickness * diameter)
         tearout = shear / (2.0 * clear_edge * thickness)
         bearing_allowable = fy / factor
-        tearout_allowable = min(fy, 0.6 * fu) / factor
+        tearout_allowable = 0.6 * fu / factor
         bolts.append({
             "bolt_index": item.get("bolt_index", index + 1),
             "shear_demand_n": shear,
@@ -100,7 +107,7 @@ def assess_bolted_plate_limit_states(
             "applied_plate_inplane_shear_force_n": plate_shear,
             "gross_section_stress_mpa": gross_stress,
             "net_section_stress_mpa": net_stress,
-            "yield_allowable_mpa": net_yield_allowable,
+            "gross_section_yield_allowable_mpa": net_yield_allowable,
             "rupture_screen_allowable_mpa": net_rupture_allowable,
             "gross_section_yield_utilization": gross_stress / net_yield_allowable,
             "rupture_screen_utilization": net_rupture_util
@@ -177,6 +184,8 @@ def assess_bolted_plate_complete_limit_states(
     av = _positive(bolt_shear_area_mm2, "Bolt shear area")
     bolt_fy = _positive(bolt_yield_strength_mpa, "Bolt yield strength")
     bolt_fu = _positive(bolt_ultimate_strength_mpa, "Bolt ultimate strength")
+    if bolt_fu < bolt_fy:
+        raise ValueError("Bolt ultimate strength must not be below bolt yield strength.")
     washer_d = _positive(washer_outer_diameter_mm, "Washer or head bearing diameter")
     thread_area = _positive(thread_shear_area_mm2, "Effective thread stripping shear area")
     thread_fu = _positive(thread_material_ultimate_strength_mpa, "Threaded member ultimate strength")
@@ -184,10 +193,14 @@ def assess_bolted_plate_complete_limit_states(
     if washer_d <= hole_d:
         raise ValueError("Washer/head bearing diameter must exceed the hole diameter.")
     washer_area = math.pi * 0.25 * (washer_d * washer_d - hole_d * hole_d)
+    if washer_area <= 0.0:
+        raise ValueError("Washer bearing area must be positive.")
     factor = base["material"]["safety_factor"]
     fy, fu = base["material"]["yield_strength_mpa"], base["material"]["ultimate_strength_mpa"]
     block_yield_capacity = 0.6 * fy * agv + fu * ant
     block_rupture_capacity = 0.6 * fu * anv + fu * ant
+    if anv > agv:
+        raise ValueError("Block-shear net shear area cannot exceed gross shear area.")
     block_capacity = min(block_yield_capacity, block_rupture_capacity) / factor
     block_demand = base["net_section"]["applied_plate_inplane_shear_force_n"]
     block_util = block_demand / block_capacity
