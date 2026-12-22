@@ -192,6 +192,23 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
             self.stitch()
         self.assertFalse(os.path.exists(self.output))
 
+    def test_rejects_geometrically_overlapping_replacement_region(self):
+        os.remove(self.replacement)
+        nodes = {
+            1: self.nodes[1], 2: self.nodes[2], 3: self.nodes[3],
+            4: self.nodes[4], 99: (0.25, 0.25, -0.25),
+        }
+        elements = {
+            200: (99, 2, 3, 4),
+            201: (1, 99, 3, 4),
+            202: (1, 2, 99, 4),
+            203: (1, 3, 2, 99),
+        }
+        write_tetra_mesh(self.replacement, nodes, elements)
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            self.stitch()
+        self.assertFalse(os.path.exists(self.output))
+
     def test_rejects_unknown_coordinate_unit(self):
         with self.assertRaisesRegex(ValueError, "coordinate length unit"):
             stitch_with_gmsh(
