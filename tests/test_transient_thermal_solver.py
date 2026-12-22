@@ -43,7 +43,9 @@ class TransientThermalSolverTests(unittest.TestCase):
         solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},bc)
         result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
         self.assertGreater(result["final_enthalpy_J"],result["initial_enthalpy_J"])
+        self.assertAlmostEqual(result["final_enthalpy_J"] - result["initial_enthalpy_J"], 50.0, places=6)
         self.assertTrue(all(math.isfinite(x["balance_error_J"]) for x in result["energy_balance"]))
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]), 1e-6)
 
     def test_convection_cools_hot_domain(self):
         h,k=material(); coords,cells=mesh()
