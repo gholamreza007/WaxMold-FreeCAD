@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import tempfile
+import zlib
 
 
 DIAGNOSTICS_SCHEMA_VERSION = 1
@@ -65,6 +66,8 @@ def read_mesh_diagnostics(sidecar_path, expected_checksum=None,
     """Read and validate a sidecar before returning diagnostic payload."""
     if not sidecar_path or not os.path.isfile(sidecar_path):
         raise FileNotFoundError(sidecar_path)
+    if not expected_checksum:
+        raise ValueError("An expected sidecar SHA-256 checksum is required.")
     with open(sidecar_path, "rb") as stream:
         compressed = stream.read()
     digest = hashlib.sha256(compressed).hexdigest()
@@ -72,7 +75,7 @@ def read_mesh_diagnostics(sidecar_path, expected_checksum=None,
         raise ValueError("Mesh diagnostics sidecar checksum mismatch.")
     try:
         payload = json.loads(gzip.decompress(compressed).decode("utf-8"))
-    except (OSError, EOFError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (OSError, EOFError, zlib.error, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ValueError("Mesh diagnostics sidecar is corrupt or unreadable.") from exc
     if payload.get("schema_version") != DIAGNOSTICS_SCHEMA_VERSION:
         raise ValueError("Unsupported mesh diagnostics schema version.")
