@@ -227,3 +227,16 @@ Every engineering report should identify itself as screening, engineering estima
 - A validated-prediction claim requires traceable experimental or independent-reference evidence.
 - CAM/NC release requires machine-specific postprocessor tests, machine kinematics, safe-motion checks and independent simulation for the target machine.
 - Do not mark a test as passed unless it has actually been executed; record environment and version for runtime results.
+
+
+## Shared Core Platform unit tests
+
+The pure-Python engineering contracts are tested without importing FreeCAD:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
+
+`tests/test_core_platform.py` covers compatible/incompatible unit conversions, Celsius/Kelvin offsets, quantity arithmetic, material-property and material-record serialization, provenance requirements, temperature applicability ranges, and result maturity/convergence/evidence gates.
+
+These tests do not replace the FreeCAD integration macro. They verify the shared data layer only; B-rep, document persistence and GUI behaviour still require execution inside the supported FreeCAD runtime.
