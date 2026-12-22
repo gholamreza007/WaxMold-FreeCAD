@@ -9,7 +9,7 @@ from dataclasses import dataclass
 import math
 
 from .linear_nodal_remap import tetrahedron_barycentric_coordinates
-from .conservative_tetra_remap import tetrahedron_volume
+from .conservative_tetra_remap import tetrahedron_volume, tetrahedron_intersection_volume
 from .tetrahedron_intersection import tetrahedron_intersection_tetrahedra
 
 
@@ -72,7 +72,8 @@ class NodalL2ProjectionReport:
     projected_node_count: int
     constrained_node_count: int
     component_count: int
-    maximum_source_cell_ambiguity: float
+    maximum_intersection_volume_relative_error: float
+    intersection_pair_count: int
     relative_linear_residual: float
     iteration_count: int
     status: str
@@ -84,7 +85,8 @@ class NodalL2ProjectionReport:
             "projected_node_count": self.projected_node_count,
             "constrained_node_count": self.constrained_node_count,
             "component_count": self.component_count,
-            "maximum_source_cell_ambiguity": self.maximum_source_cell_ambiguity,
+            "maximum_intersection_volume_relative_error": self.maximum_intersection_volume_relative_error,
+            "intersection_pair_count": self.intersection_pair_count,
             "relative_linear_residual": self.relative_linear_residual,
             "iteration_count": self.iteration_count,
             "status": self.status,
@@ -97,6 +99,8 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
                      containment_tolerance=1e-10, value_tolerance=1e-10,
                      determinant_tolerance=1e-14, solver_tolerance=1e-11,
                      coverage_relative_tolerance=1e-8, coverage_absolute_tolerance=0.0,
+                     intersection_volume_relative_tolerance=1e-8,
+                     intersection_volume_absolute_tolerance=0.0,
                      maximum_iterations=10000):
     """Project a continuous source P1 field onto target P1 nodes by consistent L2.
 
@@ -110,12 +114,14 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
         if not isinstance(mapping, dict):
             raise TypeError(name + " must be a dictionary.")
     tolerances = (containment_tolerance, value_tolerance, determinant_tolerance, solver_tolerance,
-                  coverage_relative_tolerance, coverage_absolute_tolerance)
+                  coverage_relative_tolerance, coverage_absolute_tolerance,
+                  intersection_volume_relative_tolerance, intersection_volume_absolute_tolerance)
     tolerances = tuple(float(v) for v in tolerances)
     if any(not math.isfinite(v) or v < 0 for v in tolerances) or solver_tolerance == 0:
         raise ValueError("Projection tolerances must be finite and non-negative; solver tolerance must be positive.")
     (containment_tolerance, value_tolerance, determinant_tolerance, solver_tolerance,
-     coverage_relative_tolerance, coverage_absolute_tolerance) = tolerances
+     coverage_relative_tolerance, coverage_absolute_tolerance,
+     intersection_volume_relative_tolerance, intersection_volume_absolute_tolerance) = tolerances
     max_iter = int(maximum_iterations)
     if max_iter <= 0:
         raise ValueError("maximum_iterations must be positive.")
@@ -173,6 +179,8 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
     # Build exact convex overlap sub-tetrahedra and audit target-cell coverage.
     cell_intersections = {}
     source_covered = {item[0]: 0.0 for item in source_cells}
+    maximum_intersection_relative_error = 0.0
+    intersection_pair_count = 0
     for tag, cell in cells:
         target_points = tuple(tuple(float(v) for v in target_nodes[n]) for n in cell)
         target_volume = tetrahedron_volume(target_points)
@@ -187,6 +195,17 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
             piece_volume = math.fsum(tetrahedron_volume(piece) for piece in pieces)
             if piece_volume <= 0:
                 continue
+            # Independent scalar-volume cross-check in a local coordinate frame.
+            local_origin = target_points[0]
+            local_target = tuple(tuple(point[i] - local_origin[i] for i in range(3)) for point in target_points)
+            local_source = tuple(tuple(point[i] - local_origin[i] for i in range(3)) for point in source_points)
+            scalar_volume = tetrahedron_intersection_volume(local_target, local_source)
+            absolute_error = abs(piece_volume - scalar_volume)
+            relative_error = absolute_error / max(piece_volume, scalar_volume, 1e-300)
+            maximum_intersection_relative_error = max(maximum_intersection_relative_error, relative_error)
+            intersection_pair_count += 1
+            if absolute_error > intersection_volume_absolute_tolerance + intersection_volume_relative_tolerance * max(piece_volume, scalar_volume):
+                raise ValueError("Intersection decomposition volume audit failed for source {} and target {} (relative error {}).".format(source_tag, tag, relative_error))
             intersections.append((source_tag, source_points, source_values, pieces))
             covered += piece_volume
             source_covered[source_tag] += piece_volume
@@ -261,7 +280,8 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
     result = {tag: tuple(values) for tag, values in projected.items()}
     report = NodalL2ProjectionReport(
         len(source_cells), len(cells), len(result), len(constrained),
-        dataset.component_count, 0.0, max_residual, max_iterations,
+        dataset.component_count, maximum_intersection_relative_error,
+        intersection_pair_count, max_residual, max_iterations,
         "consistent_l2_projection_completed")
     return result, report
 
