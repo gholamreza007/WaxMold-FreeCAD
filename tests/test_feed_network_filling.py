@@ -230,7 +230,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
                         [(0, 0, 100), (0, 100, 100)], [circle(6)]),
         ]
         net = FeedNetwork("Dead branch", nodes, segments)
-        with self.assertRaisesRegex(ValueError, "no declared vent path"):
+        with self.assertRaisesRegex(ValueError, "trapped gas compartment"):
             simulate(net, {"D": Quantity(0, "Pa")})
 
     def test_rejects_cycle_and_bad_pressure_controls(self):
