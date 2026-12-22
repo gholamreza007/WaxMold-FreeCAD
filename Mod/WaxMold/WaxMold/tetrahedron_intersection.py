@@ -132,26 +132,36 @@ def find_positive_volume_overlap_pairs(first, second=None, tolerance=0.0):
     cursor = 0
     overlaps = []
     for low_x, high_x, tag_a, bounds_a, points_a in first_records:
-        while cursor < len(second_records) and second_records[cursor][0] <= high_x + tolerance:
-            record = second_records[cursor]
-            active[record[2]] = record
-            heapq.heappush(expiry, (record[1], record[2]))
-            cursor += 1
         while expiry and expiry[0][0] < low_x - tolerance:
             _, expired_tag = heapq.heappop(expiry)
             active.pop(expired_tag, None)
 
-        for tag_b, record in tuple(active.items()):
-            if self_compare and tag_b >= tag_a:
+        if self_compare:
+            candidates = tuple(active.values())
+        else:
+            while cursor < len(second_records) and second_records[cursor][0] <= high_x + tolerance:
+                record = second_records[cursor]
+                active[record[2]] = record
+                heapq.heappush(expiry, (record[1], record[2]))
+                cursor += 1
+            # Remove candidates that cannot overlap the current first interval.
+            while expiry and expiry[0][0] < low_x - tolerance:
+                _, expired_tag = heapq.heappop(expiry)
+                active.pop(expired_tag, None)
+            candidates = tuple(active.values())
+
+        for record in candidates:
+            _, _, tag_b, bounds_b, points_b = record
+            if self_compare and tag_a == tag_b:
                 continue
-            _, _, _, bounds_b, points_b = record
             if not aabb_may_overlap(bounds_a, bounds_b, tolerance):
                 continue
             if tetrahedra_overlap_positive_volume(points_a, points_b, tolerance):
-                overlaps.append((tag_a, tag_b))
+                pair = (tag_a, tag_b)
+                overlaps.append(tuple(sorted(pair)))
 
         if self_compare:
             active[tag_a] = (low_x, high_x, tag_a, bounds_a, points_a)
             heapq.heappush(expiry, (high_x, tag_a))
 
-    return tuple(overlaps)
+    return tuple(sorted(set(overlaps)))
