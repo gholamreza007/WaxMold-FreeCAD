@@ -11,7 +11,7 @@ import os
 from .mesh_model import (
     MeshArtifact, MeshFormat, MeshQualityMetrics, MeshStatus, MeshTopology,
 )
-from .mesh_adapter import MeshGenerationRequest, RegionRole
+from .mesh_adapter import MeshGenerationRequest, RegionRole\nfrom .mesh_validation import (\n    MeshValidationCriteria, validate_tetrahedral_connectivity,\n)
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class GmshMeshGenerator:
         self.gmsh = gmsh_module
 
     def generate(self, request, geometry_path, output_path, entity_resolver,
-                 coordinate_unit, overwrite=False):
+                 coordinate_unit, overwrite=False, validation_criteria=None):
         if not isinstance(request, MeshGenerationRequest):
             raise TypeError("Expected MeshGenerationRequest.")
         if not os.path.isfile(geometry_path):
@@ -150,13 +150,39 @@ class GmshMeshGenerator:
                         element_tags, "minSICN")]
                     quality_values.extend(values)
                     inverted += sum(1 for value in values if value < 0.0)
+                    properties = gmsh.model.mesh.getElementProperties(element_type)
+                    nodes_per_element = int(properties[3])
+                    if "tetrahedron" not in element_name.lower() or nodes_per_element not in (4, 10):
+                        raise ValueError(
+                            "Gmsh returned a non-linear-tetra or unsupported volume element: " +
+                            element_name
+                        )
+                    flat_nodes = element_tag_blocks[len(element_counts) - 1] if False else None
+                    node_block = gmsh.model.mesh.getElements(3)[2][list(element_types).index(element_type)]
+                    if len(node_block) != count * nodes_per_element:
+                        raise ValueError("Gmsh tetrahedral connectivity block has an invalid length.")
+                    for index in range(count):
+                        start = index * nodes_per_element
+                        tetra_connectivity.append(tuple(
+                            int(tag) for tag in node_block[start:start + 4]
+                        ))
             element_count = sum(element_counts.values())
             if not node_tags or not element_count:
                 raise RuntimeError("Gmsh produced an empty volume mesh.")
 
+            validation = validate_tetrahedral_connectivity(
+                node_tags, tetra_connectivity, quality_values,
+                criteria=validation_criteria or MeshValidationCriteria(),
+                expected_element_count=element_count,
+            )
             quality = MeshQualityMetrics(
-                minimum_scaled_jacobian=min(quality_values) if quality_values else None,
+                minimum_gmsh_sicn=validation.minimum_gmsh_sicn,
                 inverted_element_count=inverted,
+                duplicate_element_count=validation.duplicate_element_count,
+                degenerate_element_count=validation.degenerate_element_count,
+                isolated_node_count=validation.isolated_node_count,
+                boundary_face_count=validation.boundary_face_count,
+                nonmanifold_face_count=validation.nonmanifold_face_count,
             )
             digest = hashlib.sha256()
             with open(output_path, "rb") as stream:
@@ -176,7 +202,7 @@ class GmshMeshGenerator:
                 )),
                 node_count=len(node_tags),
                 element_count=element_count,
-                status=MeshStatus.GENERATED,
+                status=MeshStatus.VALIDATED if validation.passed else MeshStatus.GENERATED,
                 artifact_uri=os.path.abspath(output_path),
                 checksum_sha256=digest.hexdigest(),
                 element_counts=element_counts,
