@@ -220,7 +220,7 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
     explicit_group_map = contact_surface_group_map or {}
     if not isinstance(explicit_group_map, dict):
         raise TypeError("contact_surface_group_map must be a mapping.")
-    for interface in contact_interfaces:
+    for interface in interfaces:
         if not isinstance(interface, ThermalContactInterface):
             raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
         names_a = region_to_names.get(interface.side_a_geometry_tag, [])
@@ -305,16 +305,20 @@ def resolve_contact_surface_pairs_from_msh(
     path = os.path.abspath(os.fspath(msh_path))
     if not os.path.isfile(path):
         raise FileNotFoundError(path)
+    interfaces = tuple(contact_interfaces)
+    if len({item.name for item in interfaces}) != len(interfaces):
+        raise ValueError("Contact interface names must be unique.")
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    actual_checksum = digest.hexdigest()
     if expected_mesh_checksum_sha256 is not None:
         if (len(expected_mesh_checksum_sha256) != 64
                 or any(c not in "0123456789abcdefABCDEF"
                        for c in expected_mesh_checksum_sha256)):
             raise ValueError("Expected mesh checksum must be a SHA-256 digest.")
-        digest = hashlib.sha256()
-        with open(path, "rb") as stream:
-            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(chunk)
-        if digest.hexdigest().lower() != expected_mesh_checksum_sha256.lower():
+        if actual_checksum.lower() != expected_mesh_checksum_sha256.lower():
             raise ValueError("MSH artifact checksum does not match the thermal request.")
 
     surface_data = GmshMshSurfaceRegionReader()(path)
@@ -349,7 +353,7 @@ def resolve_contact_surface_pairs_from_msh(
                 (element_tag, element_regions[element_tag]))
 
     resolved = resolve_contact_surface_pairs(
-        surface_data, contact_interfaces, surface_region_map, coordinate_unit,
+        surface_data, interfaces, surface_region_map, coordinate_unit,
         contact_conductance_models, contact_surface_group_map)
     selected_groups = set()
     for interface in contact_interfaces:
@@ -384,7 +388,7 @@ def resolve_contact_surface_pairs_from_msh(
                         "Contact surface triangle is not an external face of exactly one tetrahedron "
                         "in its declared volume region.")
     return {"contacts": resolved,
-            "audit": {"mesh_checksum_sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+            "audit": {"mesh_checksum_sha256": actual_checksum,
                       "tetrahedron_count": len(connectivity),
                       "validated_contact_surface_groups": len(selected_groups),
                       "validated_contact_triangle_count": sum(
