@@ -12,6 +12,7 @@ class GasCompartment:
     node_ids: tuple
     front_vertices: tuple
     segment_ids: tuple
+    segment_gas_volumes_m3: dict
     front_segment_ids: tuple
     vent_node_ids: tuple
     gas_volume_m3: float
@@ -28,6 +29,7 @@ class GasCompartment:
             "front_vertices": [list(item) if isinstance(item, tuple) else item
                                for item in self.front_vertices],
             "segment_ids": list(self.segment_ids),
+            "segment_gas_volumes_m3": dict(self.segment_gas_volumes_m3),
             "front_segment_ids": list(self.front_segment_ids),
             "vent_node_ids": list(self.vent_node_ids),
             "gas_volume_m3": self.gas_volume_m3,
@@ -174,8 +176,9 @@ def analyze_gas_compartments(
             compartment_id, tuple(node_ids),
             tuple(sorted((vertex for vertex in vertices
                           if vertex[0] == "front"), key=repr)),
-            tuple(sorted(segment_ids)), tuple(front_ids),
-            tuple(component_vents), volume, bool(component_vents))
+            tuple(sorted(segment_ids)),
+            {sid: vertex_volumes[sid] for sid in sorted(segment_ids)},
+            tuple(front_ids), tuple(component_vents), volume, bool(component_vents))
         components.append(compartment)
         for sid in front_ids:
             component_by_front[sid] = compartment_id
