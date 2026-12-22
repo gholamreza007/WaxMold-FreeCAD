@@ -154,7 +154,10 @@ class WaxProcessRecipe:
             if parameter.value.dimension != expected:
                 raise ValueError("{} requires {} units, not {}.".format(
                     key, expected, parameter.value.dimension))
-            if key.endswith("_time") or key in ("mold_open_time", "cycle_time"):
+            if key in ("fill_time", "holding_time", "cooling_time"):
+                if parameter.value.base_value <= 0:
+                    raise ValueError("{} must be positive.".format(key))
+            if key in ("mold_open_time", "cycle_time"):
                 if parameter.value.base_value < 0:
                     raise ValueError("Process durations cannot be negative.")
             if key in ("injection_pressure", "holding_pressure",
