@@ -1,10 +1,12 @@
 """Run inside FreeCAD GUI/Python console with: exec(open(path).read())"""
 import FreeCAD as App
+import Part
 from WaxMold.freecad_mesh_defects import create_mesh_defect_visualization
 
 doc = App.newDocument("WaxMoldMeshDefectSmoke")
-source = doc.addObject("Mesh::Feature", "SourceMesh")
+source = doc.addObject("Part::Feature", "SourceMesh")
 source.Label = "Synthetic source mesh"
+source.Shape = Part.makeBox(1, 1, 1)
 report = {
     "element_count": 1,
     "defective_element_count": 1,
