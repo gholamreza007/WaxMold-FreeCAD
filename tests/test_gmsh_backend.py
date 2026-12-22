@@ -15,6 +15,7 @@ from WaxMold.mesh_adapter import (
     GeometryEntityReference, MeshGenerationRequest, PhysicalRegion, RegionRole,
 )
 from WaxMold.gmsh_backend import GmshMeshGenerator
+from WaxMold.mesh_diagnostics_store import read_mesh_diagnostics
 
 
 class FakeField:
@@ -165,6 +166,12 @@ class GmshBackendTests(unittest.TestCase):
             self.assertEqual(len(report.node_coordinates), 5)
             self.assertEqual(report.element_connectivity[101], (1, 2, 3, 4))
             self.assertIn("defect_report", report.artifact.metadata)
+            self.assertTrue(os.path.isfile(report.diagnostics_uri))
+            sidecar = read_mesh_diagnostics(
+                report.diagnostics_uri, report.diagnostics_checksum_sha256,
+                report.artifact.checksum_sha256)
+            self.assertEqual(sidecar["defect_report"]["element_count"], 2)
+            self.assertEqual(sidecar["element_connectivity"]["101"], [1, 2, 3, 4])
             self.assertTrue(report.artifact.metadata["mesh_validation"]["passed"])
             self.assertIn("growth_rate", report.artifact.metadata["unapplied_controls"])
             self.assertEqual(len(report.artifact.checksum_sha256), 64)
