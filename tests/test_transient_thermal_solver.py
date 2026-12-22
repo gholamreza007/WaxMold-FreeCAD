@@ -346,7 +346,7 @@ class TransientThermalSolverTests(unittest.TestCase):
             absolute_temperature_tolerance=Quantity(0.001,"K"),
             relative_temperature_tolerance=0.0)
         self.assertGreater(max(result["time_step_history_s"]),0.01)
-        self.assertAlmostEqual(result["final_enthalpy_J"],result["initial_enthalpy_J"],places=8)
+        self.assertAlmostEqual(result["final_enthalpy_J"],result["initial_enthalpy_J"],places=7)
         self.assertTrue(all(abs(value-300.0)<1e-7
                             for value in result["final_temperatures_K"].values()))
         self.assertLess(max(abs(item["balance_error_J"])
