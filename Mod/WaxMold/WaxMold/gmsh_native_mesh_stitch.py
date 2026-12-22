@@ -637,7 +637,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         (cad_deviation.to_dict() if cad_deviation is not None else None),
         (maximum_cad_deviation if maximum_cad_deviation is not None else None),
         (whole_mesh_audit.to_dict() if whole_mesh_audit is not None else None),
-        field_data_manifest, field_conservation_audit, before_groups, after_groups,
+        field_data_manifest, field_remap_reports, field_conservation_audit, before_groups, after_groups,
         before_non_volume, after_non_volume,
         before_group_elements, after_group_elements, "stitched_unvalidated",
         (
