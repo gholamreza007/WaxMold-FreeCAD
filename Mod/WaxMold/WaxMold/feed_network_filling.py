@@ -336,57 +336,9 @@ def simulate_feed_network_filling(
     maximum_observed_gas_iterations = 0
     steps = 0
 
-    while len(filled) < len(network.segments):
-        steps += 1
-        if steps > maximum_steps:
-            raise RuntimeError("Transient filling exceeded maximum_steps.")
-        active = sorted(
-            sid for sid, segment in network.segments.items()
-            if sid not in filled and segment.start_node_id in wet_nodes)
-        if not active:
-            remaining = sorted(set(network.segments) - filled)
-            raise RuntimeError(
-                "Filling stalled with unreachable/unfilled segments: " +
-                ", ".join(remaining))
-        gas_topology = analyze_gas_compartments(
-            network, fractions, set(vents), active, wet_node_ids=wet_nodes)
-        compartments_by_id = {
-            item.compartment_id: item for item in gas_topology.compartments}
-        for sid in active:
-            compartment_id = gas_topology.component_by_front[sid]
-            if compartments_by_id[compartment_id].is_trapped:
-                raise ValueError(
-                    "Moving wax front {!r} is in a trapped gas compartment {!r}; "
-                    "a sealed-gas compression model is required.".format(
-                        network.segments[sid].name, compartment_id))
-        if finite_venting:
-            fronts_by_compartment = {}
-            for sid in active:
-                compartment_id = gas_topology.component_by_front[sid]
-                fronts_by_compartment.setdefault(compartment_id, []).append(sid)
-            shared_fronts = {
-                key: value for key, value in fronts_by_compartment.items()
-                if len(value) > 1}
-            if shared_fronts:
-                raise ValueError(
-                    "Multiple wax fronts share a gas compartment; use the shared "
-                    "gas network mode instead of independent vent paths.")
-        if shared_venting:
-            compartment_to_node = {}
-            node_to_compartment = {}
-            for sid in active:
-                compartment_id = gas_topology.component_by_front[sid]
-                gas_node = front_gas_node_by_segment[sid]
-                if (compartment_id in compartment_to_node and
-                        compartment_to_node[compartment_id] != gas_node):
-                    raise ValueError(
-                        "Fronts in one gas compartment must map to the same shared gas node.")
-                if (gas_node in node_to_compartment and
-                        node_to_compartment[gas_node] != compartment_id):
-                    raise ValueError(
-                        "Distinct gas compartments cannot share one gas network source node.")
-                compartment_to_node[compartment_id] = gas_node
-                node_to_compartment[gas_node] = compartment_id
+    def solve_pressure_state(active):
+        last_front_gas_path_flows = {}
+        last_shared_gas_diagnostics = {}
         front_pressures = {sid: ambient for sid in active}
         gas_iterations = 0
         while True:
@@ -436,68 +388,8 @@ def simulate_feed_network_filling(
                 abs(target_pressures[sid] - front_pressures[sid])
                 for sid in active)
             if pressure_error <= gas_tol:
-                front_pressures = target_pressures
-                pressures, flows = _solve_front_pressures(
-                    network, filled, active, wet_nodes, inlets, set(vents),
-                    ambient, resistances, fractions, front_floor, front_pressures)
-                verification_error = 0.0
-                if finite_venting:
-                    verified_path_flows = {}
-                    for sid in active:
-                        gas_result = solve_isothermal_vent_network(
-                            tuple(vent_paths_by_front[sid]),
-                            Quantity(flows[sid], "m3/s"), gas_dynamic_viscosity,
-                            gas_temperature, gas_r, gas_outlet_absolute_pressure)
-                        verification_error = max(
-                            verification_error,
-                            abs((ambient + gas_result.inlet_gauge_pressure_Pa) -
-                                front_pressures[sid]))
-                        verified_path_flows[sid] = dict(
-                            gas_result.path_volume_flows_m3_s)
-                    if verification_error <= 2.0 * gas_tol:
-                        last_front_gas_path_flows = verified_path_flows
-                        break
-                else:
-                    verified_sources = {}
-                    for sid in active:
-                        node_id = front_gas_node_by_segment[sid]
-                        verified_sources[node_id] = (
-                            verified_sources.get(node_id, 0.0) + flows[sid])
-                    gas_result = solve_shared_gas_vent_network(
-                        shared_gas_vent_network,
-                        {node: Quantity(flow, "m3/s")
-                         for node, flow in verified_sources.items()},
-                        gas_dynamic_viscosity, gas_temperature, gas_r,
-                        gas_outlet_absolute_pressure,
-                        pressure_tolerance_Pa=min(gas_tol, 1e-9),
-                        maximum_iterations=max(500, maximum_gas_coupling_iterations))
-                    verification_error = max(
-                        abs(ambient + (
-                            gas_result.node_absolute_pressures_Pa[
-                                front_gas_node_by_segment[sid]] - outlet_abs) -
-                            front_pressures[sid]) for sid in active)
-                    if verification_error <= 2.0 * gas_tol:
-                        last_shared_gas_diagnostics = gas_result.to_dict()
-                        break
-            if gas_iterations >= maximum_gas_coupling_iterations:
-                raise RuntimeError(
-                    "Wax/gas front-pressure coupling did not converge.")
-            relaxation_factor = 0.5
-            for sid in active:
-                upstream_pressure = pressures[
-                    network.segments[sid].start_node_id]
-                delta_pressure = target_pressures[sid] - front_pressures[sid]
-                if delta_pressure > 0 and target_pressures[sid] >= upstream_pressure:
-                    available = upstream_pressure - front_pressures[sid]
-                    if available <= 0:
-                        raise RuntimeError(
-                            "No positive pressure head remains at wax front {!r}.".format(sid))
-                    relaxation_factor = min(
-                        relaxation_factor, 0.5 * available / delta_pressure)
-            front_pressures = {
-                sid: front_pressures[sid] + relaxation_factor *
-                     (target_pressures[sid] - front_pressures[sid])
-                for sid in active}
+                front_pressures = t        (pressures, flows, front_pressures, gas_iterations,
+         last_front_gas_path_flows, last_shared_gas_diagnostics) = solve_pressure_state(active)
         maximum_observed_gas_iterations = max(
             maximum_observed_gas_iterations, gas_iterations)
         last_front_gas_pressures = dict(front_pressures)
