@@ -305,7 +305,10 @@ def simulate_feed_network_filling(
         raise ValueError("Invalid vent nodes.")
 
     resistances = {}
+    resistance_factors = {}
+    viscosities = {}
     areas = {}
+    hydraulic_diameters = {}
     reynolds_factors = {}
     volumes = {}
     warnings = [
@@ -319,15 +322,25 @@ def simulate_feed_network_filling(
         temperature = segment_temperatures[sid]
         if not isinstance(temperature, Quantity) or temperature.dimension != "temperature":
             raise TypeError("Every segment temperature must be a temperature Quantity.")
-        viscosity = viscosity_model.viscosity_at(temperature).to("Pa.s").base_value
+        factor, area, hydraulic_diameter, length = _segment_geometry(segment)
+        if rheology_type == RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE:
+            viscosity_quantity = viscosity_model.viscosity_at(temperature)
+        else:
+            shear_min, shear_max = viscosity_model.shear_rate_range_1_s
+            reference_shear = math.sqrt(shear_min * shear_max)
+            viscosity_quantity = viscosity_model.viscosity_at(
+                temperature, Quantity(reference_shear, "1/s"))
+        viscosity = viscosity_quantity.to("Pa.s").base_value
         if not math.isfinite(viscosity) or viscosity <= 0:
             raise ValueError("Wax viscosity must be finite and positive.")
-        factor, area, hydraulic_diameter, length = _segment_geometry(segment)
         resistance = viscosity * factor
         if not math.isfinite(resistance) or resistance <= 0:
             raise ValueError("Segment resistance must be finite and positive.")
+        viscosities[sid] = viscosity
+        resistance_factors[sid] = factor
         resistances[sid] = resistance
         areas[sid] = area
+        hydraulic_diameters[sid] = hydraulic_diameter
         reynolds_factors[sid] = density.to("kg/m3").base_value * hydraulic_diameter / (
             viscosity * area)
         volumes[sid] = segment.volume_m3
