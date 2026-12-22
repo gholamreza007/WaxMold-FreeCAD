@@ -116,7 +116,7 @@ The new WaxMold.feed_network module models branched sprue/runner/gate/vent netwo
 
 ### Wax rheology data
 
-WaxMold now has traceable rheology datasets for Newtonian temperature curves and apparent-viscosity surfaces over temperature and shear rate. Data points preserve source, status and optional uncertainty. Interpolation is bounded by supplied measurements; extrapolation is rejected. This is a material-data and interpolation contract. The current 1-D hydraulic solver uses only the Newtonian temperature-curve model; apparent-viscosity surfaces are not yet coupled to a nonlinear network solver.
+WaxMold now has traceable rheology datasets for Newtonian temperature curves and apparent-viscosity surfaces over temperature and shear rate. Data points preserve source, status and optional uncertainty. Interpolation is bounded by supplied measurements; extrapolation is rejected. This is a material-data and interpolation contract. The 1-D hydraulic solver also supports apparent-viscosity surfaces through a damped fixed-point coupling to an approximate pipe-wall shear-rate estimate; it rejects queries outside measured temperature/shear-rate bounds.
 
 
 ### Wax-flow analysis request contract
