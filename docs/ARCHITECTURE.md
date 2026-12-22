@@ -639,3 +639,12 @@ The remesher and validator are injected dependencies. The controller checks that
 
 
 The spatial estimator also exposes `estimate_thermal_spatial_error_from_solver`, which consumes a completed `TransientThermalSolver` result and evaluates each element's conductivity model at the arithmetic mean of that element's final nodal temperatures. It fails if the conductivity model cannot supply data at that temperature; no extrapolation is introduced. This adapter estimates the final-time spatial flux-jump indicator only, not a space-time error. Adiabatic boundary residual screening is opt-in and is rejected when non-adiabatic or explicit contact interfaces are present, avoiding the false assumption that convection, radiation, fixed-temperature or contact faces are insulated.
+
+
+### One-dimensional wax feed-network pressure-flow screening
+
+`feed_network_flow.py` adds a steady hydraulic-network solver over the existing sprue/runner/gate graph. Fixed-pressure boundary nodes are supplied explicitly; internal junction pressures are obtained from the linear nodal conductance system and segment flow follows the pressure difference. Circular constant-section ducts use the exact fully-developed laminar Hagen–Poiseuille resistance. Non-circular and tapered segments use a hydraulic-diameter approximation with segment-wise geometric integration. The solver evaluates the traceable Newtonian wax viscosity curve at the declared uniform temperature for each segment and refuses rheology extrapolation.
+
+The result includes signed segment flow, nodal pressure, mean velocity, Reynolds number and junction/boundary mass-balance residual. A segment with Reynolds number at or above 2000 is flagged as outside the model's laminar validity; the numerical result is not promoted as valid laminar flow. Apparent-viscosity/shear-rate surfaces are explicitly unsupported until a nonlinear shear-dependent network solve is implemented.
+
+This is a one-dimensional steady screening model only. It omits moving fronts, transient filling, air displacement, free-surface effects, compressibility, thermal coupling/solidification, bends and junction losses, entrance/exit losses, contraction/expansion losses, 3-D gate effects and non-Newtonian shear dependence. It must not be used as a validated injection-pressure or fill-time prediction.
