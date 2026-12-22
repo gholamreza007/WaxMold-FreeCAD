@@ -12,7 +12,7 @@ from WaxMold.units import Quantity
 from WaxMold.solver_interface import MeshSpecification
 from WaxMold.mesh_adapter import (
     GeometryEntityReference, GeometryEntityKind, MeshGenerationRequest,
-    PhysicalRegion, RegionRole,
+    PhysicalRegion, RegionRole, physical_region_dimension,
 )
 
 
@@ -37,6 +37,12 @@ def make_request():
 
 
 class MeshAdapterContractTests(unittest.TestCase):
+    def test_physical_region_dimensions_include_internal_interfaces(self):
+        self.assertEqual(physical_region_dimension(RegionRole.FLUID_VOLUME),3)
+        for role in (RegionRole.INLET,RegionRole.OUTLET,RegionRole.WALL,
+                     RegionRole.INTERNAL_INTERFACE):
+            self.assertEqual(physical_region_dimension(role),2)
+
     def test_request_round_trip(self):
         restored = MeshGenerationRequest.from_json(make_request().to_json())
         self.assertEqual(restored.regions[1].boundary_condition_name, "Injection")
