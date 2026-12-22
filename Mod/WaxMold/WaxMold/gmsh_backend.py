@@ -143,6 +143,7 @@ class GmshMeshGenerator:
             element_types, element_tag_blocks, element_node_blocks = gmsh.model.mesh.getElements(3)
             element_counts = {}
             quality_values = []
+            tetra_connectivity = []
             inverted = 0
             for element_type, element_tags, node_block in zip(element_types, element_tag_blocks, element_node_blocks):
                 count = len(element_tags)
@@ -160,8 +161,6 @@ class GmshMeshGenerator:
                             "Gmsh returned a non-linear-tetra or unsupported volume element: " +
                             element_name
                         )
-                    flat_nodes = element_tag_blocks[len(element_counts) - 1] if False else None
-                    node_block = gmsh.model.mesh.getElements(3)[2][list(element_types).index(element_type)]
                     if len(node_block) != count * nodes_per_element:
                         raise ValueError("Gmsh tetrahedral connectivity block has an invalid length.")
                     for index in range(count):
