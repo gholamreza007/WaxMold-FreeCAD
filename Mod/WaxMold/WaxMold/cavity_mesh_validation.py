@@ -39,6 +39,12 @@ class CavityMeshVolumeAudit:
         }
 
 
+def _positive_tag(value, label):
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(label + " must be a positive integer.")
+    return value
+
+
 def _tetra_signed_six_volume(a, b, c, d):
     ab = tuple(b[i] - a[i] for i in range(3))
     ac = tuple(c[i] - a[i] for i in range(3))
@@ -80,9 +86,7 @@ def audit_cavity_mesh_volume(cad_volume_m3, node_coordinates,
 
     nodes = {}
     for raw_tag, raw_point in node_coordinates.items():
-        if isinstance(raw_tag, bool) or int(raw_tag) <= 0:
-            raise ValueError("Node tags must be positive integers.")
-        tag = int(raw_tag)
+        tag = _positive_tag(raw_tag, "Node tag")
         if tag in nodes:
             raise ValueError("Duplicate normalized node tag.")
         point = tuple(float(v) for v in raw_point)
@@ -98,13 +102,12 @@ def audit_cavity_mesh_volume(cad_volume_m3, node_coordinates,
     signed_volumes = []
     inverted = 0
     for raw_tag, raw_cell in tetrahedron_connectivity.items():
-        if isinstance(raw_tag, bool) or int(raw_tag) <= 0:
-            raise ValueError("Element tags must be positive integers.")
-        tag = int(raw_tag)
+        tag = _positive_tag(raw_tag, "Element tag")
         if tag in cells:
             raise ValueError("Duplicate normalized element tag.")
-        cell = tuple(int(v) for v in raw_cell)
-        if len(cell) != 4 or len(set(cell)) != 4 or any(v <= 0 for v in cell):
+        cell = tuple(_positive_tag(v, "Tetrahedron node tag")
+                     for v in raw_cell)
+        if len(cell) != 4 or len(set(cell)) != 4:
             raise ValueError("Only four-node linear tetrahedra are supported.")
         if any(v not in nodes for v in cell):
             raise ValueError("Tetrahedron references a missing node.")
