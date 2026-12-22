@@ -292,6 +292,37 @@ def read_wax_flow_analysis_request_from_project(doc, request_id):
     return WaxFlowAnalysisRequest.from_dict(obj.data)
 
 
+def add_mesh_artifact_to_project(doc, mesh_artifact, dependency_ids=None):
+    """Persist a mesh artifact and optionally link its analysis/request records."""
+    from .mesh_model import MeshArtifact
+    if not isinstance(mesh_artifact, MeshArtifact):
+        raise TypeError("Expected MeshArtifact.")
+    links = list(dependency_ids or [])
+    existing = {obj.ObjectId: obj for obj in project_objects(doc)}
+    missing = [item for item in links if item not in existing]
+    if missing:
+        raise ValueError("Mesh dependencies must exist in this project: " +
+                         ", ".join(missing))
+    return add_project_object(
+        doc, "mesh_artifact", mesh_artifact.to_dict(),
+        label=mesh_artifact.name, links=links,
+        object_id=mesh_artifact.mesh_id, revision=mesh_artifact.revision,
+    )
+
+
+def read_mesh_artifact_from_project(doc, mesh_id):
+    """Reconstruct a typed mesh artifact from the native project object."""
+    from .mesh_model import MeshArtifact
+    model = read_project(doc)
+    try:
+        obj = model.objects[mesh_id]
+    except KeyError:
+        raise KeyError("Unknown mesh artifact ID: " + str(mesh_id))
+    if obj.object_type != "mesh_artifact":
+        raise ValueError("Project object is not a mesh artifact.")
+    return MeshArtifact.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
