@@ -67,7 +67,8 @@ try:
     App.closeDocument(reopened.Name)
     print("PASS: WaxMold FreeCAD project persistence integration test")
 finally:
-    if App.ActiveDocument is not None and App.ActiveDocument.Name == "WaxMoldProjectPersistenceTest":
-        App.closeDocument(App.ActiveDocument.Name)
+    for document_name, document in list(App.listDocuments().items()):
+        if document_name == "WaxMoldProjectPersistenceTest" or getattr(document, "FileName", "") == path:
+            App.closeDocument(document_name)
     if os.path.exists(path):
         os.remove(path)
