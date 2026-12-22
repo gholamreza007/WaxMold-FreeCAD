@@ -289,3 +289,10 @@ The unit registry now also includes common casting/thermal quantities such as fo
 - Stores metadata in native document properties, so it is included in ordinary `.FCStd` save/reopen operations.
 
 This is the first persistence adapter, not yet a complete parametric-object proxy framework, autosave/transaction manager, migration system, or GUI project manager. Geometry remains stored by FreeCAD's native document model; the adapter stores engineering metadata and links.
+
+
+### Material library repository
+
+`material_library.py` adds an independent, versioned material repository for waxes, alloys, ceramics, mold materials, binders, tooling, equipment and explicitly classified other records. Entries have stable UUIDs, their own revisions and timestamps; updates use optimistic revision checks. Search supports text, category, grade, property-data status and tags. External project/process owners can register references, preventing deletion while a material is in use. JSON import/export preserves IDs and references.
+
+The repository intentionally ships with no populated physical-property catalogue. A material record is only as trustworthy as its supplied property data: each property must retain units, source, status, uncertainty where known and applicable temperature range where known. Category classification is not evidence of material qualification. The repository is an initial data-management layer, not yet a vendor-data importer, approval workflow, database migration service or FreeCAD GUI browser.
