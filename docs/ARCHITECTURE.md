@@ -569,3 +569,13 @@ The L2 provider receives only affected source elements and replacement elements 
 Before L2 assembly, the source repair region and replacement region are each checked for positive-volume self-overlap using the sweep-line/AABB broad phase and tetrahedral SAT narrow phase. Shared faces/edges are permitted; positive-volume overlap is rejected.
 
 For every positive source/target tetrahedron intersection, the volume of the centroid-fan decomposition is compared with the separate scalar intersection-volume implementation. The scalar check is evaluated after translating both tetrahedra to a local origin to reduce cancellation for models far from global origin. Relative and absolute tolerances are explicit inputs (`intersection_volume_relative_tolerance`, `intersection_volume_absolute_tolerance`); failed checks abort projection. The report records maximum relative discrepancy and number of intersection pairs. This is a numerical cross-check between two implementations, not a formal exact-geometry proof.
+
+#### A posteriori L2 transfer-quality diagnostics
+
+`NodalL2ProjectionReport` now includes a component-wise relative L2 discrepancy between the transferred target P1 field and the original source P1 field, integrated over the source/target tetrahedron intersection partition. The squared difference and source norm are quadratic on each linear intersection tetrahedron, so the existing symmetric four-point degree-two rule integrates these terms exactly for the represented piecewise-linear fields. This is a transfer discrepancy estimate, not an estimate of the unknown continuum/solver discretization error.
+
+The report also records the maximum nodal difference at target mesh nodes, component-wise source and target nodal extrema, and the number of target nodes outside the global source nodal range. Range overshoot is reported as a warning and is never clamped automatically. Global-range screening does not replace a local maximum-principle or physics-specific admissibility test.
+
+Retained repair-boundary nodes are checked against the source nodal value whenever the same node tag exists in the source field. A discrepancy above the declared value tolerance rejects the projection. The report stores the maximum constrained-boundary discrepancy. This verifies continuity of the transferred trace at the retained nodes; it does not certify flux continuity, traction balance, or other solver-specific interface conditions.
+
+All diagnostics are recorded per dataset through the existing `nodal_l2_projection_reports` manifest. The result remains a numerical transfer-quality report; tolerances and acceptable error levels must be chosen for the field's physical meaning and downstream solver.
