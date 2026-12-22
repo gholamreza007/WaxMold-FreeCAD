@@ -18,6 +18,7 @@ from WaxMold.feed_network_filling import (
 )
 from WaxMold.gas_venting import VentDuct, VentPath
 from WaxMold.gas_vent_network import GasVentNode, GasVentEdge, GasVentNetwork
+from WaxMold.gas_compartment_topology import analyze_gas_compartments
 
 
 def circle(diameter_mm):
@@ -358,6 +359,37 @@ class FeedNetworkFillingTests(unittest.TestCase):
         self.assertTrue(diagnostic["front_ids"])
         self.assertTrue(diagnostic["gas_state"]["states"])
         self.assertIn("fill_fractions", diagnostic)
+
+    def test_initially_trapped_front_uses_explicit_absolute_pressure(self):
+        nodes = [
+            FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet"),
+            FeedNode("Open vent", (0, 0, 100), node_id="B", role="vent"),
+            FeedNode("Sealed end", (100, 0, 100), node_id="C"),
+        ]
+        segments = [
+            FeedSegment("Vented path", "runner", "A", "B",
+                        [(0, 0, 0), (0, 0, 100)], [circle(10)]),
+            FeedSegment("Sealed path", "runner", "A", "C",
+                        [(0, 0, 0), (100, 0, 100)], [circle(5)]),
+        ]
+        net = FeedNetwork("Initial sealed branch", nodes, segments)
+        active = set(net.segments)
+        initial_topology = analyze_gas_compartments(
+            net, {sid: 0.0 for sid in net.segments}, {"B"}, active,
+            wet_node_ids={"A"})
+        self.assertEqual(len(initial_topology.trapped_compartment_ids), 1)
+        trapped_id = initial_topology.trapped_compartment_ids[0]
+        temperatures = {sid: Quantity(60, "degC") for sid in net.segments}
+        with self.assertRaisesRegex(SealedGasAirLockError, "Sealed-gas air lock"):
+            simulate_feed_network_filling(
+                net, wax(), temperatures, Quantity(900, "kg/m3"),
+                {"A": Quantity(100, "Pa")}, {"B": Quantity(0, "Pa")},
+                gas_compartment_compression=True,
+                gas_temperature=Quantity(293.15, "K"),
+                gas_specific_gas_constant=287.05,
+                gas_outlet_absolute_pressure=Quantity(101325, "Pa"),
+                trapped_gas_initial_pressures={
+                    trapped_id: Quantity(101350, "Pa")})
 
     def test_sealed_gas_compression_requires_explicit_absolute_state(self):
         net, _ = straight()
