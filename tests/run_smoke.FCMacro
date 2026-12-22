@@ -1368,7 +1368,7 @@ try:
               for item in flexible_joint_zero["bolt_results"]),
           "Flexible preloaded joint must preserve initial preload and contact at zero load")
     flexible_joint_loaded = analyze_flexible_preloaded_joint(
-        100.0, 80.0, 10.0, 200.0, 0.30, 60000.0, 20.0, 20.0,
+        100.0, 80.0, 1.0, 20.0, 0.30, 60000.0, 20.0, 20.0,
         flexible_joint_positions, 10000.0, 1000.0, 4000.0,
         50.0, 40.0, 8, 8, 15)
     check(flexible_joint_loaded["status"] == "post_separation_equilibrium" and
