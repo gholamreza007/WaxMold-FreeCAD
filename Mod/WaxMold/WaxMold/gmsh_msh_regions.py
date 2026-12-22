@@ -51,7 +51,17 @@ def _v4_entity_physical_tags(sections):
             physical_count = int(fields[physical_count_index])
             if tag <= 0 or physical_count < 0 or len(fields) < base + 1 + physical_count:
                 raise ValueError("Invalid MSH entity physical-tag list.")
-            physical_tags = tuple(int(value) for value in fields[base + 1:base + 1 + physical_count])
+            physical_end = base + 1 + physical_count
+            if dim == 0:
+                if len(fields) != physical_end:
+                    raise ValueError("Malformed MSH point entity record.")
+            else:
+                if len(fields) <= physical_end:
+                    raise ValueError("Missing MSH entity bounding-tag count.")
+                bounding_count = int(fields[physical_end])
+                if bounding_count < 0 or len(fields) != physical_end + 1 + bounding_count:
+                    raise ValueError("Malformed MSH entity bounding-tag list.")
+            physical_tags = tuple(int(value) for value in fields[base + 1:physical_end])
             if any(value <= 0 for value in physical_tags):
                 raise ValueError("Physical tags must be positive.")
             key = (dim, tag)
@@ -95,7 +105,7 @@ class GmshMshRegionReader:
                     if element_type in (29, 30, 31):
                         raise NotImplementedError("Higher-order tetrahedra are not supported.")
                     continue
-                if len(fields) != 3 + tag_count + expected:
+                if tag_count < 0 or len(fields) != 3 + tag_count + expected:
                     raise ValueError("Malformed MSH 2.x tetrahedron record.")
                 if tag_count < 2:
                     raise ValueError("MSH 2.x tetrahedron lacks physical/geometrical tags.")
@@ -117,6 +127,8 @@ class GmshMshRegionReader:
             if len(header) != 4:
                 raise ValueError("Malformed MSH 4.x Elements header.")
             block_count, total = int(header[0]), int(header[1])
+            if block_count < 0 or total < 0:
+                raise ValueError("Invalid MSH 4.x element counts.")
             cursor = 0
             parsed = 0
             body = rows[1:]
