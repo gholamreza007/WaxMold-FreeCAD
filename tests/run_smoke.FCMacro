@@ -30,6 +30,7 @@ from WaxMold.undercut_analysis import (
     propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
+from WaxMold.multi_piece_mold import _make_stock_local
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
@@ -92,6 +93,21 @@ try:
     pattern = doc.addObject("Part::Feature", "TestPattern")
     pattern.Shape = Part.makeBox(20, 12, 8, App.Vector(-10, -6, 0))
     doc.recompute()
+
+    stock_bounds = (-30.0, 30.0, -20.0, 20.0, -10.0, 50.0)
+    rectangular_stock = _make_stock_local("rectangular", stock_bounds)
+    cylindrical_stock = _make_stock_local("cylindrical", stock_bounds)
+    hexagonal_stock = _make_stock_local("polygonal", stock_bounds, polygon_sides=6)
+    octagonal_stock = _make_stock_local("polygonal", stock_bounds, polygon_sides=8)
+    check(all(shape.isValid() and len(shape.Solids) == 1
+              for shape in (rectangular_stock, cylindrical_stock,
+                            hexagonal_stock, octagonal_stock)),
+          "Rectangular, cylindrical and polygonal stock must be valid single solids")
+    check(all(shape.Volume > 0.0 for shape in
+              (rectangular_stock, cylindrical_stock, hexagonal_stock, octagonal_stock)),
+          "All mold stock shape families must have positive volume")
+    check(len(_make_stock_local("polygonal", stock_bounds, polygon_sides=12).Solids) == 1,
+          "Polygonal stock must support user-selected side counts")
 
     # Pairwise hardware checker: overlapping components must be reported,
     # and a required clearance larger than the measured gap must be flagged.
