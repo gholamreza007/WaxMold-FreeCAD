@@ -256,9 +256,10 @@ class TransientThermalSolver:
             elif condition.kind == ThermalBoundaryKind.CONVECTION:
                 convection_power += condition.heat_transfer_coefficient.base_value * area * (
                     condition.ambient_temperature.base_value - face_t)
-        # The eliminated Dirichlet equations carry the heat supplied/removed by
-        # the temperature reservoir. Free-node residuals should be solver-level zero.
-        dirichlet_power = -math.fsum(residual[i] for i in fixed)
+        # The eliminated Dirichlet equations carry the reservoir reaction: the
+        # unconstrained residual is the external power needed to enforce T_fixed.
+        # Free-node residuals should be solver-level zero.
+        dirichlet_power = math.fsum(residual[i] for i in fixed)
         external_power = flux_power + convection_power + dirichlet_power
         stored_change = math.fsum(self.node_mass[i] * (new_h[i] - old_h[i])
                                   for i in range(len(self.node_tags)))
