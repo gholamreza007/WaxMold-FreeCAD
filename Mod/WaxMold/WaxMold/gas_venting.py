@@ -41,12 +41,12 @@ class VentPath:
         object.__setattr__(self, "ducts", ducts)
 
     def resistance_factor(self, gas_dynamic_viscosity):
-        """Return K=sum(16 mu L/(pi D^4)); p_in^2-p_out^2=K Q_in p_in."""
+        """Return K=sum(256 mu L/(pi D^4)); p_in^2-p_out^2=K Q_in p_in."""
         mu = gas_dynamic_viscosity.to("Pa.s").value
         if not math.isfinite(mu) or mu <= 0:
             raise ValueError("Gas dynamic viscosity must be positive.")
         return math.fsum(
-            16.0 * mu * duct.length.to("m").value /
+            256.0 * mu * duct.length.to("m").value /
             (math.pi * duct.diameter.to("m").value ** 4)
             for duct in self.ducts)
 
