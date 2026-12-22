@@ -13,18 +13,21 @@ from WaxMold.gmsh_discrete_volume_mesher import GmshDiscreteVolumeMesher
 
 
 MSH = """$MeshFormat
-2.2 0 8
+4.1 0 8
 $EndMeshFormat
 $Nodes
-4
-1 0 0 0
-2 1 0 0
-3 0 1 0
-4 0 0 1
+1 4 1 4
+3 1 0 4
+1 2 3 4
+0 0 0
+1 0 0
+0 1 0
+0 0 1
 $EndNodes
 $Elements
-1
-200 4 0 1 2 3 4
+1 1 200 200
+3 1 4 1
+200 1 2 3 4
 $EndElements
 """
 
