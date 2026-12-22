@@ -33,6 +33,22 @@ def wax(viscosity=1.0):
         ])
 
 
+def wax_surface():
+    points = []
+    for temperature, low, high in ((40, 1.0, 0.5), (80, 0.8, 0.4)):
+        points.extend([
+            RheologyPoint(Quantity(temperature, "degC"), Quantity(low, "Pa.s"),
+                          "Measured rheometer surface", DataStatus.MEASURED,
+                          Quantity(1, "1/s")),
+            RheologyPoint(Quantity(temperature, "degC"), Quantity(high, "Pa.s"),
+                          "Measured rheometer surface", DataStatus.MEASURED,
+                          Quantity(1000, "1/s")),
+        ])
+    return WaxRheologyModel(
+        "Shear-thinning wax", "wax-shear-test",
+        RheologyModelType.APPARENT_VISCOSITY_SURFACE, points)
+
+
 def straight():
     nodes = [
         FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet"),
@@ -269,6 +285,37 @@ class FeedNetworkFillingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "maximum_fraction_increment"):
             simulate(net, {"B": Quantity(0, "Pa")},
                      maximum_fraction_increment=0.0)
+
+    def test_apparent_viscosity_surface_is_iterated_and_reported(self):
+        net, sid = straight()
+        result = simulate_feed_network_filling(
+            net, wax_surface(), {sid: Quantity(60, "degC")},
+            Quantity(900, "kg/m3"), {"A": Quantity(1000, "Pa")},
+            {"B": Quantity(0, "Pa")}, maximum_time_step_s=0.2,
+            maximum_rheology_iterations=100, rheology_tolerance=1e-6,
+            rheology_relaxation=0.5)
+        self.assertGreater(result.rheology_coupling_iterations, 1)
+        self.assertLessEqual(result.rheology_relative_change, 1e-6)
+        self.assertGreater(result.segment_viscosities_Pa_s[sid], 0.0)
+        self.assertAlmostEqual(result.volume_balance_residual_m3, 0.0,
+                               delta=1e-12)
+
+    def test_apparent_viscosity_shear_extrapolation_is_rejected(self):
+        net, sid = straight()
+        with self.assertRaisesRegex(ValueError, "outside supplied data range"):
+            simulate_feed_network_filling(
+                net, wax_surface(), {sid: Quantity(60, "degC")},
+                Quantity(900, "kg/m3"), {"A": Quantity(1e6, "Pa")},
+                {"B": Quantity(0, "Pa")})
+
+    def test_apparent_viscosity_nonconvergence_fails_closed(self):
+        net, sid = straight()
+        with self.assertRaisesRegex(RuntimeError, "rheology coupling did not converge"):
+            simulate_feed_network_filling(
+                net, wax_surface(), {sid: Quantity(60, "degC")},
+                Quantity(900, "kg/m3"), {"A": Quantity(1000, "Pa")},
+                {"B": Quantity(0, "Pa")}, maximum_rheology_iterations=1,
+                rheology_tolerance=1e-14, rheology_relaxation=0.5)
 
     def test_laminar_validity_is_checked_at_every_time_step(self):
         net, _ = straight()
