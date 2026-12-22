@@ -163,6 +163,41 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         self.assertEqual(report.merged_element_count, 5)
         self.assertGreater(report.maximum_replacement_aspect_ratio, 0.0)
 
+    def _append_field_sections(self):
+        with open(self.source, "a", encoding="ascii") as stream:
+            stream.write("\\n$NodeData\\n1\\n\\"Temperature\\"\\n1\\n0.0\\n3\\n0\\n1\\n5\\n")
+            stream.write("1 100\\n2 110\\n3 120\\n4 130\\n6 90\\n$EndNodeData\\n")
+            stream.write("$ElementData\\n1\\n\\"Pressure\\"\\n1\\n0.0\\n3\\n0\\n1\\n2\\n")
+            stream.write("100 5.0\\n101 6.0\\n$EndElementData\\n")
+
+    def test_field_data_requires_explicit_transfer_provider(self):
+        self._append_field_sections()
+        with self.assertRaisesRegex(ValueError, "explicit transfer provider"):
+            self.stitch()
+        self.assertFalse(os.path.exists(self.output))
+
+    def test_field_data_is_preserved_and_new_element_values_are_explicit(self):
+        self._append_field_sections()
+        def provider(**kwargs):
+            self.assertEqual(kwargs["inserted_node_tags"], set())
+            self.assertEqual(len(kwargs["inserted_element_tags"]), 1)
+            new_tag = next(iter(kwargs["inserted_element_tags"]))
+            return {
+                "inserted_node_values": {"Temperature": {}},
+                "inserted_element_values": {"Pressure": {new_tag: (7.0,)}},
+            }
+        report = stitch_with_gmsh(
+            self.gmsh, self.source, self.replacement, self.output,
+            [100], self.interfaces, self.shell, 1e-9,
+            field_data_provider=provider, session_factory=FakeSession)
+        from WaxMold.msh_field_data import read_msh_field_data
+        fields = read_msh_field_data(self.output)
+        self.assertEqual(fields[0].values[1], (100.0,))
+        self.assertNotIn(100, fields[1].values)
+        self.assertEqual(fields[1].values[101], (6.0,))
+        inserted = next(tag for tag in fields[1].values if tag != 101)
+        self.assertEqual(fields[1].values[inserted], (7.0,))
+        self.assertEqual(len(report.field_data_manifest), 2)
     def test_source_file_remains_unchanged(self):
         before = open(self.source, "rb").read()
         self.stitch()
