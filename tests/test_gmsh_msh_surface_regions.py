@@ -143,6 +143,39 @@ class GmshSurfaceRegionTests(unittest.TestCase):
                 data,[self.interface()],
                 {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},"m")
 
+    def test_rejects_quadrilateral_in_named_contact_surface(self):
+        payload=MSH22.replace("$Elements\n4\n","$Elements\n5\n")
+        payload=payload.replace(
+            "201 4 2 21 41 1 2 3 4",
+            "103 3 2 11 31 1 2 3 4\n201 4 2 21 41 1 2 3 4")
+        with self.assertRaisesRegex(NotImplementedError,"linear 3-node triangles"):
+            self.load(payload)
+
+    def test_explicit_group_map_supports_multiple_contact_patches_between_same_regions(self):
+        data={"coordinates":{
+            1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,0),5:(1,0,0),6:(0,1,0),
+            7:(0,0,1),8:(1,0,1),9:(0,1,1),10:(0,0,1),11:(1,0,1),12:(0,1,1)},
+            "groups":{
+                "Wax patch 1":[{"element_tag":101,"nodes":(1,2,3)}],
+                "Ceramic patch 1":[{"element_tag":102,"nodes":(4,5,6)}],
+                "Wax patch 2":[{"element_tag":103,"nodes":(7,8,9)}],
+                "Ceramic patch 2":[{"element_tag":104,"nodes":(10,11,12)}]}}
+        first=self.interface()
+        second=ThermalContactInterface(
+            "wax-ceramic-2","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(300.0,"W/(m2.K)"))
+        mapping={"Wax patch 1":"wax-region","Ceramic patch 1":"ceramic-region",
+                 "Wax patch 2":"wax-region","Ceramic patch 2":"ceramic-region"}
+        with self.assertRaisesRegex(ValueError,"contact_surface_group_map"):
+            resolve_contact_surface_pairs(data,[first,second],mapping,"m")
+        result=resolve_contact_surface_pairs(data,[first,second],mapping,"m",
+            contact_surface_group_map={
+                "wax-ceramic":{"side_a":"Wax patch 1","side_b":"Ceramic patch 1"},
+                "wax-ceramic-2":{"side_a":"Wax patch 2","side_b":"Ceramic patch 2"}})
+        self.assertEqual(len(result),2)
+        self.assertEqual(result[0]["surface_group_a"],"Wax patch 1")
+        self.assertEqual(result[1]["surface_group_b"],"Ceramic patch 2")
+
     def test_rejects_duplicate_surface_triangle(self):
         payload=MSH22.replace(
             "$Elements\n4\n101 2 2 11 31 1 2 3",
