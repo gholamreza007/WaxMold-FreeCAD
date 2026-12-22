@@ -371,3 +371,10 @@ The current Gmsh adapter applies target/minimum element sizes, curvature refinem
 ### Explicit local mesh refinement
 
 `MeshSpecification` now supports an optional pair of unit-aware controls: `local_refinement_size` and `local_refinement_distance`. Both must be supplied together; the local size must lie between the global minimum and target sizes, and the transition distance must be positive. The Gmsh backend applies these controls through a `Distance` field on the resolved inlet and outlet surfaces and a `Threshold` background field. This gives a user-controlled refinement zone near injection and vent boundaries while preserving the global target size farther away. The artifact records whether the field was applied and which region roles were selected. Curvature refinement remains a separate Gmsh size source. The global growth-rate parameter remains explicitly unapplied; it is not the same as the distance-field transition and is not silently inferred from it.
+
+
+### Tetrahedral mesh connectivity validation
+
+`mesh_validation.py` provides a solver-neutral connectivity validator for tetrahedral volume meshes. It counts isolated nodes, duplicate tetrahedra (orientation-independent corner-node sets), degenerate repeated-node elements, boundary faces and non-manifold faces (face incidence greater than two). It also evaluates the minimum Gmsh SICN sample against an explicit threshold. The Gmsh backend extracts the corner connectivity from linear or quadratic tetrahedra (first four corner nodes), calls this validator, stores the detailed report in artifact metadata, and only marks the artifact `validated` when the defined checks pass. The quality metric is named `minimum_gmsh_sicn`; it is not mislabeled as scaled Jacobian.
+
+This validation level is a connectivity and mesher-quality screening, not proof of physical adequacy, mesh convergence, boundary-condition correctness, geometric fidelity, or solver convergence. Quadratic midside-node quality is not independently evaluated by the connectivity validator. A mesh with failing checks remains `generated` and includes the failed checks in its metadata.
