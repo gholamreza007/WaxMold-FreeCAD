@@ -195,6 +195,7 @@ def assess_bolted_plate_complete_limit_states(
     bolt_items = []
     max_bolt_interaction = 0.0
     max_bolt_rupture_utilization = 0.0
+    max_bolt_shear_rupture_utilization = 0.0
     max_thread_strip_utilization = 0.0
     max_pullthrough_utilization = 0.0
     max_washer_bearing_utilization = 0.0
@@ -206,6 +207,10 @@ def assess_bolted_plate_complete_limit_states(
         tensile_allowable = bolt_fy / factor
         tensile_rupture_allowable = bolt_fu / factor
         shear_allowable = 0.6 * bolt_fy / factor
+        shear_rupture_allowable = 0.6 * bolt_fu / factor
+        shear_rupture_utilization = shear_stress / shear_rupture_allowable
+        max_bolt_shear_rupture_utilization = max(
+            max_bolt_shear_rupture_utilization, shear_rupture_utilization)
         rupture_utilization = tensile_stress / tensile_rupture_allowable
         max_bolt_rupture_utilization = max(max_bolt_rupture_utilization, rupture_utilization)
         thread_capacity = 0.6 * thread_fu * thread_area / factor
@@ -229,6 +234,8 @@ def assess_bolted_plate_complete_limit_states(
             "tensile_rupture_allowable_mpa": tensile_rupture_allowable,
             "tensile_rupture_utilization": rupture_utilization,
             "shear_allowable_mpa": shear_allowable,
+            "shear_rupture_allowable_mpa": shear_rupture_allowable,
+            "shear_rupture_utilization": shear_rupture_utilization,
             "quadratic_interaction": interaction,
             "interaction_pass": interaction <= 1.0,
             "thread_stripping_capacity_n": thread_capacity,
@@ -243,6 +250,7 @@ def assess_bolted_plate_complete_limit_states(
         "finite_width_hole_elastic_yield_screen": local_yield_util <= 1.0,
         "bolt_tension_shear_interaction_screen": max_bolt_interaction <= 1.0,
         "bolt_tensile_rupture_screen": max_bolt_rupture_utilization <= 1.0,
+        "bolt_shear_rupture_screen": max_bolt_shear_rupture_utilization <= 1.0,
         "thread_stripping_screen": max_thread_strip_utilization <= 1.0,
         "plate_pullthrough_screen": max_pullthrough_utilization <= 1.0,
         "washer_bearing_screen": max_washer_bearing_utilization <= 1.0
@@ -274,6 +282,7 @@ def assess_bolted_plate_complete_limit_states(
         "bolt_strength": bolt_items,
         "maximum_bolt_tension_shear_interaction": max_bolt_interaction,
         "maximum_bolt_tensile_rupture_utilization": max_bolt_rupture_utilization,
+        "maximum_bolt_shear_rupture_utilization": max_bolt_shear_rupture_utilization,
         "maximum_thread_stripping_utilization": max_thread_strip_utilization,
         "maximum_plate_pullthrough_utilization": max_pullthrough_utilization,
         "maximum_washer_bearing_utilization": max_washer_bearing_utilization,
