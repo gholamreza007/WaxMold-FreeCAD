@@ -9,7 +9,7 @@ This is a research-grade first solver, not yet a validated industrial CAE.
 import math
 
 from .units import Quantity
-from .solver_interface import ThermalBoundaryKind
+from .solver_interface import ThermalBoundary, ThermalBoundaryKind
 
 
 def _dot(a, b):
