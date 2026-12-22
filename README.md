@@ -77,3 +77,14 @@ The direction field is a finite Fibonacci-sphere sample (6–512 axes), not exha
 The long-term target is a professional engineering suite for wax-injection tooling and the complete investment-casting chain, including wax process CAE, tree assembly, ceramic shell, dewax/burnout, metal casting, post-casting, quality/metrology and machine-aware CAM. Sand casting is out of scope and is planned as a separate workbench. These are roadmap targets, not claims about current implementation.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the complete product definition, engine boundaries and phased delivery plan. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for current module notes and target architecture, and [docs/TESTING.md](docs/TESTING.md) for validation and release gates.
+
+
+## Shared engineering core (initial implementation)
+
+The first FreeCAD-independent Core Platform modules are implemented: explicit unit-aware quantities, provenance-aware material property/record contracts, and engineering-result maturity and validation metadata. A standard-Python unit-test suite covers these contracts. This is foundational infrastructure, not yet a populated material database or a physics/CAE solver.
+
+Run the pure-Python tests with:
+
+```bash
+python -m unittest discover -s tests -p "test_*.py" -v
+```
