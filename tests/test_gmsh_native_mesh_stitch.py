@@ -1,0 +1,184 @@
+"""Tests for Gmsh-native mesh replacement preserving model metadata."""
+import os
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "Mod", "WaxMold"))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from WaxMold.gmsh_mesh_artifact import write_tetra_mesh, read_tetra_mesh
+from WaxMold.gmsh_native_mesh_stitch import stitch_with_gmsh
+
+
+class FakeSession:
+    def __init__(self, gmsh, name=None):
+        self.gmsh = gmsh
+    def __enter__(self):
+        return self
+    def __exit__(self, *args):
+        return False
+
+
+class FakeMesh:
+    def __init__(self, gmsh):
+        self.gmsh = gmsh
+    def getNodes(self, *args):
+        tags = sorted(self.gmsh.nodes)
+        coords = [v for tag in tags for v in self.gmsh.nodes[tag]]
+        return tags, coords, []
+    def getElements(self, dim, entity):
+        if dim != 3:
+            return [], [], []
+        tags = sorted(self.gmsh.elements)
+        if entity >= 0:
+            tags = [tag for tag in tags if self.gmsh.entity_by_element[tag] == entity]
+        return ([4], [[tag for tag in tags]],
+                [[node for tag in tags for node in self.gmsh.elements[tag]]])
+    def getMaxElementTag(self):
+        return max(self.gmsh.elements, default=0)
+    def addNodes(self, dim, entity, tags, coords):
+        for i, tag in enumerate(tags):
+            self.gmsh.nodes[int(tag)] = tuple(float(v) for v in coords[3*i:3*i+3])
+    def removeElements(self, dim, entity, tags):
+        for tag in tags:
+            self.gmsh.elements.pop(int(tag))
+            self.gmsh.entity_by_element.pop(int(tag))
+    def addElements(self, dim, entity, kinds, tag_blocks, node_blocks):
+        for kind, tags, flat in zip(kinds, tag_blocks, node_blocks):
+            if kind != 4:
+                raise AssertionError("test fake only supports linear tetrahedra")
+            for i, tag in enumerate(tags):
+                self.gmsh.elements[int(tag)] = tuple(
+                    int(v) for v in flat[4*i:4*i+4])
+                self.gmsh.entity_by_element[int(tag)] = int(entity)
+    def reclassifyNodes(self):
+        return None
+
+
+class FakeModel:
+    def __init__(self, gmsh):
+        self.gmsh = gmsh
+        self.mesh = FakeMesh(gmsh)
+    def getEntities(self, dim):
+        return [(3, 5)] if dim == 3 else []
+    def getPhysicalGroups(self):
+        return [(3, 7)]
+    def getPhysicalName(self, dim, tag):
+        return "MeltVolume"
+    def getEntitiesForPhysicalGroup(self, dim, tag):
+        return [5]
+
+
+class FakeOption:
+    def __init__(self):
+        self.values = {"Mesh.MshFileVersion": 2.2, "Mesh.Binary": 0.0}
+    def getNumber(self, name):
+        return self.values[name]
+    def setNumber(self, name, value):
+        self.values[name] = float(value)
+
+
+class FakeGmsh:
+    __version__ = "fake"
+    def __init__(self, nodes, elements):
+        self.nodes = dict(nodes)
+        self.elements = dict(elements)
+        self.entity_by_element = {tag: 5 for tag in elements}
+        self.model = FakeModel(self)
+        self.option = FakeOption()
+    def open(self, path):
+        return None
+    def write(self, path):
+        write_tetra_mesh(path, self.nodes, self.elements)
+
+
+class GmshNativeMeshStitchTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.source = os.path.join(self.temp.name, "source.msh")
+        self.replacement = os.path.join(self.temp.name, "replacement.msh")
+        self.output = os.path.join(self.temp.name, "stitched.msh")
+        self.nodes = {
+            1: (0, 0, 0), 2: (1, 0, 0), 3: (0, 1, 0),
+            4: (0, 0, 1), 6: (0, 0, -1),
+        }
+        self.elements = {100: (1, 2, 3, 4), 101: (1, 3, 2, 6)}
+        write_tetra_mesh(self.source, self.nodes, self.elements)
+        self.shell = [(1, 3, 2), (1, 2, 4), (2, 3, 4), (3, 1, 4)]
+        self.interfaces = [(1, 2, 3)]
+        self.gmsh = FakeGmsh(self.nodes, self.elements)
+        self.write_replacement()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_replacement(self, refined=False):
+        if refined:
+            nodes = {
+                1: self.nodes[1], 2: self.nodes[2], 3: self.nodes[3],
+                4: self.nodes[4], 99: (0.25, 0.25, 0.25),
+            }
+            elements = {
+                200: (99, 2, 3, 4), 201: (1, 99, 3, 4),
+                202: (1, 2, 99, 4), 203: (1, 2, 3, 99),
+            }
+        else:
+            nodes = {tag: self.nodes[tag] for tag in (1, 2, 3, 4)}
+            elements = {200: (1, 2, 3, 4)}
+        write_tetra_mesh(self.replacement, nodes, elements)
+
+    def stitch(self):
+        return stitch_with_gmsh(
+            self.gmsh, self.source, self.replacement, self.output,
+            [100], self.interfaces, self.shell, 1e-9,
+            session_factory=FakeSession)
+
+    def test_preserves_physical_group_manifest_and_retained_elements(self):
+        report = self.stitch()
+        result = read_tetra_mesh(self.output)
+        self.assertEqual(report.status, "stitched_unvalidated")
+        self.assertEqual(report.physical_groups_before, report.physical_groups_after)
+        self.assertEqual(result.elements[101], self.elements[101])
+        self.assertNotIn(100, result.elements)
+        self.assertEqual(report.merged_element_count, 2)
+
+    def test_adds_and_remaps_replacement_interior_nodes(self):
+        self.write_replacement(refined=True)
+        report = self.stitch()
+        result = read_tetra_mesh(self.output)
+        self.assertEqual(report.inserted_node_count, 1)
+        self.assertIn(7, result.nodes)
+        self.assertNotIn(99, result.nodes)
+        self.assertEqual(report.replacement_element_count, 4)
+        self.assertEqual(report.merged_element_count, 5)
+
+    def test_source_file_remains_unchanged(self):
+        before = open(self.source, "rb").read()
+        self.stitch()
+        self.assertEqual(open(self.source, "rb").read(), before)
+
+    def test_gmsh_options_are_restored(self):
+        self.stitch()
+        self.assertEqual(self.gmsh.option.values["Mesh.MshFileVersion"], 2.2)
+        self.assertEqual(self.gmsh.option.values["Mesh.Binary"], 0.0)
+
+    def test_rejects_bad_shell_coordinate(self):
+        nodes = {1: self.nodes[1], 2: (1.01, 0, 0),
+                 3: self.nodes[3], 4: self.nodes[4]}
+        write_tetra_mesh(self.replacement, nodes, {200: (1, 2, 3, 4)})
+        with self.assertRaisesRegex(ValueError, "coordinate mismatch"):
+            self.stitch()
+        self.assertFalse(os.path.exists(self.output))
+
+    def test_rejects_output_overwrite(self):
+        with open(self.output, "w", encoding="ascii") as stream:
+            stream.write("occupied")
+        with self.assertRaises(FileExistsError):
+            self.stitch()
+
+
+if __name__ == "__main__":
+    unittest.main()
