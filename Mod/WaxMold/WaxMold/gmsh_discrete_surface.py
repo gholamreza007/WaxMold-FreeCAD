@@ -245,9 +245,11 @@ class GmshDiscreteSurfaceAdapter:
                 gmsh.model.removeEntities([(2, actual_entity_tag)], True)
             except Exception as error:
                 cleanup_errors.append('removeEntities: ' + str(error))
-            detail = (' Gmsh rollback was incomplete: ' +
-                      '; '.join(cleanup_errors)) if cleanup_errors else
-                     ' The partial Gmsh entity was rolled back.'
+            detail = (
+                (' Gmsh rollback was incomplete: ' +
+                 '; '.join(cleanup_errors)) if cleanup_errors else
+                ' The partial Gmsh entity was rolled back.'
+            )
             raise RuntimeError(
                 'Discrete surface insertion failed.' + detail
             ) from insertion_error
