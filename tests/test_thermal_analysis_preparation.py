@@ -54,7 +54,7 @@ $EndElements
 
 class DummyEnthalpy:
     def enthalpy_at(self, temperature):
-        return Quantity(0.0,"J/kg")
+        return Quantity(1000.0 * (temperature.base_value - 200.0),"J/kg")
     def apparent_specific_heat_at(self, temperature):
         return Quantity(1000.0,"J/(kg.K)")
 
