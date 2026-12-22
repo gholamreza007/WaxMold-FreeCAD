@@ -3,6 +3,8 @@
 This backend deliberately stops at REPAIRED_UNVALIDATED. It does not stitch
 the replacement cells into the source mesh or claim CAD boundary conformity.
 """
+import math
+
 from .gmsh_discrete_volume_mesher import GmshDiscreteVolumeMesher
 from .gmsh_repair_preflight import prepare_gmsh_repair_preflight
 from .mesh_repair_contracts import (
@@ -40,12 +42,18 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
         )
         if any(key not in metadata for key in required):
             return None
+        if not str(metadata["diagnostics_uri"]).strip():
+            return None
+        checksum = str(metadata["diagnostics_checksum_sha256"]).lower()
+        if len(checksum) != 64 or any(c not in "0123456789abcdef" for c in checksum):
+            return None
         try:
             minimum = float(metadata["mesh_size_min"])
             maximum = float(metadata["mesh_size_max"])
         except (TypeError, ValueError):
             return None
-        if minimum <= 0 or maximum < minimum:
+        if (not math.isfinite(minimum) or not math.isfinite(maximum)
+                or minimum <= 0 or maximum < minimum):
             return None
         return metadata
 
