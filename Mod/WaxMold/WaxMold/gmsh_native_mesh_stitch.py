@@ -601,7 +601,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                     raise ValueError("L2 projection report references a non-NodeData or unknown dataset.")
                 if (not isinstance(raw_report, dict)
                         or raw_report.get("status") != "consistent_l2_projection_completed"
-                        or raw_report.get("evidence_level") != "consistent_l2_projection_exact_on_target_cells_contained_in_one_source_tetrahedron"):
+                        or raw_report.get("evidence_level") != "consistent_l2_projection_exact_on_linear_tetrahedron_intersection_subdomains"):
                     raise ValueError("L2 projection provider returned an invalid evidence report.")
                 if raw_report.get("projected_node_count") != len(inserted_node_tags):
                     raise ValueError("L2 projection report count does not match inserted nodes.")
