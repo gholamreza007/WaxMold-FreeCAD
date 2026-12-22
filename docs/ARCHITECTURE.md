@@ -396,3 +396,7 @@ This validation level is a connectivity and mesher-quality screening, not proof 
 
 
 - Gmsh generation now returns the element-level defect report plus node-coordinate and element-connectivity maps keyed by Gmsh element tag. The same report is included in MeshArtifact metadata. \`create_mesh_diagnostic_source()\` materializes these outputs in a FreeCAD feature so the existing visualization command can consume real generated-mesh data. This payload can be large; for very large meshes, a later external sidecar storage adapter should replace document-embedded JSON.
+
+### Mesh diagnostics sidecar storage
+
+Gmsh generation writes a deterministic gzip-JSON diagnostics sidecar beside the MSH artifact, using the suffix .diagnostics.json.gz. The sidecar contains the element-level defect report, node coordinates, element connectivity, coordinate unit, mesh ID and source MSH checksum. It is written atomically and has its own SHA-256 checksum. FreeCAD diagnostic source objects store only the sidecar URI, sidecar checksum, mesh checksum and compact artifact metadata; the visualization command verifies both checksums before loading the payload. Large per-element arrays are deliberately excluded from the FCStd document and from the mesh metadata summary. Moving the MSH and sidecar to another machine requires updating the sidecar URI/reference; portable project-relative artifact management remains future work.
