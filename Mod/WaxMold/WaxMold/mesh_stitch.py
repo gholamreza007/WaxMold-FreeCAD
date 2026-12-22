@@ -136,7 +136,10 @@ def stitch_replacement_region(source_mesh_uri, replacement_mesh_uri,
         tag: cell for tag, cell in source.elements.items() if tag not in affected
     }
     source_nodes_used = {n for cell in source_kept.values() for n in cell}
-    merged_nodes = {tag: source.nodes[tag] for tag in source_nodes_used}
+    merged_nodes = {
+        tag: source.nodes[tag]
+        for tag in (source_nodes_used | shell_nodes)
+    }
     next_node = max(source.nodes) + 1
     node_map = {}
     remapped = 0
