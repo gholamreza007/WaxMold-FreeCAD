@@ -72,6 +72,23 @@ class SolverContractTests(unittest.TestCase):
             MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm"),
                               growth_rate=1.0)
 
+    def test_local_refinement_controls_round_trip_and_validate(self):
+        mesh = MeshSpecification(
+            Quantity(1, "mm"), Quantity(0.1, "mm"),
+            local_refinement_size=Quantity(0.2, "mm"),
+            local_refinement_distance=Quantity(3, "mm"),
+        )
+        restored = MeshSpecification.from_dict(mesh.to_dict())
+        self.assertEqual(restored.local_refinement_size.to("mm").value, 0.2)
+        self.assertEqual(restored.local_refinement_distance.to("mm").value, 3)
+        with self.assertRaises(ValueError):
+            MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm"),
+                              local_refinement_size=Quantity(0.05, "mm"),
+                              local_refinement_distance=Quantity(2, "mm"))
+        with self.assertRaises(ValueError):
+            MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm"),
+                              local_refinement_size=Quantity(0.2, "mm"))
+
     def test_analysis_requires_inlet_outlet_wall_and_unique_tags(self):
         base = request()
         with self.assertRaises(ValueError):
