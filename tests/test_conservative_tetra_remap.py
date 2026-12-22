@@ -9,7 +9,7 @@ if ROOT not in sys.path:
 
 from WaxMold.conservative_tetra_remap import (
     tetrahedron_volume, tetrahedron_intersection_volume,
-    conservative_remap_element_density,
+    conservative_remap_element_density, make_conservative_element_density_provider,
 )
 from WaxMold.msh_field_data import MshFieldDataset
 
@@ -95,6 +95,28 @@ class ConservativeTetraRemapTests(unittest.TestCase):
             conservative_remap_element_density(
                 dataset, [1], [10, 11, 12, 13],
                 nodes, quadratic, nodes, new_elements)
+
+
+    def test_provider_factory_supplies_complete_elementdata_transfer(self):
+        nodes, old_elements, new_elements, dataset = self._partition()
+        provider = make_conservative_element_density_provider([dataset.dataset_key])
+        transfer = provider(
+            datasets=[dataset], source_nodes=nodes, source_elements=old_elements,
+            merged_nodes=nodes, merged_elements=new_elements,
+            retained_element_tags=set(), inserted_element_tags=set(new_elements))
+        self.assertEqual(set(transfer["inserted_element_values"]), {dataset.dataset_key})
+        self.assertEqual(set(transfer["inserted_element_values"][dataset.dataset_key]), set(new_elements))
+        report = transfer["conservative_remap_reports"][dataset.dataset_key]
+        self.assertEqual(report["status"], "conservative_remap_completed")
+
+    def test_provider_factory_refuses_unselected_datasets(self):
+        nodes, old_elements, new_elements, dataset = self._partition()
+        provider = make_conservative_element_density_provider(["wrong-key"])
+        with self.assertRaisesRegex(ValueError, "exact dataset-key coverage"):
+            provider(
+                datasets=[dataset], source_nodes=nodes, source_elements=old_elements,
+                merged_nodes=nodes, merged_elements=new_elements,
+                retained_element_tags=set(), inserted_element_tags=set(new_elements))
 
     def test_invalid_component_vectors_are_rejected(self):
         nodes, old_elements, new_elements, _ = self._partition()
