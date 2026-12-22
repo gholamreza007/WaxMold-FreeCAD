@@ -59,6 +59,17 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-6)
         self.assertLess(result["energy_balance"][-1]["convection_energy_J"],0.0)
 
+    def test_surface_radiation_cools_hot_domain_and_balances_energy(self):
+        h,k=material(); coords,cells=mesh()
+        radiation=ThermalBoundary(ThermalBoundaryKind.RADIATION,emissivity=0.8,
+                                  radiative_temperature=Quantity(300,"K"))
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(800,"K") for n in coords},{(1,2,3):radiation})
+        result=solver.solve(Quantity(0.01,"s"),Quantity(0.001,"s"))
+        self.assertLess(result["final_enthalpy_J"],result["initial_enthalpy_J"])
+        self.assertLess(result["energy_balance"][-1]["radiation_energy_J"],0.0)
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-5)
+
     def test_rejects_internal_boundary_and_isolated_node(self):
         h,k=material(); coords,cells=mesh()
         coords[5]=(0,0,-1)
