@@ -11,6 +11,45 @@ from .gmsh_msh_reader import GmshMshConnectivityReader
 
 _TO_M = {"m":1.0,"cm":1e-2,"mm":1e-3,"um":1e-6,"in":0.0254}
 
+def _resolve_cad_region_shape(document, object_ref):
+    """Resolve ObjectName or ObjectName::SolidN to one explicit B-rep shape.
+
+    Solid indices in references are one-based, matching the human-readable
+    region IDs emitted by freecad_cavity_geometry. Legacy object-only refs
+    remain supported for single-solid shapes and existing simple test doubles.
+    """
+    if "::Solid" in object_ref:
+        object_name, suffix = object_ref.rsplit("::Solid", 1)
+        if not object_name or not suffix.isdigit() or int(suffix) < 1:
+            raise ValueError("Invalid explicit CAD solid reference: " + object_ref)
+        obj = document.getObject(object_name) if callable(getattr(document, "getObject", None)) else None
+        if obj is None or not hasattr(obj, "Shape"):
+            raise ValueError("FreeCAD CAD region object not found: " + object_name)
+        parent_shape = obj.Shape
+        if parent_shape is None or getattr(parent_shape, "isNull", lambda: False)():
+            raise ValueError("FreeCAD CAD region shape is null: " + object_name)
+        solids = tuple(getattr(parent_shape, "Solids", ()))
+        index = int(suffix) - 1
+        if index >= len(solids):
+            raise ValueError("CAD solid reference is stale or out of range: " + object_ref)
+        shape = solids[index]
+        if len(solids) > 1 and not hasattr(shape, "isClosed"):
+            raise ValueError("Selected CAD solid does not expose closed-solid validation.")
+        if hasattr(shape, "isClosed") and not shape.isClosed():
+            raise ValueError("Selected CAD region is not a closed solid: " + object_ref)
+        return shape, object_name, index
+    obj = document.getObject(object_ref) if callable(getattr(document, "getObject", None)) else None
+    if obj is None or not hasattr(obj, "Shape"):
+        raise ValueError("FreeCAD CAD region object not found: " + str(object_ref))
+    shape = obj.Shape
+    solids = tuple(getattr(shape, "Solids", ())) if shape is not None else ()
+    if len(solids) > 1:
+        raise ValueError("Multi-solid CAD objects require an explicit ObjectName::SolidN reference.")
+    if len(solids) == 1:
+        shape = solids[0]
+    return shape, object_ref, (0 if len(solids) == 1 else None)
+
+
 def audit_cavity_region_surfaces_from_msh(msh_path, document,
         physical_surface_to_cad_region, cad_region_to_object, coordinate_unit,
         maximum_deviation_m, linear_deflection_mm, physical_volume_to_cad_region,
@@ -109,18 +148,17 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
                 raise ValueError("Named cavity surface triangle must be an external face of exactly one tetrahedron in its mapped CAD region.")
             mesh_triangles[region_id].append(tuple(tuple(float(v) for v in coordinates[n]) for n in nodes))
     reports=[]
+    if document is None or not callable(getattr(document, "getObject", None)):
+        raise ValueError("A live FreeCAD document with getObject() is required.")
     for region_id in sorted(cad_region_to_object):
         obj_ref = cad_region_to_object[region_id]
-        obj = document.getObject(obj_ref) if document is not None and callable(getattr(document,"getObject",None)) else None
-        if obj is None or not hasattr(obj,"Shape"):
-            raise ValueError("FreeCAD CAD region object not found: "+str(obj_ref))
-        shape = obj.Shape
-        if getattr(shape,"isNull",lambda:False)() or not getattr(shape,"isValid",lambda:False)():
+        shape, object_name, solid_index = _resolve_cad_region_shape(document, obj_ref)
+        if shape is None or getattr(shape,"isNull",lambda:False)() or not getattr(shape,"isValid",lambda:False)():
             raise ValueError("FreeCAD CAD region shape is null or invalid: "+str(obj_ref))
         cad = tessellate_freecad_shape(shape,deflection)
         cad_triangles = tuple(tuple(tuple(float(v)*1e-3 for v in point) for point in tri) for tri in cad["triangles"])
         report = measure_symmetric_surface_deviation(mesh_triangles[region_id],cad_triangles,limit,"m")
-        reports.append({"region_id":region_id,"object_ref":obj_ref,
+        reports.append({"region_id":region_id,"object_ref":obj_ref,"object_name":object_name,"solid_index":solid_index,
             "physical_surface_names":tuple(sorted(name for name,value in physical_surface_to_cad_region.items() if value==region_id)),
             "mesh_triangle_count":report.source_triangle_count,"cad_triangle_count":report.target_triangle_count,
             "sampled_maximum_deviation_m":report.symmetric_sampled_maximum,
