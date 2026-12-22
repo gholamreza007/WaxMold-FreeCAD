@@ -40,18 +40,36 @@ class GmshModelSession:
             while candidate in names:
                 candidate = self.base_name + "_" + str(suffix)
                 suffix += 1
+            self.model_name = candidate
             gmsh.model.add(candidate)
             if gmsh.model.getCurrent() != candidate:
                 gmsh.model.setCurrent(candidate)
-            self.model_name = candidate
             self._entered = True
             return self
-        except Exception:
+        except Exception as enter_error:
+            cleanup_error = None
+            try:
+                if self.model_name and self.model_name in gmsh.model.list():
+                    gmsh.model.setCurrent(self.model_name)
+                    gmsh.model.remove()
+                remaining = list(gmsh.model.list())
+                if self.previous_model is not None and self.previous_model in remaining:
+                    gmsh.model.setCurrent(self.previous_model)
+            except Exception as error:
+                cleanup_error = error
             if self.owns_initialization:
                 try:
                     gmsh.finalize()
-                finally:
-                    self.owns_initialization = False
+                except Exception as error:
+                    if cleanup_error is None:
+                        cleanup_error = error
+                self.owns_initialization = False
+            self.model_name = None
+            if cleanup_error is not None:
+                raise RuntimeError(
+                    "Gmsh model setup failed and rollback was incomplete: " +
+                    str(cleanup_error)
+                ) from enter_error
             raise
 
     def __exit__(self, exc_type, exc_value, traceback):
