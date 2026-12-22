@@ -1,5 +1,6 @@
 """Read node coordinates from ASCII Gmsh MSH 2.x and 4.x artifacts."""
 import os
+import math
 from .gmsh_msh_reader import _read_format, _sections, _required
 
 _LENGTH_TO_M = {"m":1.0,"cm":1e-2,"mm":1e-3,"um":1e-6,"in":0.0254}
@@ -37,7 +38,7 @@ class GmshMshNodeCoordinateReader:
                 raise ValueError("Malformed MSH 2.x node record.")
             tag = int(fields[0])
             xyz = tuple(float(value) for value in fields[1:])
-            if tag <= 0 or tag in result or any(not __import__("math").isfinite(v) for v in xyz):
+            if tag <= 0 or tag in result or any(not math.isfinite(v) for v in xyz):
                 raise ValueError("Invalid or duplicate MSH node.")
             result[tag] = xyz
         return result
@@ -71,7 +72,6 @@ class GmshMshNodeCoordinateReader:
                     raise ValueError("Invalid or duplicate MSH node tag.")
                 offset = cursor + index * width
                 xyz = tuple(float(v) for v in tokens[offset:offset+3])
-                import math
                 if any(not math.isfinite(v) for v in xyz):
                     raise ValueError("Non-finite MSH node coordinate.")
                 result[tag] = xyz
