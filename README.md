@@ -94,3 +94,8 @@ The shared core also includes a versioned project data model with stable IDs, ob
 
 
 The first FreeCAD persistence adapter is available in `WaxMold.freecad_project`. It stores versioned project metadata and engineering objects as native FreeCAD document objects, including persistent IDs and dependency links. The integration macro is `tests/test_freecad_project.FCMacro`; it must be run inside FreeCAD to verify actual FCStd save/reopen behaviour.
+
+
+### Versioned material library (initial data layer)
+
+`WaxMold.material_library` provides stable material IDs, per-entry revisions, JSON import/export, searchable categories (wax, alloy, ceramic, mold material, binder, tooling and equipment), provenance-status filtering, tags and reference-protected deletion. It deliberately contains no invented default material properties. Populate it only with sourced, measured or calibrated data and preserve the stated validity range and units.
