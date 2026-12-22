@@ -1,8 +1,9 @@
-"""MSH 2.x/4.x ASCII NodeData and ElementData preservation contracts.
+"""MSH 2.x/4.x ASCII NodeData, ElementData and ElementNodeData contracts.
 
 The module deliberately does not interpolate field values. A caller must
 provide values for every newly created node/element through an explicit
 transfer provider; retained values are copied by their original tags.
+ElementNodeData values are stored as ordered per-element local-node vectors.
 """
 from dataclasses import dataclass
 import math
@@ -64,7 +65,6 @@ def read_msh_field_data(path):
     with open(os.fspath(path), "r", encoding="ascii") as stream:
         lines = stream.read().splitlines()
     datasets = []
-    unsupported = []
     i = 0
     while i < len(lines):
         line = lines[i].strip()
@@ -76,9 +76,7 @@ def read_msh_field_data(path):
                 j += 1
             if j == len(lines):
                 raise ValueError("Unterminated MSH section: " + name)
-            if name in _UNSUPPORTED:
-                unsupported.append(name)
-            elif name in _SUPPORTED:
+            if name in _SUPPORTED:
                 body = lines[i + 1:j]
                 cursor = 0
                 try:
@@ -125,8 +123,6 @@ def read_msh_field_data(path):
                 datasets.append(MshFieldDataset(name, strings, reals, integers, values))
             i = j
         i += 1
-    if unsupported:
-        raise NotImplementedError("Field transfer for {} is not supported.".format(", ".join(sorted(set(unsupported)))))
     return tuple(datasets)
 
 
