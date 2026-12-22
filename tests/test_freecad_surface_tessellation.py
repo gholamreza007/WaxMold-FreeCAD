@@ -34,7 +34,9 @@ class FreeCADSurfaceTessellationTests(unittest.TestCase):
         self.assertEqual(result["source_geometry_refs"], ("PartA", "PartB"))
         self.assertEqual(result["triangle_count"] if "triangle_count" in result else len(result["triangles"]), 2)
     def test_provider_rejects_non_mm_coordinates(self):
-        class Document:\n            def getObject(self, name): return None\n        provider = make_freecad_cad_surface_provider(Document(), 0.02)
+        class Document:
+            def getObject(self, name): return None
+        provider = make_freecad_cad_surface_provider(Document(), 0.02)
         request = type("Request", (), {"source_geometry_refs": ("PartA",)})()
         preflight = type("Preflight", (), {"coordinate_unit": "m"})()
         with self.assertRaisesRegex(ValueError, "mm coordinates only"):
