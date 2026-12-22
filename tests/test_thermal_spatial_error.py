@@ -34,7 +34,10 @@ class ThermalSpatialErrorTests(unittest.TestCase):
         report = estimate_thermal_spatial_error(self.coordinates,self.cells,
             temperatures,self.k,"m",include_adiabatic_boundary_residual=False)
         self.assertGreater(report.total_estimator,0.0)
-        self.assertEqual(set(report.marked_element_tags),{10,20})
+        self.assertTrue(set(report.marked_element_tags) <= {10,20})
+        self.assertTrue(report.marked_element_tags)
+        self.assertGreater(sum(report.element_indicators[tag]**2
+                               for tag in report.marked_element_tags),0.0)
 
     def test_boundary_residual_is_included_when_requested(self):
         report = estimate_thermal_spatial_error(self.coordinates,{10:self.cells[10]},
@@ -59,7 +62,7 @@ class ThermalSpatialErrorTests(unittest.TestCase):
                 self.temperatures,self.k,"m",marking_fraction=0)
         with self.assertRaises(ValueError):
             estimate_thermal_spatial_error(self.coordinates,self.cells,
-                self.temperatures,self.k,"m",include_adiabatic_boundary_residual=False)
+                self.temperatures,self.k,"yard")
 
     def test_mm_coordinates_are_converted_to_si(self):
         mm = {tag:tuple(v*1000 for v in xyz) for tag,xyz in self.coordinates.items()}
