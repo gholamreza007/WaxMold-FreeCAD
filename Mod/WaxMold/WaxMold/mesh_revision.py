@@ -250,6 +250,42 @@ class MeshRevisionHistory:
             return self._rollback_unlocked(
                 target_revision, expected_current_revision, notes, created_by)
 
+    def compare(self, first_revision, second_revision):
+        """Return raw metadata deltas; do not infer engineering improvement."""
+        data = self._load()
+        for revision in (first_revision, second_revision):
+            if isinstance(revision, bool) or not isinstance(revision, int):
+                raise TypeError("Revision identifiers must be integers.")
+            if revision < 1 or revision > data["current_revision"]:
+                raise ValueError("Compared revision does not exist.")
+        first = data["revisions"][first_revision - 1]
+        second = data["revisions"][second_revision - 1]
+        quality_delta = {}
+        first_quality = first.get("quality") or {}
+        second_quality = second.get("quality") or {}
+        for name in sorted(set(first_quality) & set(second_quality)):
+            a, b = first_quality[name], second_quality[name]
+            if (isinstance(a, (int, float)) and not isinstance(a, bool) and
+                    isinstance(b, (int, float)) and not isinstance(b, bool)):
+                quality_delta[name] = {
+                    "first": a, "second": b, "delta": b - a,
+                }
+        return {
+            "first_revision": first_revision,
+            "second_revision": second_revision,
+            "same_artifact": first["artifact_checksum_sha256"] ==
+                             second["artifact_checksum_sha256"],
+            "same_source_geometry": first["source_geometry_refs"] ==
+                                    second["source_geometry_refs"],
+            "topology_changed": first["topology"] != second["topology"],
+            "coordinate_unit_changed": first["coordinate_unit"] !=
+                                       second["coordinate_unit"],
+            "node_count_delta": second["node_count"] - first["node_count"],
+            "element_count_delta": second["element_count"] - first["element_count"],
+            "quality_delta": quality_delta,
+            "interpretation": "Raw metadata differences only; no quality-improvement claim.",
+        }
+
     def verify(self, revision=None):
         data = self._load()
         if revision is None:
