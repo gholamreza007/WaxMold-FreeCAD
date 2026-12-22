@@ -188,6 +188,9 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
             stream.write("1 100\n2 110\n3 120\n4 130\n6 90\n$EndNodeData\n")
             stream.write("$ElementData\n1\n\"Pressure\"\n1\n0.0\n3\n0\n1\n2\n")
             stream.write("100 5.0\n101 6.0\n$EndElementData\n")
+            stream.write("$ElementNodeData\n1\n\\\"Stress\\\"\n1\n0.0\n3\n0\n3\n2\n")
+            stream.write("100 4 1 0 0 0 1 0 0 0 1 1 1 1\n")
+            stream.write("101 4 2 0 0 0 2 0 0 0 2 2 2 2\n$EndElementNodeData\n")
 
     def test_field_data_requires_explicit_transfer_provider(self):
         self._append_field_sections()
@@ -209,6 +212,13 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
                 "inserted_element_values": {
                     "Pressure": {tag: (7.0,) for tag in kwargs["inserted_element_tags"]}
                 },
+                "inserted_element_node_values": {
+                    "Stress": {
+                        tag: tuple((float(index + 1), 0.0, 0.0)
+                                   for index in range(len(kwargs["merged_elements"][tag])))
+                        for tag in kwargs["inserted_element_tags"]
+                    }
+                },
             }
         report = stitch_with_gmsh(
             self.gmsh, self.source, self.replacement, self.output,
@@ -224,7 +234,11 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         inserted_elements = set(fields[1].values) - {101}
         self.assertEqual(len(inserted_elements), 4)
         self.assertTrue(all(fields[1].values[tag] == (7.0,) for tag in inserted_elements))
-        self.assertEqual(len(report.field_data_manifest), 2)
+        stress = next(item for item in fields if item.section == 'ElementNodeData')
+        self.assertNotIn(100, stress.values)
+        self.assertEqual(stress.values[101][0], (2.0, 0.0, 0.0))
+        self.assertEqual(len(stress.values), 5)
+        self.assertEqual(len(report.field_data_manifest), 3)
 
     def test_source_file_remains_unchanged(self):
         before = open(self.source, "rb").read()
