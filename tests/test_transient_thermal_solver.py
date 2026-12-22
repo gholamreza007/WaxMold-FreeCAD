@@ -67,6 +67,22 @@ class TransientThermalSolverTests(unittest.TestCase):
                 {n:Quantity(300,"K") for n in bad},
                 {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
 
+    def test_output_interval_controls_snapshot_cadence(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(300,"K") for n in coords},bc)
+        result=solver.solve(Quantity(1,"s"),Quantity(0.25,"s"),output_interval=Quantity(0.5,"s"))
+        self.assertEqual([round(x["time_s"],8) for x in result["snapshots"]],[0.0,0.5,1.0])
+
+    def test_rejects_nonpositive_output_interval(self):
+        h,k=material(); coords,cells=mesh()
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(300,"K") for n in coords},
+            {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+        with self.assertRaises(ValueError):
+            solver.solve(Quantity(1,"s"),Quantity(0.25,"s"),output_interval=0)
+
     def test_unit_conversion_and_end_time_remainder(self):
         h,k=material(); coords,cells=mesh()
         bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
