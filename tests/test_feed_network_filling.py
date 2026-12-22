@@ -59,11 +59,11 @@ def branch():
     return FeedNetwork("Branch", nodes, segments)
 
 
-def simulate(net, vents, **options):
+def simulate(net, vents, inlet_pressure=Quantity(100, "kPa"), **options):
     temperatures = {sid: Quantity(60, "degC") for sid in net.segments}
     return simulate_feed_network_filling(
         net, wax(), temperatures, Quantity(900, "kg/m3"),
-        {"A": Quantity(100, "kPa")}, vents, **options)
+        {"A": inlet_pressure}, vents, **options)
 
 
 class FeedNetworkFillingTests(unittest.TestCase):
@@ -195,12 +195,21 @@ class FeedNetworkFillingTests(unittest.TestCase):
             simulate(net, {"B": Quantity(0, "Pa")},
                      maximum_fraction_increment=0.0)
 
+    def test_laminar_validity_is_checked_at_every_time_step(self):
+        net, _ = straight()
+        with self.assertRaisesRegex(ValueError, "Reynolds number >= 2000"):
+            simulate(net, {"B": Quantity(0, "Pa")},
+                     inlet_pressure=Quantity(100, "MPa"))
+
     def test_serialization_is_finite_and_identifies_model_scope(self):
         net, _ = straight()
         result = simulate(net, {"B": Quantity(0, "Pa")})
         payload = result.to_dict()
         self.assertEqual(payload["evidence"],
             "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd")
+        self.assertIn("rheology_model", payload["provenance"])
+        self.assertIn("feed_network", payload["provenance"])
+        self.assertIn(next(iter(net.segments)), payload["segment_reynolds_numbers"])
         import json
         json.dumps(payload, allow_nan=False)
 
