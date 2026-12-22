@@ -579,3 +579,11 @@ The report also records the maximum nodal difference at target mesh nodes, compo
 Retained repair-boundary nodes are checked against the source nodal value whenever the same node tag exists in the source field. A discrepancy above the declared value tolerance rejects the projection. The report stores the maximum constrained-boundary discrepancy. This verifies continuity of the transferred trace at the retained nodes; it does not certify flux continuity, traction balance, or other solver-specific interface conditions.
 
 All diagnostics are recorded per dataset through the existing `nodal_l2_projection_reports` manifest. The result remains a numerical transfer-quality report; tolerances and acceptable error levels must be chosen for the field's physical meaning and downstream solver.
+
+### Traceable thermal enthalpy and phase-change properties
+
+`thermal_enthalpy.py` provides a reusable material thermal-property model for wax, alloy and ceramic process work. It stores sourced temperature/specific-heat points with units, data status and optional uncertainty; duplicate coordinates and nonpositive values are rejected. Specific heat is linearly interpolated only inside the measured/supplied temperature range, and sensible enthalpy is integrated exactly for each piecewise-linear segment.
+
+An optional phase-change interval stores explicit solidus, liquidus and latent heat with provenance. The current apparent-heat-capacity formulation distributes latent heat linearly over that interval. Enthalpy is referenced to an explicitly selected temperature, and a bounded bisection inverse maps specific enthalpy back to temperature. Serialization is schema-versioned and a provenance summary reports sources/statuses.
+
+This is a property/constitutive-data foundation, not a transient heat solver. The linear phase-fraction approximation is not a substitute for measured DSC phase fraction, multi-component equilibrium, eutectic reactions, mushy-zone permeability, or alloy-specific thermodynamics. No wax, alloy or ceramic defaults are bundled. Extrapolation is disabled; callers must supply data spanning every simulated temperature. Numerical verification and physical calibration are still required.
