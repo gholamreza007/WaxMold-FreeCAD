@@ -45,10 +45,10 @@ class FakeMesh:
         self.order = order
 
     def getNodes(self):
-        return list(range(1, 9)), [], []
+        return list(range(1, 6)), [], []
 
     def getElements(self, dimension):
-        return [4], [[101, 102]], [[]]
+        return [4], [[101, 102]], [[1, 2, 3, 4, 1, 2, 3, 5]]
 
     def getElementProperties(self, element_type):
         return ("Tetrahedron 4", 3, 1, 4, [], 4)
@@ -150,10 +150,10 @@ class GmshBackendTests(unittest.TestCase):
                         "Outlet": [12], "Wall": [13]}
             report = generator.generate(request, geometry, output,
                 lambda api, req: resolved, "mm")
-            self.assertEqual(report.artifact.node_count, 8)
+            self.assertEqual(report.artifact.node_count, 5)
             self.assertEqual(report.artifact.element_count, 2)
-            self.assertEqual(report.artifact.quality.minimum_scaled_jacobian, 0.45)
-            self.assertEqual(report.artifact.status.value, "generated")
+            self.assertEqual(report.artifact.quality.minimum_gmsh_sicn, 0.45)\n            self.assertEqual(report.artifact.quality.boundary_face_count, 6)
+            self.assertEqual(report.artifact.status.value, "validated")\n            self.assertTrue(report.artifact.metadata["mesh_validation"]["passed"])
             self.assertIn("growth_rate", report.artifact.metadata["unapplied_controls"])
             self.assertEqual(len(report.artifact.checksum_sha256), 64)
             self.assertFalse(gmsh.initialized)
