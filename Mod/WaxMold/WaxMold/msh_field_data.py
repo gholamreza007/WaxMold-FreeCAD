@@ -94,7 +94,8 @@ def read_msh_field_data(path):
 
 
 def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_tags,
-                         inserted_node_values=None, inserted_element_values=None):
+                         inserted_node_values=None, inserted_element_values=None,
+                         required_inserted_node_tags=(), required_inserted_element_tags=()):
     """Copy retained data and require explicit values for all inserted entities."""
     inserted_node_values = inserted_node_values or {}
     inserted_element_values = inserted_element_values or {}
@@ -113,6 +114,12 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
         values = {tag: vector for tag, vector in dataset.values.items() if tag in retained}
         if inserted_map is None:
             raise ValueError("Missing explicit {} field transfer for dataset {!r}.".format(association, dataset.name))
+        required = set(int(v) for v in (
+            required_inserted_node_tags if association == "node"
+            else required_inserted_element_tags))
+        supplied = {int(v) for v in inserted_map}
+        if supplied != required:
+            raise ValueError("Transferred {} tags for {!r} do not exactly cover newly created entities.".format(association, dataset.name))
         for raw_tag, raw_vector in inserted_map.items():
             tag = int(raw_tag)
             vector = tuple(float(v) for v in raw_vector)
@@ -163,7 +170,7 @@ def replace_msh_field_sections(path, datasets):
             output.append("{} {}".format(tag, " ".join("{:.17g}".format(v) for v in vector)))
         output.append("$End" + dataset.section)
     temporary = path + ".fielddata.tmp"
-    with open(temporary, "x", encoding="ascii", newline="\\n") as stream:
-        stream.write("\\n".join(output) + "\\n")
+    with open(temporary, "x", encoding="ascii", newline="\n") as stream:
+        stream.write("\n".join(output) + "\n")
     os.replace(temporary, path)
 
