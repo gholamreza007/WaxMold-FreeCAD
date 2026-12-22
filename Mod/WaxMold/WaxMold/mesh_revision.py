@@ -8,7 +8,9 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 import uuid
+from contextlib import contextmanager
 
 
 REVISION_SCHEMA_VERSION = 1
@@ -66,6 +68,31 @@ class MeshRevision:
             "created_by": self.created_by,
         }
 
+
+
+@contextmanager
+def _manifest_lock(manifest_path, timeout=10.0):
+    """Portable exclusive lock for short manifest read-modify-write transactions."""
+    lock_path = manifest_path + ".lock"
+    deadline = time.monotonic() + timeout
+    descriptor = None
+    while descriptor is None:
+        try:
+            descriptor = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            os.write(descriptor, str(os.getpid()).encode("ascii"))
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    "Timed out waiting for mesh revision manifest lock: " + lock_path)
+            time.sleep(0.05)
+    try:
+        yield
+    finally:
+        os.close(descriptor)
+        try:
+            os.unlink(lock_path)
+        except FileNotFoundError:
+            pass
 
 class MeshRevisionHistory:
     """JSON manifest for append-only mesh artifact revisions."""
@@ -127,7 +154,7 @@ class MeshRevisionHistory:
         data = self._load()
         return data["current_revision"]
 
-    def record(self, artifact, expected_current_revision=None,
+    def _record_unlocked(self, artifact, expected_current_revision=None,
                notes="", operation="generated", parent_revision=None,
                created_by="WaxMold"):
         """Append a verified artifact. Never overwrites an existing artifact."""
@@ -181,7 +208,7 @@ class MeshRevisionHistory:
         self._save(data)
         return revision
 
-    def rollback(self, target_revision, expected_current_revision=None,
+    def _rollback_unlocked(self, target_revision, expected_current_revision=None,
                  notes="", created_by="WaxMold"):
         """Append a rollback entry referencing a previously recorded artifact."""
         data = self._load()
@@ -209,6 +236,19 @@ class MeshRevisionHistory:
         data["current_revision"] = current + 1
         self._save(data)
         return dict(entry)
+
+    def record(self, artifact, expected_current_revision=None, notes="",
+               operation="generated", parent_revision=None, created_by="WaxMold"):
+        with _manifest_lock(self.manifest_path):
+            return self._record_unlocked(
+                artifact, expected_current_revision, notes, operation,
+                parent_revision, created_by)
+
+    def rollback(self, target_revision, expected_current_revision=None,
+                 notes="", created_by="WaxMold"):
+        with _manifest_lock(self.manifest_path):
+            return self._rollback_unlocked(
+                target_revision, expected_current_revision, notes, created_by)
 
     def verify(self, revision=None):
         data = self._load()
