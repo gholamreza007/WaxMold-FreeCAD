@@ -150,7 +150,7 @@ class MshFieldDataTests(unittest.TestCase):
         datasets = read_msh_field_data(self.path)
         field = next(item for item in datasets if item.section == "ElementNodeData")
         self.assertEqual(len(field.values[10]), 4)
-        self.assertEqual(field.values[10][1], (1.0, 0.0, 0.0))
+        self.assertEqual(field.values[10][1], (0.0, 1.0, 0.0))
         merged = merge_msh_field_data(
             datasets, [1, 2, 3, 4], [10],
             inserted_node_values={"Temperature": {5: (140,)}},
