@@ -126,8 +126,9 @@ class ThermalBoundary:
         kind = self.kind if isinstance(self.kind, ThermalBoundaryKind) else ThermalBoundaryKind(self.kind)
         object.__setattr__(self, "kind", kind)
         if kind == ThermalBoundaryKind.FIXED_TEMPERATURE:
-            if self.temperature is None or self.temperature.dimension != "temperature":
-                raise ValueError("Fixed-temperature boundary requires temperature.")
+            if (self.temperature is None or self.temperature.dimension != "temperature"
+                    or self.temperature.base_value <= 0.0):
+                raise ValueError("Fixed-temperature boundary requires positive absolute temperature.")
             if any(v is not None for v in (self.heat_flux, self.heat_transfer_coefficient,
                                            self.ambient_temperature, self.emissivity,
                                            self.radiative_temperature)):
@@ -144,8 +145,9 @@ class ThermalBoundary:
                 self.heat_transfer_coefficient.dimension != "heat_transfer_coefficient" or
                 self.heat_transfer_coefficient.base_value <= 0 or
                 self.ambient_temperature is None or
-                self.ambient_temperature.dimension != "temperature"):
-                raise ValueError("Convection requires positive heat-transfer coefficient and ambient temperature.")
+                self.ambient_temperature.dimension != "temperature" or
+                self.ambient_temperature.base_value <= 0.0):
+                raise ValueError("Convection requires positive heat-transfer coefficient and absolute ambient temperature.")
             if any(v is not None for v in (self.temperature, self.heat_flux,
                                            self.emissivity, self.radiative_temperature)):
                 raise ValueError("Convection boundary has conflicting thermal values.")
