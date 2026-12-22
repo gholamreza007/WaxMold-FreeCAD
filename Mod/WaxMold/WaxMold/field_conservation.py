@@ -72,14 +72,17 @@ def audit_field_conservation(specs, source_element_tags, replacement_element_tag
         payload = conservation_integrals[spec.dataset_key]
         if not isinstance(payload, dict):
             raise TypeError("Conservation dataset payload must be a dictionary.")
+        component_count = payload.get("component_count")
+        if isinstance(component_count, bool) or not isinstance(component_count, int) or component_count <= 0:
+            raise ValueError("Conservation component_count must be a positive integer.")
         source = _normalize_integrals(payload.get("source_element_integrals"), source_tags,
-                                      payload.get("component_count"), "source_element_integrals")
+                                      component_count, "source_element_integrals")
         replacement = _normalize_integrals(payload.get("replacement_element_integrals"), replacement_tags,
-                                            payload.get("component_count"), "replacement_element_integrals")
+                                            component_count, "replacement_element_integrals")
         source_total = tuple(math.fsum(source[tag][i] for tag in sorted(source))
-                             for i in range(payload["component_count"]))
+                             for i in range(component_count))
         replacement_total = tuple(math.fsum(replacement[tag][i] for tag in sorted(replacement))
-                                  for i in range(payload["component_count"]))
+                                  for i in range(component_count))
         differences = tuple(abs(a - b) for a, b in zip(source_total, replacement_total))
         limits = tuple(spec.absolute_tolerance + spec.relative_tolerance * max(abs(a), abs(b))
                        for a, b in zip(source_total, replacement_total))
@@ -88,7 +91,7 @@ def audit_field_conservation(specs, source_element_tags, replacement_element_tag
             "dataset_key": spec.dataset_key, "quantity": spec.quantity, "unit": spec.unit,
             "integration_method": spec.integration_method,
             "source_element_count": len(source), "replacement_element_count": len(replacement),
-            "component_count": payload["component_count"],
+            "component_count": component_count,
             "source_total": list(source_total), "replacement_total": list(replacement_total),
             "absolute_difference": list(differences), "allowed_difference": list(limits),
             "status": "balance_passed" if passed else "balance_failed",
