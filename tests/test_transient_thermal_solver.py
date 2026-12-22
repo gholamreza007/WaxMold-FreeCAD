@@ -8,6 +8,7 @@ from WaxMold.solver_interface import ThermalBoundary, ThermalBoundaryKind
 from WaxMold.thermal_enthalpy import HeatCapacityPoint, ThermalEnthalpyModel
 from WaxMold.thermal_conductivity import ConductivityPoint, ThermalConductivityModel
 from WaxMold.transient_thermal_solver import TransientThermalSolver
+from WaxMold.thermal_contact_conductance import ContactConductancePoint, ThermalContactConductanceModel
 
 def material():
     cp=[HeatCapacityPoint(Quantity(t,"K"),Quantity(1000,"J/(kg.K)"),"synthetic verification data",DataStatus.MEASURED) for t in (200,1000)]
@@ -174,6 +175,20 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertGreater(result["final_temperatures_K"][5],300.0)
         self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-5)
         self.assertAlmostEqual(result["final_enthalpy_J"],result["initial_enthalpy_J"],delta=1e-5)
+
+    def test_temperature_dependent_contact_model_is_used_and_reported(self):
+        points=[
+            ContactConductancePoint(Quantity(250,"K"),Quantity(100,"W/(m2.K)"),
+                                    "synthetic verification data",DataStatus.MEASURED),
+            ContactConductancePoint(Quantity(600,"K"),Quantity(500,"W/(m2.K)"),
+                                    "synthetic verification data",DataStatus.MEASURED)]
+        model=ThermalContactConductanceModel("tc-01","Synthetic interface",points)
+        solver=self._two_body_contact_case(model)
+        result=solver.solve(Quantity(0.01,"s"),Quantity(0.001,"s"))
+        self.assertEqual(len(result["contact_conductance_models"]),1)
+        self.assertEqual(result["contact_conductance_models"][0]["model_id"],"tc-01")
+        self.assertGreater(result["final_temperatures_K"][5],300.0)
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-5)
 
     def test_contact_conductance_controls_interface_transfer_rate(self):
         low=self._two_body_contact_case(10.0).solve(Quantity(0.01,"s"),Quantity(0.001,"s"))
