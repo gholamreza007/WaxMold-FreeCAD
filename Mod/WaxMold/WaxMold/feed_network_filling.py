@@ -561,6 +561,7 @@ def simulate_feed_network_filling(
             "front_gas_path_flows_m3_s": {
                 sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
             "gas_coupling_iterations": gas_iterations,
+            "shared_gas_network_diagnostics": dict(last_shared_gas_diagnostics),
             "newly_filled_segments": list(newly_filled),
         })
 
@@ -581,7 +582,7 @@ def simulate_feed_network_filling(
         tuple(history), tuple(warnings),
         ("Directed acyclic feed network with prescribed inlet and vent pressures.",
          "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation.",
-         ("Each moving front is coupled to its explicitly supplied finite gas vent paths." if finite_venting else "Every moving front is assumed gas-vented at uniform declared vent pressure."),
+         ("Each moving front is coupled to its explicitly supplied finite gas vent paths." if finite_venting else ("Moving fronts inject gas into one shared compressible vent network." if shared_venting else "Every moving front is assumed gas-vented at uniform declared vent pressure.")),
          "Quasi-steady one-dimensional laminar resistance governs instantaneous flow.",
          "A small minimum liquid-column fraction regularizes the zero-length front at startup.",
          "The result is feed-network filling screening, not mold-cavity filling or a validated prediction."),
@@ -604,20 +605,26 @@ def simulate_feed_network_filling(
                 "minimum_front_fraction": front_floor,
             },
             "finite_venting": finite_venting,
+            "shared_venting": shared_venting,
+            "shared_gas_vent_network": (
+                shared_gas_vent_network.to_dict() if shared_venting else None),
+            "front_gas_node_by_segment": (
+                dict(front_gas_node_by_segment) if shared_venting else None),
             "vent_paths_by_front": ({
                 sid: [path.to_dict() for path in paths]
                 for sid, paths in vent_paths_by_front.items()
             } if finite_venting else None),
             "gas_dynamic_viscosity": (
-                gas_dynamic_viscosity.to_dict() if finite_venting else None),
-            "gas_temperature": gas_temperature.to_dict() if finite_venting else None,
+                gas_dynamic_viscosity.to_dict() if gas_coupling_enabled else None),
+            "gas_temperature": (
+                gas_temperature.to_dict() if gas_coupling_enabled else None),
             "gas_outlet_absolute_pressure": (
-                gas_outlet_absolute_pressure.to_dict() if finite_venting else None),
+                gas_outlet_absolute_pressure.to_dict() if gas_coupling_enabled else None),
             "gas_specific_gas_constant_J_kg_K": gas_r,
             "vent_pressure_tolerance_Pa": gas_tol,
             "maximum_gas_coupling_iterations": maximum_gas_coupling_iterations,
         },
         dict(last_front_gas_pressures),
         {sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
-        maximum_observed_gas_iterations,
+        maximum_observed_gas_iterations, dict(last_shared_gas_diagnostics),
     )
