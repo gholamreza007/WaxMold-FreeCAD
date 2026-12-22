@@ -100,6 +100,46 @@ class MshFieldDataTests(unittest.TestCase):
         self.assertEqual(reread[0].values[5], (140.0,))
         self.assertEqual(reread[1].values[20], (6.5,))
 
+
+    def test_same_name_across_time_steps_has_distinct_identity_and_transfer(self):
+        with open(self.path, "a", encoding="ascii") as stream:
+            stream.write(
+                '$NodeData\n1\n"Temperature"\n1\n1.0\n3\n1\n1\n4\n'
+                '1 200\n2 210\n3 220\n4 230\n$EndNodeData\n')
+        datasets = read_msh_field_data(self.path)
+        temperature = [item for item in datasets if item.name == "Temperature"]
+        self.assertEqual(len(temperature), 2)
+        self.assertNotEqual(temperature[0].dataset_key, temperature[1].dataset_key)
+        self.assertEqual([item.time_step_index for item in temperature], [0, 1])
+        self.assertEqual([item.time_value for item in temperature], [0.0, 1.0])
+        merged = merge_msh_field_data(
+            datasets, [1, 2, 3, 4], [10],
+            inserted_node_values={
+                temperature[0].dataset_key: {5: (140,)},
+                temperature[1].dataset_key: {5: (240,)},
+            },
+            inserted_element_values={"Pressure": {20: (6.5,)}},
+            required_inserted_node_tags=[5],
+            required_inserted_element_tags=[20])
+        self.assertEqual(merged[0].values[5], (140.0,))
+        self.assertEqual(merged[2].values[5], (240.0,))
+        self.assertEqual(merged[0].time_step_index, 0)
+        self.assertEqual(merged[2].time_step_index, 1)
+
+    def test_duplicate_dataset_names_require_dataset_key(self):
+        with open(self.path, "a", encoding="ascii") as stream:
+            stream.write(
+                '$NodeData\n1\n"Temperature"\n1\n1.0\n3\n1\n1\n4\n'
+                '1 200\n2 210\n3 220\n4 230\n$EndNodeData\n')
+        datasets = read_msh_field_data(self.path)
+        with self.assertRaisesRegex(ValueError, "dataset key"):
+            merge_msh_field_data(
+                datasets, [1, 2, 3, 4], [10],
+                inserted_node_values={"Temperature": {5: (140,)}},
+                inserted_element_values={"Pressure": {20: (6.5,)}},
+                required_inserted_node_tags=[5],
+                required_inserted_element_tags=[20])
+
     def test_element_node_data_is_rejected_not_silently_dropped(self):
         with open(self.path, "a", encoding="ascii") as stream:
             stream.write("$ElementNodeData\n0\n0\n3\n0\n1\n0\n$EndElementNodeData\n")
