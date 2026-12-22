@@ -441,3 +441,11 @@ No concrete repair backend is registered yet. The contracts and coordinator are 
 `mesh_repair_surface.py` reconstructs the triangular boundary of a selected region made of linear tetrahedra. It orients each face outward from its owning selected cell, omits faces internal to the selected region, and validates that every boundary edge is incident to exactly two triangles with opposite directed use. It also reports connected surface components, minimum triangle area and enclosed signed volume. Degenerate tetrahedra, non-manifold faces, open/inconsistently oriented shells and non-positive enclosed volume are rejected.
 
 The Gmsh repair preflight now includes this oriented surface manifest per zone. This establishes a closed, consistently oriented *mesh boundary*, not a CAD-conforming replacement surface. Quadratic tetrahedra are explicitly unsupported by this surface reconstruction until midside-node curvature is handled. No remeshing, CAD projection or source mutation occurs in this stage.
+
+
+
+### Gmsh discrete repair-surface adapter
+
+`gmsh_discrete_surface.py` adds a narrow adapter from the validated oriented repair-surface manifest to Gmsh's discrete-mesh API. It validates the closed/oriented status, triangle indices, component coverage, finite coordinates, unique positive node tags, and collisions with node/element tags already present in the target model. It then creates one 2D discrete entity, inserts the original node tags and coordinates unchanged, and inserts 3-node triangle elements with explicit element tags.
+
+All connected components in the supplied surface are currently placed on one discrete entity; the component manifest is retained in the result. The target Gmsh model must not already contain the source node tags or allocated element tags. This operation creates a discrete mesh entity only: it does not create a parametrized CAD surface, a surface loop or volume, replacement tetrahedra, or a CAD-conformity proof. The adapter has fake-API contract tests; live Gmsh integration and volume reconstruction are not yet verified.
