@@ -2,7 +2,8 @@
 import os, sys, unittest, math
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "WaxMold"))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
-from WaxMold.tetrahedron_intersection import tetrahedron_intersection_tetrahedra, tetrahedron_intersection_volume
+from WaxMold.tetrahedron_intersection import tetrahedron_intersection_tetrahedra
+from WaxMold.conservative_tetra_remap import tetrahedron_intersection_volume
 from WaxMold.conservative_tetra_remap import tetrahedron_volume
 
 class IntersectionDecompositionTests(unittest.TestCase):
