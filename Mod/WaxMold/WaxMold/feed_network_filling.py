@@ -297,8 +297,8 @@ def simulate_feed_network_filling(
     volumes = {}
     warnings = [
         "Quasi-steady laminar pressure is solved at each front-advance step; fluid inertia and water-hammer effects are omitted.",
-        ("Each front uses explicit finite vent-path resistance and compressible gas pressure coupling." if finite_venting else "Each active wax front is assumed to have negligible-resistance communication with a declared vent; gas pressure is uniform and fixed."),
-        "Air compression and finite vent resistance are omitted unless explicit per-front vent paths and gas properties are supplied; air traps and gas dissolution remain outside scope.",
+        ("Each front uses explicit finite vent-path resistance and compressible gas pressure coupling." if finite_venting else ("Moving fronts discharge through one explicitly defined shared compressible gas vent network." if shared_venting else "Each active wax front is assumed to have negligible-resistance communication with a declared vent; gas pressure is uniform and fixed.")),
+        ("Shared-manifold pressure interaction is solved through the supplied gas duct graph; trapped-air compartments and gas dissolution remain outside scope." if shared_venting else ("Air compression and finite vent resistance are omitted unless explicit per-front vent paths and gas properties are supplied; air traps and gas dissolution remain outside scope." if not finite_venting else "Each front has an independent gas vent network; shared manifolds, air traps and gas dissolution remain outside scope.")),
         "The model fills only the supplied feed-network segments; it does not include the mold cavity unless cavity passages are explicitly represented as segments.",
         "Circular constant-section segment resistance is exact for fully developed laminar flow; tapered and non-circular resistance uses a hydraulic-diameter approximation.",
     ]
