@@ -195,6 +195,37 @@ def read_wax_process_recipe_from_project(doc, recipe_id):
     return WaxProcessRecipe.from_dict(obj.data)
 
 
+def add_feed_network_to_project(doc, network, material_ids=None):
+    """Persist a FeedNetwork and optionally link material records in the project."""
+    from .feed_network import FeedNetwork
+    if not isinstance(network, FeedNetwork):
+        raise TypeError("Expected FeedNetwork.")
+    links = list(material_ids or [])
+    existing = {obj.ObjectId: obj for obj in project_objects(doc)}
+    missing = [item for item in links
+               if item not in existing or existing[item].DomainType != "material"]
+    if missing:
+        raise ValueError("Feed network material links must reference project materials: " +
+                         ", ".join(missing))
+    return add_project_object(
+        doc, "wax_feed_network", network.to_dict(), label=network.name,
+        links=links, object_id=network.network_id, revision=network.revision,
+    )
+
+
+def read_feed_network_from_project(doc, network_id):
+    """Reconstruct a typed FeedNetwork from the native project object."""
+    from .feed_network import FeedNetwork
+    model = read_project(doc)
+    try:
+        obj = model.objects[network_id]
+    except KeyError:
+        raise KeyError("Unknown feed network ID: " + str(network_id))
+    if obj.object_type != "wax_feed_network":
+        raise ValueError("Project object is not a wax feed network.")
+    return FeedNetwork.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
