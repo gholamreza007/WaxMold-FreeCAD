@@ -56,14 +56,17 @@ class GasCompartmentTopologyTests(unittest.TestCase):
         fractions = {ids[0]: 1.0, ids[1]: 0.25, ids[2]: 0.5}
         result = analyze_gas_compartments(
             net, fractions, {"C", "D"}, {ids[1], ids[2]})
-        self.assertEqual(len(result.compartments), 1)
-        comp = result.compartments[0]
-        self.assertEqual(set(comp.front_segment_ids), {ids[1], ids[2]})
-        self.assertEqual(result.component_by_front[ids[1]],
-                         result.component_by_front[ids[2]])
+        self.assertEqual(len(result.compartments), 2)
+        self.assertNotEqual(result.component_by_front[ids[1]],
+                            result.component_by_front[ids[2]])
+        self.assertEqual(
+            {item.front_segment_ids[0] for item in result.compartments},
+            {ids[1], ids[2]})
+        self.assertTrue(all(item.is_vented for item in result.compartments))
         expected = (0.75 * net.segments[ids[1]].volume_m3 +
                     0.5 * net.segments[ids[2]].volume_m3)
-        self.assertAlmostEqual(comp.gas_volume_m3, expected, delta=1e-15)
+        self.assertAlmostEqual(result.total_residual_gas_volume_m3,
+                               expected, delta=1e-15)
 
     def test_completed_branch_disconnects_its_vent_from_remaining_gas(self):
         net = branch()
