@@ -92,14 +92,15 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
             selected_mapping, "cavity-manifest-1")
 
     def test_extracts_solid_metrics_and_converts_mm_to_si(self):
-        manifest = self.extract()
+        net = network()
+        manifest = self.extract(net=net)
         region = manifest.regions[0]
         self.assertAlmostEqual(region.volume_m3, 2.4e-5)
         self.assertAlmostEqual(region.surface_area_m2, 0.0208)
         self.assertEqual(region.centroid_m, (0.01, 0.02, 0.03))
         self.assertEqual(region.bounds_m, (0, 0, 0, 0.02, 0.04, 0.06))
         self.assertEqual(region.feed_connection_node_id, "B")
-        self.assertEqual(manifest.validate_against_feed_network(network())["status"],
+        self.assertEqual(manifest.validate_against_feed_network(net)["status"],
                          "geometry_and_feed_node_links_consistent")
         self.assertEqual(manifest.to_dict()["coordinate_unit"], "m")
         self.assertEqual(len(manifest.manifest_sha256), 64)
