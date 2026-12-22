@@ -6,13 +6,16 @@ from .gmsh_msh_surface_regions import GmshMshSurfaceRegionReader
 from .gmsh_msh_node_coordinates import GmshMshNodeCoordinateReader
 from .freecad_surface_tessellation import tessellate_freecad_shape
 from .mesh_surface_deviation import measure_symmetric_surface_deviation
+from .gmsh_msh_regions import GmshMshRegionReader
+from .gmsh_msh_reader import GmshMshConnectivityReader
 
 _TO_M = {"m":1.0,"cm":1e-2,"mm":1e-3,"um":1e-6,"in":0.0254}
 
 def audit_cavity_region_surfaces_from_msh(msh_path, document,
         physical_surface_to_cad_region, cad_region_to_object, coordinate_unit,
-        maximum_deviation_m, linear_deflection_mm, expected_mesh_checksum_sha256=None,
-        surface_reader=None, node_reader=None):
+        maximum_deviation_m, linear_deflection_mm, physical_volume_to_cad_region,
+        expected_mesh_checksum_sha256=None, surface_reader=None, node_reader=None,
+        region_reader=None, connectivity_reader=None):
     """Compare named MSH boundary surfaces with explicitly linked FreeCAD B-reps.
 
     Physical surface names and CAD region IDs are never inferred. Multiple
@@ -31,8 +34,12 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
         raise ValueError("Explicit physical-surface to CAD-region mapping is required.")
     if not isinstance(cad_region_to_object, dict) or not cad_region_to_object:
         raise ValueError("Explicit CAD-region to FreeCAD-object mapping is required.")
+    if not isinstance(physical_volume_to_cad_region, dict) or not physical_volume_to_cad_region:
+        raise ValueError("Explicit physical-volume to CAD-region mapping is required for surface ownership validation.")
     if set(physical_surface_to_cad_region.values()) != set(cad_region_to_object):
         raise ValueError("Surface mapping must cover exactly the supplied CAD regions.")
+    if set(physical_volume_to_cad_region.values()) != set(cad_region_to_object):
+        raise ValueError("Volume mapping must cover exactly the supplied CAD regions.")
     if any(not isinstance(k,str) or not k.strip() for k in physical_surface_to_cad_region):
         raise ValueError("Physical surface names must be non-empty strings.")
     if any(not isinstance(v,str) or not v.strip() for v in physical_surface_to_cad_region.values()):
