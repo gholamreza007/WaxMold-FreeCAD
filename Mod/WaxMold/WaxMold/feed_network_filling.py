@@ -761,13 +761,13 @@ def simulate_feed_network_filling(
         time_s += dt
         for sid in newly_filled:
             wet_nodes.add(network.segments[sid].end_node_id)
+        next_active = sorted(
+            sid for sid, segment in network.segments.items()
+            if sid not in filled and segment.start_node_id in wet_nodes)
+        next_topology = analyze_gas_compartments(
+            network, fractions, set(vents), next_active,
+            wet_node_ids=wet_nodes)
         if gas_compartment_compression:
-            next_active = sorted(
-                sid for sid, segment in network.segments.items()
-                if sid not in filled and segment.start_node_id in wet_nodes)
-            next_topology = analyze_gas_compartments(
-                network, fractions, set(vents), next_active,
-                wet_node_ids=wet_nodes)
             next_signature = tuple(
                 (item.compartment_id,
                  tuple(sorted(item.segment_gas_volumes_m3.items())),
@@ -810,7 +810,7 @@ def simulate_feed_network_filling(
             "segment_viscosities_Pa_s": dict(viscosities),
             "rheology_coupling_iterations": rheology_iterations,
             "rheology_relative_change": rheology_relative_change,
-            "gas_compartment_topology": gas_topology.to_dict(),
+            "gas_compartment_topology": next_topology.to_dict(),
             "gas_compartment_state": (
                 last_gas_state_snapshot.to_dict()
                 if last_gas_state_snapshot is not None else None),
