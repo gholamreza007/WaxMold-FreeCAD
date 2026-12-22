@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from .thermal_analysis_contract import TransientThermalAnalysisRequest, ThermalMaterialRegion
 from .units import Quantity
 from .gmsh_msh_regions import GmshMshRegionReader
+from .gmsh_msh_reader import GmshMshConnectivityReader
 
 
 @dataclass(frozen=True)
@@ -157,14 +158,23 @@ def resolve_element_geometry_regions_from_msh(region_metadata, physical_region_m
 
 def resolve_element_material_assignments_from_msh(
         request, msh_path, physical_region_map, enthalpy_models,
-        conductivity_models, region_reader=None):
-    """Resolve a complete thermal element-material map directly from an MSH artifact."""
+        conductivity_models, region_reader=None, connectivity_reader=None):
+    """Resolve a complete thermal element-material map directly from an MSH artifact.
+
+    Both independent readers must report exactly the same tetrahedron tags. The
+    connectivity reader additionally validates node references and supported
+    tetrahedron topology before material assignments are returned.
+    """
     reader = region_reader or GmshMshRegionReader()
-    if not callable(reader):
-        raise TypeError("region_reader must be callable.")
+    cells_reader = connectivity_reader or GmshMshConnectivityReader()
+    if not callable(reader) or not callable(cells_reader):
+        raise TypeError("MSH region and connectivity readers must be callable.")
     metadata = reader(msh_path)
+    connectivity = cells_reader(msh_path)
+    if set(metadata) != set(connectivity):
+        raise ValueError("MSH physical-region and tetrahedron-connectivity tag sets differ.")
     geometry_regions = resolve_element_geometry_regions_from_msh(
         metadata, physical_region_map)
     return resolve_element_material_assignments(
-        request, geometry_regions, tuple(metadata), enthalpy_models,
+        request, geometry_regions, tuple(connectivity), enthalpy_models,
         conductivity_models)
