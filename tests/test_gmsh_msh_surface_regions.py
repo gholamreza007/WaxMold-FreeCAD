@@ -176,6 +176,21 @@ class GmshSurfaceRegionTests(unittest.TestCase):
         self.assertEqual(result[0]["surface_group_a"],"Wax patch 1")
         self.assertEqual(result[1]["surface_group_b"],"Ceramic patch 2")
 
+    def test_contact_interface_uses_persisted_surface_group_names(self):
+        data={"coordinates":{1:(0,0,0),2:(1,0,0),3:(0,1,0),
+                             4:(0,0,0),5:(1,0,0),6:(0,1,0)},
+              "groups":{"Wax Contact":[{"element_tag":11,"nodes":(1,2,3)}],
+                        "Ceramic Contact":[{"element_tag":12,"nodes":(4,5,6)}]}}
+        interface=ThermalContactInterface(
+            "wax-ceramic","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact")
+        result=resolve_contact_surface_pairs(data,[interface],
+            {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},"m")
+        self.assertEqual(result[0]["surface_group_a"],"Wax Contact")
+        self.assertEqual(result[0]["surface_group_b"],"Ceramic Contact")
+
     def test_rejects_duplicate_surface_triangle(self):
         payload=MSH22.replace(
             "$Elements\n4\n101 2 2 11 31 1 2 3",
