@@ -137,6 +137,10 @@ class TransientThermalContractTests(unittest.TestCase):
         bad["time_control"]["minimum_shrink"]=1.0
         with self.assertRaises(ValueError):
             TransientThermalAnalysisRequest.from_dict(bad)
+        bad=clone.to_dict()
+        bad["time_control"]["absolute_temperature_tolerance"]=Quantity(0.01,"degC").to_dict()
+        with self.assertRaisesRegex(ValueError,"Kelvin"):
+            TransientThermalAnalysisRequest.from_dict(bad)
 
     def test_rejects_bad_mesh_checksum_and_unit(self):
         base = self.make_request().to_dict()
