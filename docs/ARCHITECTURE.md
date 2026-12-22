@@ -299,3 +299,10 @@ The repository intentionally ships with no populated physical-property catalogue
 
 
 The material repository now has a FreeCAD project bridge: `add_material_to_project` stores a typed `MaterialLibraryEntry` in the `.FCStd` project using the same stable material ID and entry revision; `read_material_from_project` reconstructs the typed record. This allows project objects to depend on material records through native document links. The integration macro now exercises typed material-property round-tripping. It still requires an actual FreeCAD runtime run to validate FCStd behaviour.
+
+
+### Wax injection process contract
+
+`wax_process.py` defines typed, unit-aware wax-injection recipes with stable IDs, revisions, material references, machine identity, ordered cycle stages, and per-setting provenance/status/uncertainty/operating range. Core settings cover wax and mold temperature, injection and holding pressure, fill/hold/cooling durations; optional fields include ejection temperature, injection rate/speed, charge mass and cycle/open time. Incomplete draft recipes remain representable and report missing required settings rather than receiving fabricated defaults. Recipe persistence uses native FreeCAD project links to the wax and (when supplied) mold material records.
+
+This is a recipe/data contract, not a process solver. No flow-front, pressure-drop, air-entrapment, temperature-field, crystallization or ejection-force predictions are made by this module. Those require separately implemented and verified physical models, geometry/mesh interfaces, boundary conditions and material-property curves.
