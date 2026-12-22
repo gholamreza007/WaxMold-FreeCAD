@@ -245,6 +245,29 @@ def _measure_solid(solid, object_name, solid_index, feed_node_id,
     )
 
 
+def _validate_disjoint_solids(solids, object_name):
+    """Reject overlapping B-rep solids so a summed cavity volume is not double-counted."""
+    for left_index in range(len(solids)):
+        for right_index in range(left_index + 1, len(solids)):
+            left, right = solids[left_index], solids[right_index]
+            if not hasattr(left, "common"):
+                raise TypeError(
+                    "FreeCAD solid boolean common() is required to audit compound overlap.")
+            intersection = left.common(right)
+            if intersection is None or not hasattr(intersection, "Volume"):
+                raise ValueError(
+                    "Could not evaluate solid overlap for cavity object: " + object_name)
+            overlap_mm3 = _finite(intersection.Volume, "Solid intersection volume")
+            if overlap_mm3 < 0:
+                raise ValueError("Solid intersection volume cannot be negative.")
+            tolerance_mm3 = max(
+                1e-9, 1e-10 * min(float(left.Volume), float(right.Volume)))
+            if overlap_mm3 > tolerance_mm3:
+                raise ValueError(
+                    "Cavity object contains overlapping solids; volume would be double-counted: " +
+                    object_name)
+
+
 def extract_freecad_cavity_geometry(document, geometry_document_ref,
                                    feed_network, object_to_feed_node,
                                    manifest_id, revision=1):
@@ -281,6 +304,7 @@ def extract_freecad_cavity_geometry(document, geometry_document_ref,
         if not solids:
             raise ValueError("Cavity object must contain at least one closed solid: " +
                              object_name)
+        _validate_disjoint_solids(solids, object_name)
         for index, solid in enumerate(solids):
             regions.append(_measure_solid(
                 solid, object_name, index, node_id, geometry_document_ref))
