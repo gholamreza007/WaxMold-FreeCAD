@@ -137,3 +137,8 @@ The mesh adapter now models stable document/object/Face/Edge/Solid references, f
 ### Gmsh mesh generation backend
 
 An optional Gmsh Python API backend now generates tetrahedral volume meshes from an exported CAD file, creates named physical groups from explicitly resolved Gmsh entity tags, applies mesh-size/curvature controls, writes MSH output and records counts, version, checksum and minimum scaled-Jacobian diagnostics. It requires an explicit geometry-entity resolver and refuses unsupported boundary-layer requests. It does not yet resolve FreeCAD Face references automatically; generated meshes are not automatically marked validated.
+
+
+### FreeCAD-to-Gmsh entity resolution
+
+A strict resolver now maps live FreeCAD Face/Solid references to imported Gmsh OCC entities using area/volume, center-of-mass and bounding-box signatures. It requires an explicit tolerance and rejects zero or multiple matches. Current implementation assumes millimetre STEP coordinates and single-solid objects; it does not silently guess ambiguous face identities.
