@@ -27,6 +27,7 @@ class TransientThermalSolverTests(unittest.TestCase):
         solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},bc)
         result=solver.solve(Quantity(1,"s"),Quantity(0.25,"s"))
         self.assertEqual(result["status"],"computed_unvalidated")
+        self.assertEqual(result["unassigned_boundary_face_count"],3)
         for value in result["final_temperatures_K"].values(): self.assertAlmostEqual(value,300,places=7)
 
     def test_fixed_temperature_boundary_propagates_heat(self):
