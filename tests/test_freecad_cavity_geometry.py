@@ -81,10 +81,13 @@ def network():
 
 class FreeCADDavityGeometryTests(unittest.TestCase):
     def extract(self, document=None, mapping=None, net=None):
+        selected_network = net if net is not None else network()
+        selected_document = (document if document is not None else
+                             Document({"Cavity": Object(Shape())}))
+        selected_mapping = (mapping if mapping is not None else {"Cavity": "B"})
         return extract_freecad_cavity_geometry(
-            document or Document({"Cavity": Object(Shape())}),
-            "project.FCStd", net or network(),
-            mapping or {"Cavity": "B"}, "cavity-manifest-1")
+            selected_document, "project.FCStd", selected_network,
+            selected_mapping, "cavity-manifest-1")
 
     def test_extracts_solid_metrics_and_converts_mm_to_si(self):
         manifest = self.extract()
@@ -129,9 +132,12 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
     def test_rejects_unknown_feed_node_and_stale_network_revision(self):
         with self.assertRaisesRegex(ValueError, "Unknown feed connection node"):
             self.extract(mapping={"Cavity": "MISSING"})
-        manifest = self.extract()
-        stale = network()
-        stale.revision += 1
+        original = network()
+        manifest = self.extract(net=original)
+        stale = FeedNetwork(
+            "Network", list(original.nodes.values()),
+            list(original.segments.values()), network_id=original.network_id,
+            revision=original.revision + 1)
         with self.assertRaisesRegex(ValueError, "stale feed-network revision"):
             manifest.validate_against_feed_network(stale)
 
