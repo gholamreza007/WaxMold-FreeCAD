@@ -140,6 +140,60 @@ class MshFieldDataTests(unittest.TestCase):
                 required_inserted_node_tags=[5],
                 required_inserted_element_tags=[20])
 
+
+    def test_reads_merges_and_writes_element_node_data(self):
+        with open(self.path, "a", encoding="ascii") as stream:
+            stream.write(
+                '$ElementNodeData\n1\n"StressAtNodes"\n1\n0.0\n3\n0\n3\n1\n'
+                '10 4 1 0 0 0 1 0 0 0 1 0 0 0 1\n$EndElementNodeData\n')
+        datasets = read_msh_field_data(self.path)
+        field = next(item for item in datasets if item.section == "ElementNodeData")
+        self.assertEqual(len(field.values[10]), 4)
+        self.assertEqual(field.values[10][1], (1.0, 0.0, 0.0))
+        merged = merge_msh_field_data(
+            datasets, [1, 2, 3, 4], [10],
+            inserted_node_values={"Temperature": {5: (140,)}},
+            inserted_element_values={"Pressure": {20: (6.5,)}},
+            required_inserted_node_tags=[5],
+            required_inserted_element_tags=[20],
+            inserted_element_node_values={
+                field.dataset_key: {
+                    20: ((2, 0, 0), (0, 2, 0), (0, 0, 2), (2, 2, 2))
+                }
+            },
+            required_inserted_element_node_tags=[20])
+        node_field = next(item for item in merged if item.section == "ElementNodeData")
+        self.assertEqual(node_field.values[20][3], (2.0, 2.0, 2.0))
+        replace_msh_field_sections(self.path, merged)
+        reread = read_msh_field_data(self.path)
+        roundtrip = next(item for item in reread if item.section == "ElementNodeData")
+        self.assertEqual(roundtrip.values[10], field.values[10])
+        self.assertEqual(roundtrip.values[20], node_field.values[20])
+
+    def test_element_node_data_rejects_bad_local_node_count(self):
+        with open(self.path, "a", encoding="ascii") as stream:
+            stream.write(
+                '$ElementNodeData\n1\n"Bad"\n1\n0.0\n3\n0\n3\n1\n'
+                '10 4 1 2 3\n$EndElementNodeData\n')
+        with self.assertRaisesRegex(ValueError, "nodal value count"):
+            read_msh_field_data(self.path)
+
+    def test_element_node_data_requires_explicit_values_for_new_elements(self):
+        with open(self.path, "a", encoding="ascii") as stream:
+            stream.write(
+                '$ElementNodeData\n1\n"StressAtNodes"\n1\n0.0\n3\n0\n3\n1\n'
+                '10 4 1 0 0 0 1 0 0 0 1 0 0 0 1\n$EndElementNodeData\n')
+        datasets = read_msh_field_data(self.path)
+        with self.assertRaisesRegex(ValueError, "Missing explicit"):
+            merge_msh_field_data(
+                datasets, [1, 2, 3, 4], [10],
+                inserted_node_values={"Temperature": {5: (140,)}},
+                inserted_element_values={"Pressure": {20: (6.5,)}},
+                required_inserted_node_tags=[5],
+                required_inserted_element_tags=[20],
+                inserted_element_node_values={},
+                required_inserted_element_node_tags=[20])
+
     def test_element_node_data_is_rejected_not_silently_dropped(self):
         with open(self.path, "a", encoding="ascii") as stream:
             stream.write("$ElementNodeData\n0\n0\n3\n0\n1\n0\n$EndElementNodeData\n")
