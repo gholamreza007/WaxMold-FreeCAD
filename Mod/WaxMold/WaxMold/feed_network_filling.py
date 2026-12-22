@@ -328,8 +328,7 @@ def simulate_feed_network_filling(
             end_node = network.segments[sid].end_node_id
             if not _dry_path_to_vent(network, end_node, filled, set(vents), sid):
                 raise ValueError(
-                    "Air ahead of front in segment {!r} has no declared vent path; "
-                    "gas compression is not modelled.".format(
+                    "Air ahead of front in segment {!r} has no declared vent path in the feed graph.".format(
                         network.segments[sid].name))
         front_pressures = {sid: ambient for sid in active}
         gas_iterations = 0
