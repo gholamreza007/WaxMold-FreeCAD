@@ -31,6 +31,8 @@ from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
+from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
+                                        create_plate_limit_state_assessment_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
@@ -4951,5 +4953,95 @@ class AnalyzeCombinedSliderJointCommand:
 
 Gui.addCommand("WaxMold_AnalyzeCombinedSliderJoint",
                AnalyzeCombinedSliderJointCommand())
+
+
+
+
+
+class AssessBoltedPlateLimitStatesCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Assess Bolted Plate Limit States",
+            "ToolTip": "Screen net-section tension, bolt-hole bearing and edge tear-out",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "AssessmentJSON") and
+                    "per_bolt_combined" in str(obj.AssessmentJSON)
+                    for obj in Gui.Selection.getSelection()))
+
+    def Activated(self):
+        try:
+            sources = [obj for obj in Gui.Selection.getSelection()
+                       if hasattr(obj, "AssessmentJSON") and
+                       "per_bolt_combined" in str(obj.AssessmentJSON)]
+            if len(sources) != 1:
+                raise ValueError("Select exactly one combined slider-joint assessment object.")
+            source = sources[0]
+            combined = json.loads(source.AssessmentJSON)
+            bolts = combined.get("per_bolt_combined", [])
+            if not bolts:
+                raise ValueError("The source assessment contains no per-bolt combined results.")
+
+            def ask(label, default, minimum=0.001, maximum=1e12, decimals=3):
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Plate limit states", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    raise RuntimeError("cancelled")
+                return value
+
+            def ask_int(label, default, minimum=1, maximum=2147483647):
+                value, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Plate limit states", label,
+                    default, minimum, maximum, 1)
+                if not ok:
+                    raise RuntimeError("cancelled")
+                return value
+
+            width = ask("Plate width at critical section (mm):", 100.0)
+            thickness = ask("Plate thickness (mm):", 10.0)
+            hole = ask("Hole diameter (mm):", 10.5)
+            count = ask_int("Number of holes crossing critical net section:", 2)
+            edge = ask("Minimum clear edge distance from hole center (mm):", 20.0)
+            fy = ask("Plate material yield strength (MPa):", 250.0)
+            fu = ask("Plate material ultimate strength (MPa):", 400.0)
+            factor = ask("Screening safety factor:", 1.5)
+            result = assess_bolted_plate_limit_states(
+                bolts, width, thickness, hole, count, edge, fy, fu, factor)
+            obj = create_plate_limit_state_assessment_object(
+                App.ActiveDocument, source, result)
+            report = [
+                "BOLTED PLATE LIMIT-STATE SCREENING",
+                "Source: {}".format(source.Label),
+                "Overall: {}".format(result["overall_status"]),
+                "Net-section stress: {:.3f} MPa".format(
+                    result["net_section"]["net_section_stress_mpa"]),
+                "Net-section yield utilization: {:.3f}".format(
+                    result["net_section"]["yield_utilization"]),
+                "Net-section rupture screening utilization: {:.3f}".format(
+                    result["net_section"]["rupture_screen_utilization"]),
+                "Maximum bearing utilization: {:.3f}".format(
+                    result["maximum_bearing_utilization"]),
+                "Maximum edge tear-out utilization: {:.3f}".format(
+                    result["maximum_edge_tearout_utilization"]),
+                "Assessment object: {}".format(obj.Name),
+                result["limitations"]
+            ]
+            for check, passed in result["checks"].items():
+                report.append("{}: {}".format(check, "PASS" if passed else "REVIEW"))
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Plate limit states", "\n".join(report))
+        except RuntimeError as exc:
+            if str(exc) != "cancelled":
+                QtGui.QMessageBox.warning(None, "WaxMold — Plate limit states", str(exc))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Plate limit states", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessBoltedPlateLimitStates",
+               AssessBoltedPlateLimitStatesCommand())
 
 
