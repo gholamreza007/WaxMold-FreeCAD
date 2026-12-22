@@ -192,6 +192,8 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
         self.assertEqual(result.coordinate_unit, "mm")
         self.assertEqual(result.mesh_size_min, 0.2)
         self.assertEqual(result.mesh_size_max, 1.0)
+        self.assertEqual(result.boundary_face_count, 4)
+        self.assertTrue(result.boundary_conformity_report["passed"])
         self.assertTrue(os.path.isfile(self.output))
         self.assertEqual(self.gmsh.model.names, [])
         calls = self.gmsh.model.mesh.calls
@@ -199,6 +201,14 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
         self.assertLess(names.index("classifySurfaces"), names.index("createGeometry"))
         self.assertLess(names.index("createGeometry"), names.index("generate"))
 
+    def test_rejects_written_mesh_with_different_boundary(self):
+        mesher = GmshDiscreteVolumeMesher(
+            self.gmsh, connectivity_reader=lambda path: {200: (1, 2, 3, 5)})
+        with self.assertRaisesRegex(ValueError, "does not match the imported repair shell"):
+            mesher.generate(
+                self.surface, self.coordinates, self.output,
+                mesh_size_min=0.2, mesh_size_max=1.0, coordinate_unit="mm")
+        self.assertFalse(os.path.exists(self.output))
     def test_restores_options_and_existing_model_when_gmsh_is_initialized(self):
         self.gmsh.initialized = True
         self.gmsh.model.names = ["UserModel"]
