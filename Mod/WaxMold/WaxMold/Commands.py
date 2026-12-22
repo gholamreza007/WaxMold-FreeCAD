@@ -3261,14 +3261,43 @@ class CreateMultiPieceMoldBodyCommand:
                       if hasattr(item, "DistanceFromProjectionMinimum")
                       and hasattr(item, "PlanePoint")
                       and hasattr(item, "PullDirection")]
-            patterns = [item for item in selected
-                        if item not in planes and hasattr(item, "Shape")
-                        and item.Shape.Solids]
-            if len(patterns) != 1 or not planes:
+            if not planes:
                 raise ValueError(
-                    "Select exactly one pattern solid and one or more WaxMold parting-plane proposals."
+                    "Select one or more WaxMold parting-plane proposals and their source pattern."
                 )
-            pattern = patterns[0]
+            pattern = planes[0].SourcePattern
+            if pattern is None or not hasattr(pattern, "Shape"):
+                raise ValueError("The selected parting proposals have no valid source pattern.")
+            if any(item.SourcePattern != pattern for item in planes):
+                raise ValueError("All selected parting proposals must reference the same pattern.")
+            stock_candidates = [item for item in selected
+                                if item is not pattern and item not in planes
+                                and hasattr(item, "Shape") and item.Shape.Solids]
+            choices = ["Rectangular", "Cylindrical", "Polygonal", "Custom"]
+            stock_type, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Stock geometry",
+                "Main mold stock shape:", choices, 0, False)
+            if not ok:
+                return
+            stock_type = str(stock_type).lower()
+            custom_stock = None
+            polygon_sides = 6
+            if stock_type == "custom":
+                if len(stock_candidates) != 1:
+                    raise ValueError(
+                        "For Custom stock, select exactly one additional solid as the stock, "
+                        "together with the pattern and parting proposals.")
+                custom_stock = stock_candidates[0]
+            elif stock_candidates:
+                raise ValueError(
+                    "An additional solid was selected. Select only the pattern and parting "
+                    "proposals unless Custom stock is chosen.")
+            if stock_type == "polygonal":
+                polygon_sides, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Polygonal stock",
+                    "Number of polygon sides:", 6, 3, 10000, 1)
+                if not ok:
+                    return
             direction = _ask_pull_direction()
             if direction is None:
                 return
@@ -3284,18 +3313,21 @@ class CreateMultiPieceMoldBodyCommand:
                 return
             group, pieces = create_multi_piece_mold_body(
                 App.ActiveDocument, pattern, planes, direction,
-                margin=margin, plate_extra=thickness)
+                margin=margin, plate_extra=thickness,
+                stock_type=stock_type, polygon_sides=polygon_sides,
+                custom_stock=custom_stock)
             Gui.activeDocument().activeView().viewAxonometric()
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Multi-piece body",
+                "Stock geometry: {}\\n"
                 "Generated main mold-body pieces: {}\\n"
                 "Selected parting planes: {}\\n"
                 "Effective stock splits: {}\\n\\n"
                 "This is a planar partition prototype. Inspect piece connectivity, "
                 "parting interfaces, cavity continuity, clearances and opening "
                 "sequence before manufacturing.".format(
-                    len(pieces), len(planes), group.EffectiveStockSplitCount))
+                    group.StockType, len(pieces), len(planes), group.EffectiveStockSplitCount))
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold — Multi-piece body", str(exc))
 
