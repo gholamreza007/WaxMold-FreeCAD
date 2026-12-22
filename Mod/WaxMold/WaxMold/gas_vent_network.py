@@ -213,7 +213,6 @@ def solve_shared_gas_vent_network(
             256.0 * mu * length * gas_r * temp_k /
             (math.pi * diameter ** 4))
     matrix = [[0.0 for _ in unknown] for _ in unknown]
-    fixed_rhs = [0.0 for _ in unknown]
     for edge in network.edges.values():
         conductance = 1.0 / edge_resistances[edge.edge_id]
         a, b = edge.start_node_id, edge.end_node_id
@@ -222,32 +221,31 @@ def solve_shared_gas_vent_network(
             matrix[ia][ia] += conductance
             if b in index:
                 matrix[ia][index[b]] -= conductance
-            else:
-                fixed_rhs[ia] += conductance * p_out * p_out
         if b in index:
             ib = index[b]
             matrix[ib][ib] += conductance
             if a in index:
                 matrix[ib][index[a]] -= conductance
-            else:
-                fixed_rhs[ib] += conductance * p_out * p_out
 
     pressures = {node: p_out for node in network.nodes}
     iterations = 0
+    node_potentials = {node: 0.0 for node in network.outlet_node_ids}
     for iterations in range(1, maximum_iterations + 1):
         source_mass = {
             node: pressures[node] * flow / (gas_r * temp_k)
             for node, flow in sources.items()}
-        rhs = list(fixed_rhs)
+        rhs = [0.0 for _ in unknown]
         for node, mass_flow in source_mass.items():
             rhs[index[node]] += mass_flow
         potentials = _solve_dense(matrix, rhs) if unknown else []
         target = dict(pressures)
+        node_potentials = {node: 0.0 for node in network.outlet_node_ids}
         for node in unknown:
             potential = potentials[index[node]]
-            if not math.isfinite(potential) or potential < p_out * p_out:
-                raise RuntimeError("Shared gas network produced invalid pressure potential.")
-            target[node] = math.sqrt(potential)
+            if not math.isfinite(potential) or potential < 0.0:
+                raise RuntimeError("Shared gas network produced invalid gauge-pressure-squared potential.")
+            node_potentials[node] = potential
+            target[node] = math.sqrt(p_out * p_out + potential)
         error = max(abs(target[node] - pressures[node]) for node in unknown)
         if error <= tolerance:
             pressures = target
@@ -267,8 +265,8 @@ def solve_shared_gas_vent_network(
     node_net_outflow = {node: 0.0 for node in network.nodes}
     for edge in network.edges.values():
         mass_flow = (
-            pressures[edge.start_node_id] ** 2 -
-            pressures[edge.end_node_id] ** 2) / edge_resistances[edge.edge_id]
+            node_potentials[edge.start_node_id] -
+            node_potentials[edge.end_node_id]) / edge_resistances[edge.edge_id]
         edge_flows[edge.edge_id] = mass_flow
         node_net_outflow[edge.start_node_id] += mass_flow
         node_net_outflow[edge.end_node_id] -= mass_flow
