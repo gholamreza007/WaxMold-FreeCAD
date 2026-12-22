@@ -63,12 +63,12 @@ class MeshQualityMetrics:
             value = getattr(self, name)
             if value is not None and not math.isfinite(float(value)):
                 raise ValueError(name + " must be finite when supplied.")
-        for name in ("minimum_scaled_jacobian", "minimum_orthogonal_quality",
+        for name in ("minimum_orthogonal_quality",
                      "minimum_element_quality", "maximum_element_quality"):
             value = getattr(self, name)
             if value is not None and not 0.0 <= value <= 1.0:
                 raise ValueError(name + " must be in [0, 1].")
-        if self.maximum_aspect_ratio is not None and self.maximum_aspect_ratio < 1.0:
+        if self.minimum_scaled_jacobian is not None and not -1.0 <= self.minimum_scaled_jacobian <= 1.0:\n            raise ValueError("Minimum scaled Jacobian must be in [-1, 1].")\n        if self.maximum_aspect_ratio is not None and self.maximum_aspect_ratio < 1.0:
             raise ValueError("Maximum aspect ratio cannot be less than one.")
         if self.maximum_skewness is not None and not 0.0 <= self.maximum_skewness <= 1.0:
             raise ValueError("Maximum skewness must be in [0, 1].")
