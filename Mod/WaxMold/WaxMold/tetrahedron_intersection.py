@@ -53,9 +53,10 @@ def tetrahedra_overlap_positive_volume(points_a, points_b, tolerance=0.0):
             for point in a + b):
         raise ValueError("Each tetrahedron must contain four finite 3D points.")
 
+    # Use edge lengths, not absolute coordinates, so the test is
+    # invariant under translation of a model far from the origin.
     scale = max(
         1.0,
-        *(abs(value) for point in a + b for value in point),
         *(sqrt(_dot(edge, edge)) for edge in
           [_sub(a[j], a[i]) for i, j in _EDGES] +
           [_sub(b[j], b[i]) for i, j in _EDGES]),
