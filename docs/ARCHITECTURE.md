@@ -427,3 +427,10 @@ The planner classifies candidate operations from reported defect reasons (orient
 `MeshRepairCoordinator` is the execution gate: it verifies the source checksum before dispatch, checks that the backend did not mutate the source (also when the backend raises), rejects source/output path aliasing, verifies the output artifact checksum, matches request/source identities, and for a validated result requires a passing validation report, measured boundary deviation within the request tolerance, and an exact match of protected interface faces. Backend output marked repaired-but-unvalidated remains explicitly distinct from validated output.
 
 No concrete repair backend is registered yet. The contracts and coordinator are infrastructure only; local element replacement, CAD surface projection, node conformity and actual Gmsh remeshing remain unimplemented. A backend must subclass `MeshRepairBackend` and provide its own tests before it can be used.
+
+
+### Gmsh local-repair preflight
+
+`mesh_repair_boundary.py` extracts the topological boundary of a selected tetrahedral repair region: faces shared with unaffected elements, external boundary faces, and faces internal to the selected region. It supports linear and quadratic tetrahedral incidence using corner nodes; quadratic midside-node geometry is explicitly not reconstructed.
+
+`gmsh_repair_preflight.py` consumes the compressed, checksummed diagnostics sidecar produced by `gmsh_backend.py`. It verifies the sidecar checksum and source MSH checksum, confirms repair-plan interface faces against the actual element connectivity, rejects overlapping repair zones, and gathers the boundary-node coordinates required by a future local remesher. This is a deterministic preflight artifact only. It does not call Gmsh to generate replacement elements, project nodes to CAD surfaces, or modify the source mesh.
