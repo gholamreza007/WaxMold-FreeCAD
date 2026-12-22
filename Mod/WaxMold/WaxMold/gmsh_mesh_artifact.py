@@ -113,6 +113,7 @@ def read_tetra_mesh(path):
         blocks, total_elements = int(header[0]), int(header[1])
         cursor = 0
         elements = {}
+        parsed_elements = 0
         for _ in range(blocks):
             dim, entity, kind, count = map(int, rows[cursor].split())
             cursor += 1
@@ -128,7 +129,8 @@ def read_tetra_mesh(path):
                     elements[tag] = cell
                 elif dim == 3 and kind in (29, 30, 31):
                     raise NotImplementedError("Higher-order tetrahedra are not supported.")
-        if cursor != len(rows) or sum(int(rows[k].split()[3]) for k in []) > total_elements:
+                parsed_elements += 1
+        if cursor != len(rows) or parsed_elements != total_elements:
             raise ValueError("Malformed MSH 4.x element blocks.")
     if not elements:
         raise ValueError("MSH artifact contains no supported tetrahedra.")
