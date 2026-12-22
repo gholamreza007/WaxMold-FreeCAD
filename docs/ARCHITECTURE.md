@@ -411,3 +411,10 @@ Gmsh generation writes a deterministic gzip-JSON diagnostics sidecar beside the 
 - This is revision bookkeeping, not an automatic repair/remeshing algorithm. No claim is made that a mesh is improved until a new artifact is generated and independently validated.
 
 - The history comparison API reports raw changes in node/element counts, topology, units, source references and numeric quality fields. It deliberately does not label a result as improved; engineering interpretation requires consistent criteria, mesh strategy and geometry identity.
+
+
+### Conservative mesh repair planning
+
+`mesh_repair.py` builds face-sharing adjacency for linear and quadratic tetrahedra, groups connected defective elements into zones, optionally expands each zone by a configurable number of neighboring cell rings, and extracts the faces/nodes separating the proposed repair region from unaffected cells. Those interface faces are designated as protected constraints for a future remesher.
+
+The planner classifies candidate operations from reported defect reasons (orientation correction candidate, local remesh candidate, or topology reconstruction candidate). It does not reorder nodes, move coordinates, delete cells, or generate replacement elements. Non-manifold topology in the neighborhood is explicitly blocked for manual review; external boundaries require a CAD-aware geometry-conformance check. A downstream repair backend must preserve interfaces, verify CAD boundary deviation, run complete topology and element-quality validation, and only then register a new artifact revision.
