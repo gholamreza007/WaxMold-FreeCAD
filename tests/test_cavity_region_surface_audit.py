@@ -66,7 +66,7 @@ class RegionalSurfaceAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"external face of exactly one tetrahedron"):
             self.run_audit(self.fixture(payload))
     def test_rejects_surface_owned_by_wrong_physical_volume_region(self):
-        with self.assertRaisesRegex(ValueError,"external face of exactly one tetrahedron"):
+        with self.assertRaisesRegex(ValueError,"Volume mapping must cover exactly"):
             audit_cavity_region_surfaces_from_msh(self.fixture(),Doc(Shape()),
                 {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity"},"mm",1e-9,0.01,
                 {"Cavity Volume":"other-region"})
