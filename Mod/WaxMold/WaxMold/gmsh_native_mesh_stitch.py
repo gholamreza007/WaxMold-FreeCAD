@@ -18,7 +18,8 @@ from .tetrahedron_intersection import find_positive_volume_overlap_pairs
 from .mesh_surface_deviation import measure_symmetric_surface_deviation
 from .mesh_whole_audit import audit_whole_mesh_repair
 from .msh_field_data import (read_msh_field_data, merge_msh_field_data,
-                             replace_msh_field_sections)
+                             replace_msh_field_sections,
+                             validate_element_node_data_connectivity)
 from .gmsh_mesh_artifact import read_tetra_mesh
 
 
@@ -321,6 +322,8 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             before_group_elements = _physical_element_manifest(gmsh_module)
             source_nodes = _node_map(gmsh_module)
             by_entity, source_elements = _volume_elements(gmsh_module)
+            validate_element_node_data_connectivity(
+                source_field_datasets, {tag: item[2] for tag, item in source_elements.items()})
             source_count = len(source_elements)
             missing = affected - set(source_elements)
             if missing:
@@ -552,6 +555,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 required_inserted_element_tags=inserted_element_tag_set,
                 inserted_element_node_values=transfer.get("inserted_element_node_values"),
                 required_inserted_element_node_tags=inserted_element_tag_set)
+            validate_element_node_data_connectivity(merged_fields, merged_artifact.elements)
             replace_msh_field_sections(temporary_path, merged_fields)
             field_data_manifest = tuple(dataset.to_dict() for dataset in merged_fields)
         written = connectivity_reader(temporary_path)
@@ -606,7 +610,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             "Replacement tetrahedra were checked for signed orientation, the configured minimum volume, and any configured maximum aspect ratio.",
             "Replacement-to-retained and replacement-to-replacement positive-volume intersections were checked using the separating-axis theorem.",
             "An independent whole-mesh audit compared source and merged geometry, retained elements, duplicate cells, nonmanifold faces and global boundary topology.",
-            ("Source NodeData/ElementData were retained on surviving entities and new values came from the explicit field-data provider." if source_field_datasets else "No supported NodeData/ElementData sections were present in the source artifact."),
+            ("Source nodal, elemental and element-local nodal fields were retained on surviving tetrahedra and new values came from the explicit field-data provider." if source_field_datasets else "No supported NodeData/ElementData sections were present in the source artifact."),
             "Pre-existing defects are reported separately from newly introduced defects.",
             "The source file was not modified; output was written to a separate atomic artifact.",
             "A user-approved minimum-volume criterion, mesh-quality threshold, CAD deviation, curved/high-order geometry, solver-field transfer and engineering validity remain unvalidated.",
