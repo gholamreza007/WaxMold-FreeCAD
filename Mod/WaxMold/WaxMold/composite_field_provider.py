@@ -85,6 +85,9 @@ def make_composite_field_provider(nodal_dataset_keys=(),
             inserted_node_values[key] = values
             nodal_reports[key] = report.to_dict()
 
+        retained_elements = set(kwargs["retained_element_tags"])
+        affected_tags = set(source_elements) - retained_elements
+        affected_source_elements = {tag: source_elements[tag] for tag in affected_tags}
         inserted_element_map = {
             tag: kwargs["merged_elements"][tag] for tag in inserted_elements
         }
@@ -93,13 +96,11 @@ def make_composite_field_provider(nodal_dataset_keys=(),
         for key in l2_keys:
             projected, report = project_nodal_l2(
                 by_key[key], inserted_nodes, kwargs["source_nodes"],
-                source_elements, kwargs["merged_nodes"], inserted_element_map,
+                affected_source_elements, kwargs["merged_nodes"], inserted_element_map,
                 constrained_node_tags=constrained_region_nodes)
             inserted_node_values[key] = projected
             l2_reports[key] = report.to_dict()
 
-        retained_elements = set(kwargs["retained_element_tags"])
-        affected_tags = set(source_elements) - retained_elements
         for key in density_keys:
             report = conservative_remap_element_density(
                 by_key[key], affected_tags, inserted_elements,
