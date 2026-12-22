@@ -126,7 +126,11 @@ class FeedNetworkFillingTests(unittest.TestCase):
             [
                 RheologyPoint(Quantity(40, "degC"), Quantity(1, "Pa.s"),
                               "Measured", DataStatus.MEASURED, Quantity(10, "1/s")),
-                RheologyPoint(Quantity(80, "degC"), Quantity(0.5, "Pa.s"),
+                RheologyPoint(Quantity(40, "degC"), Quantity(0.5, "Pa.s"),
+                              "Measured", DataStatus.MEASURED, Quantity(100, "1/s")),
+                RheologyPoint(Quantity(80, "degC"), Quantity(0.8, "Pa.s"),
+                              "Measured", DataStatus.MEASURED, Quantity(10, "1/s")),
+                RheologyPoint(Quantity(80, "degC"), Quantity(0.4, "Pa.s"),
                               "Measured", DataStatus.MEASURED, Quantity(100, "1/s")),
             ])
         with self.assertRaisesRegex(NotImplementedError, "Newtonian"):
@@ -174,9 +178,9 @@ class FeedNetworkFillingTests(unittest.TestCase):
                 net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
                 Quantity(900, "kg/m3"), {"A": Quantity(100, "kPa")},
                 {"C": Quantity(0, "Pa")})
-        net, _ = straight()
+        net = branch()
         with self.assertRaisesRegex(ValueError, "equal"):
-            simulate(net, {"B": Quantity(0, "Pa"), "A": Quantity(1, "Pa")})
+            simulate(net, {"C": Quantity(0, "Pa"), "D": Quantity(1, "Pa")})
 
     def test_rejects_unreachable_segment_and_invalid_time_controls(self):
         net, _ = straight()
