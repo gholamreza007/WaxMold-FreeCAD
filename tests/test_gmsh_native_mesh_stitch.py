@@ -148,6 +148,8 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         self.assertEqual(report.replacement_inverted_element_count, 0)
         self.assertEqual(report.replacement_degenerate_element_count, 0)
         self.assertEqual(report.replacement_overlap_pair_count, 0)
+        self.assertIsNone(report.cad_surface_deviation)
+        self.assertIsNone(report.cad_deviation_limit)
 
     def test_adds_and_remaps_replacement_interior_nodes(self):
         os.remove(self.replacement)
