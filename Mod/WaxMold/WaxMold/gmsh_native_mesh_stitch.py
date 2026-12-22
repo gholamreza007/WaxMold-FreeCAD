@@ -238,7 +238,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     final_element_count = 0
     final_node_count = 0
     minimum_replacement_volume = 0.0
-    maximum_replacement_aspect_ratio = 0.0
+    maximum_observed_aspect_ratio = 0.0
     replacement_inverted_count = 0
     replacement_degenerate_count = 0
     replacement_overlap_count = 0
@@ -348,7 +348,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 minimum_volume=minimum_volume_threshold,
                 maximum_aspect_ratio=maximum_replacement_aspect_ratio)
             minimum_replacement_volume = geometry.minimum_volume
-            maximum_replacement_aspect_ratio = geometry.maximum_aspect_ratio
+            maximum_observed_aspect_ratio = geometry.maximum_aspect_ratio
             replacement_inverted_count = geometry.inverted_element_count
             replacement_degenerate_count = geometry.degenerate_element_count
             if (replacement_inverted_count or replacement_degenerate_count
@@ -441,7 +441,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         source_count, len(affected), len(replacement_elements),
         final_element_count, final_node_count,
         len(interfaces), inserted_nodes, minimum_replacement_volume,
-        maximum_replacement_aspect_ratio, replacement_inverted_count,
+        maximum_observed_aspect_ratio, replacement_inverted_count,
         replacement_degenerate_count, replacement_overlap_count,
         minimum_volume_threshold,
         (maximum_replacement_aspect_ratio
