@@ -48,6 +48,7 @@ class GmshNativeStitchReport:
     whole_mesh_audit: dict
     field_data_manifest: tuple
     field_remap_reports: tuple
+    nodal_interpolation_reports: tuple
     field_conservation_audit: tuple
     physical_groups_before: tuple
     physical_groups_after: tuple
@@ -82,6 +83,7 @@ class GmshNativeStitchReport:
             "whole_mesh_audit": self.whole_mesh_audit,
             "field_data_manifest": [dict(x) for x in self.field_data_manifest],
             "field_remap_reports": [dict(x) for x in self.field_remap_reports],
+            "nodal_interpolation_reports": [dict(x) for x in self.nodal_interpolation_reports],
             "field_conservation_audit": [dict(x) for x in self.field_conservation_audit],
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
@@ -322,6 +324,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     whole_mesh_audit = None
     field_data_manifest = ()
     field_remap_reports = ()
+    nodal_interpolation_reports = ()
     field_conservation_audit = ()
     new_element_tags = []
     try:
@@ -570,6 +573,22 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                     raise ValueError("Conservative remap report replacement count does not match inserted elements.")
                 normalized_remap_reports.append({"dataset_key": dataset_key, **raw_report})
             field_remap_reports = tuple(normalized_remap_reports)
+            raw_nodal_reports = transfer.get("nodal_interpolation_reports", {})
+            if not isinstance(raw_nodal_reports, dict):
+                raise TypeError("nodal_interpolation_reports must be a dataset-key mapping.")
+            normalized_nodal_reports = []
+            source_dataset_map = {item.dataset_key: item for item in source_field_datasets}
+            for dataset_key, raw_report in sorted(raw_nodal_reports.items()):
+                if dataset_key not in source_dataset_map or source_dataset_map[dataset_key].section != "NodeData":
+                    raise ValueError("Nodal interpolation report references a non-NodeData or unknown dataset.")
+                if (not isinstance(raw_report, dict)
+                        or raw_report.get("status") != "linear_nodal_interpolation_completed"
+                        or raw_report.get("evidence_level") != "piecewise_linear_nodal_interpolation_not_conservative"):
+                    raise ValueError("Nodal interpolation provider returned an invalid evidence report.")
+                if raw_report.get("inserted_node_count") != len(inserted_node_tags):
+                    raise ValueError("Nodal interpolation report count does not match inserted nodes.")
+                normalized_nodal_reports.append({"dataset_key": dataset_key, **raw_report})
+            nodal_interpolation_reports = tuple(normalized_nodal_reports)
             merged_fields = merge_msh_field_data(
                 source_field_datasets, retained_node_tags, retained_element_tags,
                 inserted_node_values=transfer.get("inserted_node_values"),
@@ -637,7 +656,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         (cad_deviation.to_dict() if cad_deviation is not None else None),
         (maximum_cad_deviation if maximum_cad_deviation is not None else None),
         (whole_mesh_audit.to_dict() if whole_mesh_audit is not None else None),
-        field_data_manifest, field_remap_reports, field_conservation_audit, before_groups, after_groups,
+        field_data_manifest, field_remap_reports, nodal_interpolation_reports, field_conservation_audit, before_groups, after_groups,
         before_non_volume, after_non_volume,
         before_group_elements, after_group_elements, "stitched_unvalidated",
         (
@@ -650,6 +669,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             "An independent whole-mesh audit compared source and merged geometry, retained elements, duplicate cells, nonmanifold faces and global boundary topology.",
             ("Source nodal, elemental and element-local nodal fields were retained on surviving tetrahedra and new values came from the explicit field-data provider." if source_field_datasets else "No supported NodeData/ElementData sections were present in the source artifact."),
             ("Overlap-volume conservative remapping reports were supplied and passed region-coverage checks." if field_remap_reports else "No overlap-volume conservative remap report was supplied."),
+            ("Piecewise-linear NodeData interpolation reports were supplied; these are not conservative projections." if nodal_interpolation_reports else "No built-in piecewise-linear NodeData interpolation report was supplied."),
             ("Declared integrated field quantities passed the independent integral balance audit." if field_conservation_audit else "No conservative field-integral audit was declared; field transfer is not certified conservative."),
             "Pre-existing defects are reported separately from newly introduced defects.",
             "The source file was not modified; output was written to a separate atomic artifact.",
