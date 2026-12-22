@@ -262,3 +262,6 @@ Pure-Python feed-network tests cover branched topology, section areas, variable-
 
 
 Wax rheology tests cover unit validation, provenance, positive viscosity, unique coordinates, complete temperature/shear grids, bounded interpolation, extrapolation rejection and JSON round-tripping. The FreeCAD persistence macro checks the wax rheology object's material dependency and project save/reopen path; actual macro execution remains a separate FreeCAD runtime test.
+
+
+Solver-interface tests cover mesh constraints, dimensional validation, exclusive inlet controls, mandatory inlet/outlet/wall conditions, thermal wall models, unique geometry tags, schema validation and JSON round-tripping. The FreeCAD persistence macro also verifies the request's four native engineering dependencies survive FCStd save/reopen. Actual macro execution and external solver integration remain pending runtime validation.
