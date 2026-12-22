@@ -255,6 +255,11 @@ class MeshRepairCoordinator:
             raise ValueError("Backend result request_id does not match request.")
         if result.source_mesh_checksum_sha256 != source_before:
             raise ValueError("Backend result references a different source mesh.")
+        if request.output_mesh_uri:
+            if not result.output_mesh_uri:
+                raise ValueError("Backend omitted the requested output mesh artifact.")
+            if os.path.abspath(result.output_mesh_uri) != os.path.abspath(request.output_mesh_uri):
+                raise ValueError("Backend output URI does not match the requested output artifact URI.")
         if result.output_mesh_uri:
             output_path = os.path.abspath(result.output_mesh_uri)
             if output_path == source_path:
