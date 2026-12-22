@@ -33,11 +33,13 @@ try:
     process = add_project_object(
         doc, "wax_process", {"injection_pressure": {"value": 5, "unit": "bar"}},
         links=[material.ObjectId], label="Wax Process")
+    material_id = material.ObjectId
+    process_id = process.ObjectId
     check(validate_document(doc), "New FreeCAD project must validate")
     model = read_project(doc)
     check(model.name == "Investment Casting Validation", "Project name must round-trip")
     check(len(model.objects) == 2, "Both engineering objects must be reconstructed")
-    check(model.objects[process.ObjectId].links == [material.ObjectId],
+    check(model.objects[process_id].links == [material_id],
           "Domain links must be reconstructed from native FreeCAD links")
 
     update_project_metadata(doc, {"customer": "updated", "units": "SI"})
@@ -55,11 +57,11 @@ try:
           "Project metadata must survive FCStd save/reopen")
     check(len(reopened_model.objects) == 2,
           "Engineering objects must survive FCStd save/reopen")
-    reopened_process = reopened_model.objects[process.ObjectId]
-    check(reopened_process.links == [material.ObjectId],
+    reopened_process = reopened_model.objects[process_id]
+    check(reopened_process.links == [material_id],
           "Native dependencies must survive FCStd save/reopen")
 
-    remove_project_object(reopened, process.ObjectId)
+    remove_project_object(reopened, process_id)
     check(len(read_project(reopened).objects) == 1,
           "Unreferenced engineering object must be removable")
     App.closeDocument(reopened.Name)
