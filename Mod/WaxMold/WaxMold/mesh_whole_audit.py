@@ -194,8 +194,11 @@ def audit_whole_mesh_repair(source_nodes, source_elements, merged_nodes,
         me.get(tag) == se[tag] for tag in retained)
     if not retained_unchanged:
         raise ValueError("A retained source tetrahedron connectivity changed.")
-    for tag in set(sn).intersection(mn):
-        if math.dist(sn[tag], mn[tag]) > tolerance:
+    retained_node_tags = {
+        node for element_tag in retained for node in se[element_tag]
+    }
+    for tag in retained_node_tags:
+        if tag not in mn or math.dist(sn[tag], mn[tag]) > tolerance:
             raise ValueError("A retained source node coordinate changed: {}".format(tag))
     if not retained.issubset(me):
         raise ValueError("One or more retained source tetrahedra are absent.")
