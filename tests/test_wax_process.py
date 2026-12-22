@@ -85,7 +85,7 @@ class WaxProcessRecipeTests(unittest.TestCase):
         self.assertEqual(changed.revision, 2)
         self.assertTrue(changed.is_complete)
         with self.assertRaises(ValueError):
-            recipe.update(expected_revision=1, name="Stale edit")
+            changed.update(expected_revision=1, name="Stale edit")
 
     def test_unknown_settings_and_duplicate_stages_are_rejected(self):
         bad = {"magic": parameter("magic", 1, "1")}
