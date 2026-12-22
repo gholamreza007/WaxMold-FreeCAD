@@ -6,6 +6,7 @@ curved parting surfaces or automatically optimize parting topology.
 """
 import FreeCAD as App
 import Part
+import math
 from .pull_direction import normalized
 
 
@@ -51,9 +52,46 @@ def _valid_plane_object(plane, pattern_obj):
     return App.Vector(plane.PlanePoint), normalized(plane.PullDirection)
 
 
+def _make_stock_local(stock_type, bounds, polygon_sides=6, custom_stock=None):
+    """Create rectangular, cylindrical, regular-polygon or supplied stock."""
+    x0, x1, y0, y1, z0, z1 = bounds
+    height = z1 - z0
+    kind = str(stock_type).strip().lower()
+    if kind == "rectangular":
+        return Part.makeBox(x1 - x0, y1 - y0, height,
+                            App.Vector(x0, y0, z0))
+    if kind == "cylindrical":
+        cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        radius = 0.5 * math.hypot(x1 - x0, y1 - y0)
+        return Part.makeCylinder(radius, height, App.Vector(cx, cy, z0))
+    if kind == "polygonal":
+        sides = int(polygon_sides)
+        if sides < 3:
+            raise ValueError("A polygonal mold stock requires at least three sides.")
+        cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        radius = 0.5 * math.hypot(x1 - x0, y1 - y0)
+        points = [
+            App.Vector(cx + radius * math.cos(2.0 * math.pi * i / sides),
+                       cy + radius * math.sin(2.0 * math.pi * i / sides), z0)
+            for i in range(sides)
+        ]
+        face = Part.Face(Part.makePolygon(points + [points[0]]))
+        return face.extrude(App.Vector(0, 0, height))
+    if kind == "custom":
+        if custom_stock is None or not hasattr(custom_stock, "Shape"):
+            raise ValueError("Select a valid custom stock solid.")
+        shape = custom_stock.Shape
+        if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
+            raise ValueError("Custom stock must be one valid solid.")
+        return shape.copy()
+    raise ValueError("Unsupported mold stock type: {}".format(stock_type))
+
+
 def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
                                  pull_direction=(0, 0, 1), margin=20.0,
-                                 plate_extra=20.0, minimum_piece_volume=1e-5):
+                                 plate_extra=20.0, minimum_piece_volume=1e-5,
+                                 stock_type="rectangular", polygon_sides=6,
+                                 custom_stock=None):
     """Partition stock by N planes, then cut each cell by its pattern portion.
 
     The number of planes/pieces is not capped. Actual useful piece count is
@@ -81,9 +119,15 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     x0, x1 = bb.XMin - margin, bb.XMax + margin
     y0, y1 = bb.YMin - margin, bb.YMax + margin
     z0, z1 = bb.ZMin - plate_extra, bb.ZMax + plate_extra
-    stock_local = Part.makeBox(x1 - x0, y1 - y0, z1 - z0,
-                               App.Vector(x0, y0, z0))
-    stock = _copy_transform(stock_local, App.Placement(App.Vector(0, 0, 0), rotation))
+    stock_local = _make_stock_local(
+        stock_type, (x0, x1, y0, y1, z0, z1),
+        polygon_sides=polygon_sides, custom_stock=custom_stock)
+    if str(stock_type).strip().lower() == "custom":
+        stock = _copy_transform(
+            stock_local, App.Placement(App.Vector(0, 0, 0), rotation.inverted()))
+    else:
+        stock = _copy_transform(
+            stock_local, App.Placement(App.Vector(0, 0, 0), rotation))
     extent = max(stock.BoundBox.DiagonalLength, 10.0)
 
     validated = [_valid_plane_object(item, pattern_obj) for item in planes]
@@ -163,6 +207,16 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     group.PullDirection = axis
     group.addProperty("App::PropertyLength", "StockMargin", "WaxMold")
     group.StockMargin = margin
+    group.addProperty("App::PropertyEnumeration", "StockType", "WaxMold")
+    group.StockType = ["Rectangular", "Cylindrical", "Polygonal", "Custom"]
+    group.StockType = {"rectangular": "Rectangular", "cylindrical": "Cylindrical",
+                       "polygonal": "Polygonal", "custom": "Custom"}[
+                           str(stock_type).strip().lower()]
+    group.addProperty("App::PropertyInteger", "PolygonSideCount", "WaxMold")
+    group.PolygonSideCount = int(polygon_sides)
+    if custom_stock is not None:
+        group.addProperty("App::PropertyLink", "CustomStockSource", "WaxMold")
+        group.CustomStockSource = custom_stock
     group.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
     group.ExtraThickness = plate_extra
     group.addProperty("App::PropertyInteger", "PartingPlaneCount", "WaxMold")
