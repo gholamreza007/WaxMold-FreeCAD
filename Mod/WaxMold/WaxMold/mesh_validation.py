@@ -9,6 +9,7 @@ import math
 @dataclass(frozen=True)
 class MeshValidationCriteria:
     minimum_gmsh_sicn: float = 0.05
+    maximum_aspect_ratio: float = None
     reject_isolated_nodes: bool = True
     reject_duplicate_elements: bool = True
     reject_nonmanifold_faces: bool = True
@@ -19,6 +20,11 @@ class MeshValidationCriteria:
             raise ValueError("Minimum Gmsh SICN must be finite.")
         if not -1.0 <= self.minimum_gmsh_sicn <= 1.0:
             raise ValueError("Minimum Gmsh SICN must be in [-1, 1].")
+        if self.maximum_aspect_ratio is not None and (
+            not math.isfinite(float(self.maximum_aspect_ratio)) or
+            self.maximum_aspect_ratio <= 0
+        ):
+            raise ValueError("Maximum aspect ratio must be finite and positive.")
 
 @dataclass(frozen=True)
 class MeshValidationReport:
