@@ -22,9 +22,9 @@ def assess_bolted_plate_limit_states(
     """Check net-section tension, bearing and two-plane edge tear-out.
 
     Bolt result dictionaries require axial_tension_n and shear_resultant_n.
-    Net-section demand is the sum of all supplied axial bolt tensions divided
-    by the user-defined critical net width. Bearing and tear-out are checked
-    bolt-by-bolt using in-plane shear only.
+    Plate gross-yield and net-rupture demands use separately supplied external
+    in-plane plate tension; bolt preload is deliberately excluded. Bearing and
+    edge tear-out are checked bolt-by-bolt using each bolt's in-plane shear.
     """
     if not bolt_results:
         raise ValueError("At least one bolt result is required.")
@@ -82,7 +82,6 @@ def assess_bolted_plate_limit_states(
     gross_stress = plate_tension / (thickness * width)
     net_yield_allowable = fy / factor
     net_rupture_allowable = fu / factor
-    net_yield_util = net_stress / net_yield_allowable
     net_rupture_util = net_stress / net_rupture_allowable
     maximum_bearing = max((x["bearing_utilization"] for x in bolts), default=0.0)
     maximum_tearout = max((x["edge_tearout_utilization"] for x in bolts), default=0.0)
@@ -118,15 +117,15 @@ def assess_bolted_plate_limit_states(
         "checks": checks,
         "overall_status": "PASS_SCREENING" if all(checks.values()) else "REVIEW_REQUIRED",
         "limitations": (
-            "Preliminary limit-state screening only. Net-section tension uses the sum of "
-            "the supplied bolt axial tensions and a user-defined straight critical section; "
-            "the actual load path and block-shear path must be established from the geometry. "
-            "Bearing and two-plane edge tear-out use in-plane bolt shear only and uniform "
-            "thickness/edge-distance assumptions. No code-specific resistance factors, "
-            "eccentric bolt-group redistribution after slip, prying, local contact, hole "
-            "clearance, countersinks, fatigue, welds, block shear, tension-shear interaction, "
-            "plastic redistribution or material anisotropy are modeled. Use the applicable "
-            "design standard and detailed FEA for final qualification."
+            "Preliminary limit-state screening only. Plate gross-yield and net-rupture "
+            "checks use separately supplied external in-plane plate tension, not bolt preload. "
+            "The critical net section, load path and minimum edge distance must be selected "
+            "from actual geometry. Bearing and two-plane edge tear-out use bolt shear with "
+            "uniform thickness and one conservative common edge-distance input. No code-specific "
+            "resistance factors, post-slip redistribution, prying, local contact, hole clearance, "
+            "countersinks, fatigue, weld interaction, plastic redistribution or material "
+            "anisotropy are modeled. Use the applicable design standard and detailed FEA "
+            "for final qualification."
         )
     }
 
@@ -166,9 +165,10 @@ def assess_bolted_plate_complete_limit_states(
         washer_outer_diameter_mm, thread_shear_area_mm2,
         thread_material_ultimate_strength_mpa, safety_factor=1.5,
         plate_tension_force_n=0.0, plate_inplane_shear_force_n=0.0):
-    """Extended screening including block shear, hole Kt and bolt interaction.
+    """Extended screening including block shear, hole Kt and fastener limit states.
 
-    Block-shear areas are explicit user-supplied effective areas from the
+    Plate tension and shear are external in-plane loads, separate from bolt
+    preload. Block-shear areas are user-supplied effective areas from the
     selected critical path. Bolt tensile/shear areas must reflect the actual
     thread location and shear plane. The result is not a design-code check.
     """
@@ -290,7 +290,7 @@ def assess_bolted_plate_complete_limit_states(
             "yield_expression_capacity_n": block_yield_capacity,
             "rupture_expression_capacity_n": block_rupture_capacity,
             "design_screen_capacity_n": block_capacity,
-            "total_bolt_shear_demand_n": block_demand,
+            "applied_plate_inplane_shear_force_n": block_demand,
             "utilization": block_util
         },
         "finite_width_hole_stress_concentration": {
@@ -319,13 +319,13 @@ def assess_bolted_plate_complete_limit_states(
         "overall_status": "PASS_SCREENING" if all(checks.values()) else "REVIEW_REQUIRED",
         "limitations": base["limitations"] + (
             " Additional screens use user-entered block-shear path areas and simplified "
-            "gross/net shear expressions; verify the actual block path and applicable code "
+            "gross/net shear expressions with Ubs implicitly set to 1.0; verify the actual block path and applicable code "
             "equations. Hole Kt is a finite-width isolated-hole elastic approximation and "
             "does not represent interacting holes, edge holes, countersinks or plasticity. "
             "Bolt tension/shear interaction is a quadratic screening using user-entered "
             "effective areas and bolt yield strength; it is not a certified fastener "
-            "interaction equation. No fatigue spectrum, preload relaxation, thread "
-            "bolt bending, prying, slip-critical "
+            "interaction equation. Thread stripping is a simplified area-based screen. No fatigue "
+            "spectrum, preload relaxation, thread-root stress concentration, bolt bending, prying, slip-critical "
             "friction, corrosion, temperature derating or code resistance factors are included."
         )
     })
