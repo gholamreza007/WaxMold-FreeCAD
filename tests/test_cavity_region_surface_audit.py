@@ -8,18 +8,21 @@ MSH="""$MeshFormat
 2.2 0 8
 $EndMeshFormat
 $PhysicalNames
-1
+2
 2 11 "Cavity Boundary"
+3 21 "Cavity Volume"
 $EndPhysicalNames
 $Nodes
-3
+4
 1 0 0 0
 2 1 0 0
 3 0 1 0
+4 0 0 1
 $EndNodes
 $Elements
-1
+2
 101 2 2 11 31 1 2 3
+201 4 2 21 41 1 2 3 4
 $EndElements
 """
 class Vector:
@@ -43,7 +46,7 @@ class RegionalSurfaceAuditTests(unittest.TestCase):
     def run_audit(self,path,doc=None,limit=1e-9,checksum=None,mapping=None):
         return audit_cavity_region_surfaces_from_msh(path,doc or Doc(Shape()),
             ({"Cavity Boundary":"cavity-1"} if mapping is None else mapping),{"cavity-1":"Cavity"},
-            "mm",limit,0.01,expected_mesh_checksum_sha256=checksum)
+            "mm",limit,0.01,{"Cavity Volume":"cavity-1"},expected_mesh_checksum_sha256=checksum)
     def test_exact_surface_match_and_mm_to_m_conversion(self):
         result=self.run_audit(self.fixture())
         self.assertEqual(result["status"],"all_regions_within_sampled_surface_deviation")
