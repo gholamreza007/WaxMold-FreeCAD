@@ -287,7 +287,7 @@ def solve_shared_gas_vent_network(
     residual = outlet_mass - source_total
     scale = max(source_total, outlet_mass, 1e-30)
     if abs(residual) > max(1e-15, 1e-8 * scale):
-        raise RuntimeError("Shared gas vent outlet mass balance failed.")
+        raise RuntimeError("Shared gas vent outlet mass balance failed: " + repr({"residual_kg_s": residual, "source_mass_kg_s": source_total, "outlet_mass_kg_s": outlet_mass, "edge_flows_kg_s": edge_flows, "pressures_Pa": pressures}))
     bad_nodes = {
         node: node_residuals[node] for node in network.nodes
         if node not in outlets and
