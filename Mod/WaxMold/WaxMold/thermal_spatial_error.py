@@ -8,6 +8,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 import math
 
+from .units import Quantity
+
 
 _LENGTH_TO_M = {"m": 1.0, "cm": 1e-2, "mm": 1e-3, "um": 1e-6, "in": 0.0254}
 
@@ -233,3 +235,63 @@ def estimate_thermal_spatial_error(coordinates, tetrahedra, temperatures,
     return ThermalSpatialErrorReport(indicators, tuple(selected), total,
         len(face_owners), interior_count, boundary_count, fraction,
         "screening_estimate", tuple(warnings))
+
+
+
+def estimate_thermal_spatial_error_from_solver(solver, solver_result,
+                                               marking_fraction=0.5,
+                                               include_adiabatic_boundary_residual=False):
+    """Adapt a completed TransientThermalSolver result to the spatial estimator.
+
+    Conductivity is evaluated per element at the arithmetic mean of its four
+    final nodal temperatures. This is an explicit piecewise-constant
+    conductivity approximation for the estimator, not a new thermal solve.
+    Boundary residual screening is disabled by default because fixed-
+    temperature, flux, convection, radiation and contact faces need their own
+    residual formulations.
+    """
+    required_solver = ("coordinates", "tetrahedra", "coordinate_unit",
+                       "element_materials", "boundaries", "contact_interfaces")
+    if any(not hasattr(solver, name) for name in required_solver):
+        raise TypeError("solver does not expose the required TransientThermalSolver interface.")
+    if not isinstance(solver_result, dict) or "final_temperatures_K" not in solver_result:
+        raise TypeError("solver_result must contain final_temperatures_K.")
+    temperatures = solver_result["final_temperatures_K"]
+    if not isinstance(temperatures, dict):
+        raise TypeError("final_temperatures_K must be a node-tag mapping.")
+    if set(int(tag) for tag in temperatures) != set(solver.coordinates):
+        raise ValueError("Final solver temperatures must cover every solver node exactly.")
+    element_conductivity = {}
+    for element_tag, cell in solver.tetrahedra.items():
+        material = solver.element_materials.get(element_tag)
+        if not isinstance(material, dict) or "conductivity_model" not in material:
+            raise ValueError("Element {} has no assigned conductivity model.".format(element_tag))
+        mean_temperature = math.fsum(float(temperatures[node]) for node in cell) / 4.0
+        value = material["conductivity_model"].conductivity_at(
+            Quantity(mean_temperature, "K"))
+        if not isinstance(value, Quantity) or value.dimension != "thermal_conductivity":
+            raise ValueError("Element conductivity model must return W/(m.K) Quantity values.")
+        element_conductivity[element_tag] = value.to("W/(m.K)").base_value
+
+    report = estimate_thermal_spatial_error(
+        solver.coordinates, solver.tetrahedra, temperatures,
+        element_conductivity, solver.coordinate_unit,
+        marking_fraction=marking_fraction,
+        include_adiabatic_boundary_residual=include_adiabatic_boundary_residual,
+    )
+    extra = [
+        "Conductivity for each element was evaluated at the arithmetic mean of its final nodal temperatures.",
+        "The estimator uses the final snapshot only; transient space-time error is not estimated.",
+    ]
+    if solver.contact_interfaces:
+        extra.append("Duplicated-node thermal contact interfaces are not included in the face-jump estimator.")
+    if any(getattr(condition, "kind", None).value != "adiabatic"
+           for _, _, condition in solver.boundaries):
+        extra.append("Non-adiabatic boundary residuals are omitted; boundary residual screening should remain disabled.")
+    return ThermalSpatialErrorReport(
+        report.element_indicators, report.marked_element_tags,
+        report.total_estimator, report.face_count,
+        report.interior_face_count, report.boundary_face_count,
+        report.marking_fraction, report.status,
+        tuple(report.warnings) + tuple(extra),
+    )
