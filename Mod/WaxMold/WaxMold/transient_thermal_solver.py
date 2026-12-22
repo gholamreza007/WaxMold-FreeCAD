@@ -170,7 +170,9 @@ class TransientThermalSolver:
                          (cell[0], cell[1], cell[3]), (cell[0], cell[2], cell[1])):
                 key = tuple(sorted(face))
                 face_owners.setdefault(key, []).append(face)
+        external_faces = {key for key, owners in face_owners.items() if len(owners) == 1}
         self.boundaries = []
+        assigned_faces = set()
         for face_key, condition in self.boundary_conditions.items():
             key = tuple(sorted(int(n) for n in face_key))
             if len(key) != 3 or len(set(key)) != 3 or key not in face_owners:
@@ -187,6 +189,8 @@ class TransientThermalSolver:
             if area <= 1e-20:
                 raise ValueError("Degenerate boundary triangle.")
             self.boundaries.append((key, area, condition))
+            assigned_faces.add(key)
+        self.unassigned_boundary_faces = tuple(sorted(external_faces - assigned_faces))
 
     def _assemble_conduction(self, temperatures):
         n = len(self.node_tags)
@@ -369,6 +373,7 @@ class TransientThermalSolver:
         return {"status": "computed_unvalidated", "solver": "implicit_enthalpy_picard_pcg_linear_tet_v1",
                 "coordinate_unit_input": self.coordinate_unit, "coordinate_unit_internal": "m",
                 "time_steps": step_count, "snapshots": snapshots, "energy_balance": energy_history,
+                "unassigned_boundary_face_count": len(self.unassigned_boundary_faces),
                 "initial_enthalpy_J": self._total_enthalpy(initial),
                 "final_enthalpy_J": self._total_enthalpy(temperatures),
                 "final_temperatures_K": dict(zip(self.node_tags, temperatures)),
@@ -376,4 +381,5 @@ class TransientThermalSolver:
                              "Lumped thermal capacity and backward Euler time integration.",
                              "Radiation uses a surface-mean Newton tangent; view factors and participating media are not modeled.",
                              "No contact resistance, latent phase kinetics or adaptive time stepping.",
+                             "Unassigned external faces use the natural zero-flux (adiabatic) condition.",
                              "Boundary energy balance is a diagnostic; validation against analytical and experimental cases is required."]}
