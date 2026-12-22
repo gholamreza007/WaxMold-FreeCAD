@@ -26,16 +26,18 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
 
     def __init__(self, gmsh_module, mesher_factory=GmshDiscreteVolumeMesher,
                  preflight_builder=prepare_gmsh_repair_preflight,
-                 stitcher=None):
+                 stitcher=None, cad_surface_provider=None):
         if gmsh_module is None:
             raise TypeError("A Gmsh module/API instance is required.")
         if (not callable(mesher_factory) or not callable(preflight_builder)
-                or (stitcher is not None and not callable(stitcher))):
+                or (stitcher is not None and not callable(stitcher))
+                or (cad_surface_provider is not None and not callable(cad_surface_provider))):
             raise TypeError("Mesher factory, preflight builder and optional stitcher must be callable.")
         self.gmsh = gmsh_module
         self.mesher_factory = mesher_factory
         self.preflight_builder = preflight_builder
         self.stitcher = stitcher
+        self.cad_surface_provider = cad_surface_provider
 
     @staticmethod
     def _metadata(request):
@@ -134,17 +136,30 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
             ]
             stitcher = self.stitcher or (
                 lambda *args, **kwargs: stitch_with_gmsh(self.gmsh, *args, **kwargs))
+            cad_surface = None
+            if self.cad_surface_provider is not None:
+                cad_surface = self.cad_surface_provider(request, preflight, zone)
+                if not isinstance(cad_surface, dict) or not cad_surface.get("triangles"):
+                    raise ValueError("CAD surface provider must return a non-empty triangles collection.")
+                if cad_surface.get("coordinate_unit") != preflight.coordinate_unit:
+                    raise ValueError("CAD surface tessellation coordinate unit does not match mesh coordinates.")
+                if "maximum_cad_deviation" not in metadata:
+                    raise ValueError("CAD surface validation requires maximum_cad_deviation metadata.")
+            stitch_kwargs = {
+                "coordinate_tolerance": metadata.get("coordinate_tolerance", request.maximum_boundary_deviation),
+                "coordinate_unit": preflight.coordinate_unit,
+                "minimum_replacement_volume": metadata.get("minimum_replacement_volume", 0.0),
+                "maximum_replacement_aspect_ratio": metadata.get("maximum_replacement_aspect_ratio"),
+            }
+            if cad_surface is not None:
+                stitch_kwargs["cad_surface_triangles"] = cad_surface["triangles"]
+                stitch_kwargs["maximum_cad_deviation"] = metadata["maximum_cad_deviation"]
             stitched = stitcher(
                 request.source_mesh_uri, generated.output_mesh_uri,
                 request.output_mesh_uri,
                 plan_zone["affected_element_tags"],
                 interface_faces, zone["oriented_surface"]["triangles"],
-                coordinate_tolerance=metadata.get(
-                    "coordinate_tolerance", request.maximum_boundary_deviation),
-                coordinate_unit=preflight.coordinate_unit,
-                minimum_replacement_volume=metadata.get("minimum_replacement_volume", 0.0),
-                maximum_replacement_aspect_ratio=metadata.get(
-                    "maximum_replacement_aspect_ratio"),
+                **stitch_kwargs,
             )
         finally:
             if os.path.exists(replacement_uri):
@@ -169,7 +184,9 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 "replacement_boundary_topology": generated.boundary_conformity_report,
                 "replacement_tetrahedron_count": generated.tetrahedron_count,
                 "replacement_node_count": generated.node_count,
-                "geometry_deviation": "not_measured",
+                "geometry_deviation": (stitched.cad_surface_deviation
+                                     if getattr(stitched, "cad_surface_deviation", None) is not None
+                                     else "not_measured"),
                 "source_mesh_stitching": stitched.to_dict(),
             },
             warnings=tuple(preflight.warnings) + tuple(generated.warnings) + tuple(stitched.warnings) + (
