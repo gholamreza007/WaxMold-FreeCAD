@@ -15,6 +15,7 @@ from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSe
 from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel, RheologyModelType
 from WaxMold.feed_network_filling import simulate_feed_network_filling
 from WaxMold.gas_venting import VentDuct, VentPath
+from WaxMold.gas_vent_network import GasVentNode, GasVentEdge, GasVentNetwork
 
 
 def circle(diameter_mm):
@@ -146,6 +147,38 @@ class FeedNetworkFillingTests(unittest.TestCase):
         self.assertTrue(any(
             item["gas_coupling_iterations"] > 0
             for item in result.time_history))
+
+    def test_shared_manifold_couples_multiple_wax_fronts(self):
+        net = branch()
+        ids = list(net.segments)
+        gas_duct = VentDuct(Quantity(10, "mm"), Quantity(5, "mm"))
+        gas_network = GasVentNetwork(
+            "Shared cavity vent",
+            [GasVentNode(node) for node in ("F1", "F2", "M", "O")],
+            [
+                GasVentEdge("F1-M", "F1", "M", gas_duct),
+                GasVentEdge("F2-M", "F2", "M", gas_duct),
+                GasVentEdge("M-O", "M", "O", gas_duct),
+            ], ["O"])
+        result = simulate_feed_network_filling(
+            net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
+            Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
+            {"C": Quantity(0, "Pa"), "D": Quantity(0, "Pa")},
+            maximum_time_step_s=0.5,
+            shared_gas_vent_network=gas_network,
+            front_gas_node_by_segment={
+                ids[0]: "F1", ids[1]: "F1", ids[2]: "F2"},
+            gas_dynamic_viscosity=Quantity(1.8e-5, "Pa.s"),
+            gas_temperature=Quantity(293.15, "K"),
+            gas_specific_gas_constant=287.05,
+            gas_outlet_absolute_pressure=Quantity(101325, "Pa"),
+        )
+        diagnostics = result.shared_gas_network_diagnostics
+        self.assertIn("node_absolute_pressures_Pa", diagnostics)
+        self.assertGreater(diagnostics["node_absolute_pressures_Pa"]["M"], 101325)
+        self.assertGreater(result.gas_coupling_iterations, 0)
+        self.assertAlmostEqual(result.volume_balance_residual_m3, 0.0,
+                               delta=1e-12)
 
     def test_finite_venting_requires_explicit_absolute_outlet_pressure(self):
         net, sid = straight()
