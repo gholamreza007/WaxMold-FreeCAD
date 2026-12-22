@@ -11,6 +11,7 @@ if ROOT not in sys.path:
 
 from WaxMold.gmsh_mesh_artifact import write_tetra_mesh, read_tetra_mesh
 from WaxMold.gmsh_native_mesh_stitch import stitch_with_gmsh
+from WaxMold.field_conservation import FieldConservationSpec
 
 
 class FakeSession:
@@ -240,6 +241,82 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
         self.assertEqual(stress.values[101][0], (2.0, 0.0, 0.0))
         self.assertEqual(len(stress.values), 5)
         self.assertEqual(len(report.field_data_manifest), 3)
+
+
+    def test_conservative_integral_balance_is_reported(self):
+        self._append_field_sections()
+        os.remove(self.replacement)
+        self.write_replacement(refined=True)
+        def provider(**kwargs):
+            pressure = next(item for item in kwargs["datasets"] if item.name == "Pressure")
+            return {
+                "inserted_node_values": {"Temperature": {tag: (140.0,) for tag in kwargs["inserted_node_tags"]}},
+                "inserted_element_values": {"Pressure": {tag: (7.0,) for tag in kwargs["inserted_element_tags"]}},
+                "inserted_element_node_values": {
+                    next(item.dataset_key for item in kwargs["datasets"] if item.section == "ElementNodeData"): {
+                        tag: tuple((1.0, 0.0, 0.0) for _ in kwargs["merged_elements"][tag])
+                        for tag in kwargs["inserted_element_tags"]
+                    }
+                },
+                "conservation_integrals": {
+                    pressure.dataset_key: {
+                        "component_count": 1,
+                        "source_element_integrals": {100: (5.0,)},
+                        "replacement_element_integrals": {
+                            tag: (5.0 / len(kwargs["inserted_element_tags"]),)
+                            for tag in kwargs["inserted_element_tags"]
+                        },
+                    }
+                },
+            }
+        spec = FieldConservationSpec(
+            next(item.dataset_key for item in read_msh_field_data(self.source) if item.name == "Pressure"),
+            "mass", "kg", "integrated solver cell mass")
+        report = stitch_with_gmsh(
+            self.gmsh, self.source, self.replacement, self.output,
+            [100], self.interfaces, self.shell, 1e-9,
+            field_data_provider=provider, conservation_specs=[spec],
+            session_factory=FakeSession)
+        self.assertEqual(len(report.field_conservation_audit), 1)
+        self.assertEqual(report.field_conservation_audit[0]["status"], "balance_passed")
+        self.assertEqual(report.field_conservation_audit[0]["source_total"], [5.0])
+
+    def test_failed_conservative_balance_prevents_output_publication(self):
+        self._append_field_sections()
+        os.remove(self.replacement)
+        self.write_replacement(refined=True)
+        def provider(**kwargs):
+            pressure = next(item for item in kwargs["datasets"] if item.name == "Pressure")
+            return {
+                "inserted_node_values": {"Temperature": {tag: (140.0,) for tag in kwargs["inserted_node_tags"]}},
+                "inserted_element_values": {"Pressure": {tag: (7.0,) for tag in kwargs["inserted_element_tags"]}},
+                "inserted_element_node_values": {
+                    next(item.dataset_key for item in kwargs["datasets"] if item.section == "ElementNodeData"): {
+                        tag: tuple((1.0, 0.0, 0.0) for _ in kwargs["merged_elements"][tag])
+                        for tag in kwargs["inserted_element_tags"]
+                    }
+                },
+                "conservation_integrals": {
+                    pressure.dataset_key: {
+                        "component_count": 1,
+                        "source_element_integrals": {100: (5.0,)},
+                        "replacement_element_integrals": {
+                            tag: (5.1 / len(kwargs["inserted_element_tags"]),)
+                            for tag in kwargs["inserted_element_tags"]
+                        },
+                    }
+                },
+            }
+        spec = FieldConservationSpec(
+            next(item.dataset_key for item in read_msh_field_data(self.source) if item.name == "Pressure"),
+            "mass", "kg", "integrated solver cell mass")
+        with self.assertRaisesRegex(ValueError, "failed integral balance"):
+            stitch_with_gmsh(
+                self.gmsh, self.source, self.replacement, self.output,
+                [100], self.interfaces, self.shell, 1e-9,
+                field_data_provider=provider, conservation_specs=[spec],
+                session_factory=FakeSession)
+        self.assertFalse(os.path.exists(self.output))
 
     def test_source_file_remains_unchanged(self):
         before = open(self.source, "rb").read()
