@@ -25,7 +25,7 @@ class FeedNetworkFlowResult:
     segment_resistances_Pa_s_m3: dict
     inlet_flow_m3_s: float
     outlet_flow_m3_s: float
-    mass_balance_residual_m3_s: float
+    continuity_residual_m3_s: float
     iterations: int
     warnings: tuple
     assumptions: tuple
@@ -40,7 +40,7 @@ class FeedNetworkFlowResult:
             "segment_resistances_Pa_s_m3": dict(self.segment_resistances_Pa_s_m3),
             "inlet_flow_m3_s": self.inlet_flow_m3_s,
             "outlet_flow_m3_s": self.outlet_flow_m3_s,
-            "mass_balance_residual_m3_s": self.mass_balance_residual_m3_s,
+            "continuity_residual_m3_s": self.continuity_residual_m3_s,
             "iterations": self.iterations,
             "warnings": list(self.warnings),
             "assumptions": list(self.assumptions),
