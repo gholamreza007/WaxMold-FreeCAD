@@ -238,7 +238,9 @@ def tetrahedron_intersection_tetrahedra(points_a, points_b, tolerance=0.0,
             _dot(_sub(point, face_center), v), _dot(_sub(point, face_center), u)))
         anchor = ordered[0]
         for index in range(1, len(ordered) - 1):
-            piece = (center, anchor, ordered[index], ordered[index + 1])
+            local_piece = (center, anchor, ordered[index], ordered[index + 1])
+            piece = tuple(tuple(point[axis] + origin[axis] for axis in range(3))
+                          for point in local_piece)
             try:
                 volume = tetrahedron_volume(piece)
             except ValueError:
