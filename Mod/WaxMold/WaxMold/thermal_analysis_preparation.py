@@ -27,12 +27,19 @@ class PreparedThermalAnalysis:
     audit: dict
 
     def solve(self):
-        if self.request.time_control.adaptive:
-            raise NotImplementedError(
-                "Adaptive time stepping is declared but is not implemented by the current thermal solver.")
         control = self.request.time_control
-        result = self.solver.solve(control.end_time, control.time_step, control.output_interval)
-        return result
+        return self.solver.solve(
+            control.end_time, control.time_step, control.output_interval,
+            adaptive=control.adaptive,
+            minimum_time_step=control.minimum_time_step,
+            maximum_time_step=control.maximum_time_step,
+            absolute_temperature_tolerance=control.absolute_temperature_tolerance,
+            relative_temperature_tolerance=control.relative_temperature_tolerance,
+            safety_factor=control.safety_factor,
+            maximum_growth=control.maximum_growth,
+            minimum_shrink=control.minimum_shrink,
+            maximum_rejections=control.maximum_rejections,
+            maximum_steps=control.maximum_steps)
 
 
 def _mesh_checksum(path):
@@ -77,9 +84,6 @@ def prepare_transient_thermal_analysis_from_msh(
     checksum = _mesh_checksum(path)
     if checksum.lower() != request.mesh_checksum_sha256.lower():
         raise ValueError("MSH artifact checksum does not match the thermal analysis request.")
-    if request.time_control.adaptive:
-        raise NotImplementedError(
-            "Adaptive time stepping is declared but is not implemented by the current thermal solver.")
     if not isinstance(volume_region_map, dict) or not volume_region_map:
         raise ValueError("An explicit volume Physical Group mapping is required.")
     if not isinstance(surface_region_map, dict) or not surface_region_map:
@@ -114,10 +118,26 @@ def prepare_transient_thermal_analysis_from_msh(
             expected_mesh_checksum_sha256=request.mesh_checksum_sha256)
         contacts = contact_result["contacts"]
         contact_audit = contact_result["audit"]
-        for item in contacts:
+        resolved_contacts = contacts
+        contacts = []
+        contact_modes = {"perfect_bonded": 0, "finite_resistance": 0, "undefined": 0}
+        for item in resolved_contacts:
+            mode = item["contact_mode"]
+            contact_modes[mode] = contact_modes.get(mode, 0) + 1
             contact_group_names.update((item["surface_group_a"], item["surface_group_b"]))
             contact_face_keys.add(tuple(sorted(item["face_a"])))
             contact_face_keys.add(tuple(sorted(item["face_b"])))
+            if mode == "undefined":
+                raise ValueError(
+                    "Thermal contact '{}' is undefined; choose perfect_bonded or finite_resistance "
+                    "before solving.".format(item["name"]))
+            if mode == "finite_resistance":
+                contacts.append(item)
+            elif mode == "perfect_bonded":
+                if tuple(sorted(item["face_a"])) != tuple(sorted(item["face_b"])):
+                    raise ValueError("Perfect-bonded contact must use shared node tags.")
+        contact_audit = dict(contact_audit)
+        contact_audit["contact_modes"] = contact_modes
 
     initial_by_region = {item.geometry_tag: item.temperature
                          for item in request.initial_conditions}
@@ -214,6 +234,7 @@ def prepare_transient_thermal_analysis_from_msh(
          "material_assignment_summary": material_result.summary,
          "boundary_face_count": len(boundary_conditions),
          "boundary_surface_group_count": len(used_boundary_groups),
-         "contact_interface_count": len(contacts),
+         "contact_interface_count": sum(contact_audit.get("contact_modes", {}).values()),
+         "finite_resistance_contact_count": len(contacts),
          "contact_audit": contact_audit,
-         "time_stepping": "fixed" if not request.time_control.adaptive else "adaptive_unsupported"})
+         "time_stepping": "adaptive" if request.time_control.adaptive else "fixed"})
