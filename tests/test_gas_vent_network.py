@@ -85,6 +85,15 @@ class SharedGasVentingTests(unittest.TestCase):
         self.assertAlmostEqual(result.outlet_volume_flow_m3_s,
                                expected_outlet_volume, delta=1e-12)
 
+    def test_network_schema_round_trip(self):
+        network = shared_network()
+        restored = GasVentNetwork.from_dict(network.to_dict())
+        self.assertEqual(restored.network_id, network.network_id)
+        self.assertEqual(set(restored.nodes), set(network.nodes))
+        self.assertEqual(set(restored.edges), set(network.edges))
+        with self.assertRaisesRegex(ValueError, "schema version"):
+            GasVentNetwork.from_dict({"schema_version": 99})
+
     def test_network_reverses_edge_orientation_without_changing_physics(self):
         nodes = [GasVentNode("F"), GasVentNode("O")]
         forward = GasVentNetwork(
