@@ -388,3 +388,8 @@ This validation level is a connectivity and mesher-quality screening, not proof 
 
 - `mesh_defect_localization.py` maps tetrahedral quality findings to stable mesh element tags, centroids and axis-aligned bounds. It supports linear and quadratic tetrahedral corner geometry, combines explicit SICN/volume/aspect-ratio criteria, and returns a serializable report suitable for a FreeCAD visualization adapter.
 - Defect localization is diagnostic only: it does not alter the source mesh or claim to repair it. Coordinates and volume thresholds must use consistent caller-defined units. A later GUI adapter can create selectable highlight objects from the returned element tags and bounds.
+
+
+- \`mesh_defect_localization.py\`: solver-neutral element-level defect report with stable element tags, reasons, centroids and bounds for tetrahedral meshes.
+- \`freecad_mesh_defects.py\`: FreeCAD visualization adapter that creates one selectable diagnostic surface object per defective tetrahedron and retains source links and metric JSON. The source mesh is never modified.
+- \`WaxMold_VisualizeMeshDefects\`: GUI command for mesh result objects exposing \`DefectReportJSON\`, \`NodeCoordinatesJSON\`, and \`ElementConnectivityJSON\`. The command creates a review group and highlights each defective cell. This is a visualization adapter; the current Gmsh generation report is not yet automatically materialized into this GUI data-bearing object, and automatic remeshing is not implemented.
