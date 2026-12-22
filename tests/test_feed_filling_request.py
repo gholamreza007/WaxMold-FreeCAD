@@ -67,7 +67,7 @@ class FeedFillingRequestTests(unittest.TestCase):
     def test_finite_vent_request_round_trip_and_execution(self):
         network, rheology, segment, request = fixtures()
         path = VentPath("vent-" + segment.segment_id, (
-            VentDuct(Quantity(10, "mm"), Quantity(0.5, "mm")),))
+            VentDuct(Quantity(10, "mm"), Quantity(5, "mm")),))
         request.vent_paths_by_front = {segment.segment_id: (path,)}
         request.gas_dynamic_viscosity = Quantity(1.8e-5, "Pa.s")
         request.gas_temperature = Quantity(293.15, "K")
