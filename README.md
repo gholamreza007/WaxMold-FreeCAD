@@ -70,3 +70,10 @@ The direction field is a finite Fibonacci-sphere sample (6–512 axes), not exha
 - An optional user-entered stock allowance creates a separate semi-finishing pass before the final surface pass. A greedy nearest-endpoint optimizer orders paths and reverses individual paths within each operation/tool group to reduce estimated inter-path transfer distance.
 
 **Important scope boundary:** this is an experimental geometry-driven CAM planner, not a production CAM/postprocessor. It does not yet generate adaptive pocket clearing, offset-contour roughing, safe linking/retract/ramp moves, synchronized tapping cycles (only explicitly assigned tap centerlines), automatic chamfer/dovetail/T-slot paths, or machine-specific NC/G-code. 5-axis surface paths use sampled surface normals; the collision check bounds the orientation change between samples with a conservative clearance margin rather than constructing an exact continuous rotary B-rep. Cutter sweeps use simplified nominal cylinder, cone, frustum or spherical-head geometry, not measured flute profiles. Feeds/speeds, cutting forces, deflection, chatter, thermal effects and surface quality are not predicted. Verify all paths in FreeCAD and a suitable CAM simulation before any physical machining.
+
+
+## Product scope and roadmap
+
+The long-term target is a professional engineering suite for wax-injection tooling and the complete investment-casting chain, including wax process CAE, tree assembly, ceramic shell, dewax/burnout, metal casting, post-casting, quality/metrology and machine-aware CAM. Sand casting is out of scope and is planned as a separate workbench. These are roadmap targets, not claims about current implementation.
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the complete product definition, engine boundaries and phased delivery plan. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for current module notes and target architecture, and [docs/TESTING.md](docs/TESTING.md) for validation and release gates.
