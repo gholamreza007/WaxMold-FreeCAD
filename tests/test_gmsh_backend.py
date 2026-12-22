@@ -115,7 +115,7 @@ class FakeGmsh:
             stream.write(b"fake-msh-data")
 
 
-def make_request(boundary_layers=0, local_refinement=False):
+def make_request(boundary_layers=0, local_refinement=False, internal_interface=False):
     doc = "geometry.step"
     regions = [
         PhysicalRegion("Fluid", RegionRole.FLUID_VOLUME,
@@ -130,6 +130,9 @@ def make_request(boundary_layers=0, local_refinement=False):
             [GeometryEntityReference(doc, "Cavity", "face", "Face3")],
             boundary_condition_name="Wall"),
     ]
+    if internal_interface:
+        regions.append(PhysicalRegion("Wax ceramic contact", RegionRole.INTERNAL_INTERFACE,
+            [GeometryEntityReference(doc, "Cavity", "face", "Face4")]))
     spec = MeshSpecification(
         Quantity(1, "mm"), Quantity(0.1, "mm"),
         boundary_layer_count=boundary_layers,
@@ -243,6 +246,43 @@ class GmshBackendTests(unittest.TestCase):
             self.assertEqual(fields[2]["numbers"]["DistMax"], 2.0)
             self.assertEqual(gmsh.model.mesh.field.background, 2)
             self.assertTrue(report.artifact.metadata["local_refinement_applied"])
+
+    def test_internal_interface_is_registered_as_surface_physical_group(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            req = make_request(internal_interface=True)
+            resolved = {"Fluid": [21], "Inlet": [11], "Outlet": [12],
+                        "Wall": [13], "Wax ceramic contact": [14]}
+            GmshMeshGenerator(gmsh).generate(
+                req, geometry, output, lambda api, request: resolved, "mm")
+        self.assertIn((2, [14]), gmsh.model.groups)
+
+    def test_resolver_must_return_exact_region_name_set(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            with self.assertRaisesRegex(ValueError, "exactly match"):
+                GmshMeshGenerator(gmsh).generate(
+                    make_request(), geometry, output,
+                    lambda api, req: {"Fluid": [21], "Inlet": [11],
+                        "Outlet": [12], "Wall": [13], "Unknown": [14]}, "mm")
+
+    def test_duplicate_entity_tags_are_not_silently_deduplicated(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            with self.assertRaisesRegex(ValueError, "unique within a region"):
+                GmshMeshGenerator(gmsh).generate(
+                    make_request(), geometry, output,
+                    lambda api, req: {"Fluid": [21], "Inlet": [11,11],
+                        "Outlet": [12], "Wall": [13]}, "mm")
 
     def test_existing_output_requires_overwrite(self):
         gmsh = FakeGmsh()
