@@ -201,7 +201,7 @@ class TransientThermalSolver:
                     matrix[i][j] = matrix[i].get(j, 0.0) + value
         return matrix
 
-    def _assemble_boundary(self, matrix, rhs):
+    def _assemble_boundary(self, matrix, rhs, temperatures):
         for face, area, condition in self.boundaries:
             kind = condition.kind
             if kind == ThermalBoundaryKind.ADIABATIC:
@@ -221,6 +221,22 @@ class TransientThermalSolver:
                     for b, j in enumerate(ids):
                         coefficient = h * area * (2.0 if a == b else 1.0) / 12.0
                         matrix[i][j] = matrix[i].get(j, 0.0) + coefficient
+            elif kind == ThermalBoundaryKind.RADIATION:
+                sigma = 5.670374419e-8
+                emissivity = condition.emissivity
+                surroundings = condition.radiative_temperature.base_value
+                face_temperature = math.fsum(temperatures[i] for i in ids) / 3.0
+                if face_temperature <= 0.0:
+                    raise ValueError("Radiating surface temperature must be above absolute zero.")
+                radiative_outflow = emissivity * sigma * (
+                    face_temperature ** 4 - surroundings ** 4)
+                tangent = 4.0 * emissivity * sigma * face_temperature ** 3
+                linearized_load = tangent * face_temperature - radiative_outflow
+                for a, i in enumerate(ids):
+                    rhs[i] += linearized_load * area / 3.0
+                    for b, j in enumerate(ids):
+                        coefficient = tangent * area * (2.0 if a == b else 1.0) / 12.0
+                        matrix[i][j] = matrix[i].get(j, 0.0) + coefficient
 
     def _apply_dirichlet(self, matrix, rhs, fixed):
         for index, value in fixed.items():
@@ -239,7 +255,7 @@ class TransientThermalSolver:
         conduction = self._assemble_conduction(new)
         boundary_matrix = [dict(row) for row in conduction]
         boundary_rhs = [0.0] * len(self.node_tags)
-        self._assemble_boundary(boundary_matrix, boundary_rhs)
+        self._assemble_boundary(boundary_matrix, boundary_rhs, new)
         old_h = [self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value for t in old]
         new_h = [self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value for t in new]
         residual = []
@@ -249,6 +265,7 @@ class TransientThermalSolver:
                             + spatial - boundary_rhs[i])
         flux_power = 0.0
         convection_power = 0.0
+        radiation_power = 0.0
         for face, area, condition in self.boundaries:
             face_t = math.fsum(new[self.index[n]] for n in face) / 3.0
             if condition.kind == ThermalBoundaryKind.HEAT_FLUX:
@@ -256,11 +273,15 @@ class TransientThermalSolver:
             elif condition.kind == ThermalBoundaryKind.CONVECTION:
                 convection_power += condition.heat_transfer_coefficient.base_value * area * (
                     condition.ambient_temperature.base_value - face_t)
+            elif condition.kind == ThermalBoundaryKind.RADIATION:
+                sigma = 5.670374419e-8
+                radiation_power += condition.emissivity * sigma * area * (
+                    condition.radiative_temperature.base_value ** 4 - face_t ** 4)
         # The eliminated Dirichlet equations carry the reservoir reaction: the
         # unconstrained residual is the external power needed to enforce T_fixed.
         # Free-node residuals should be solver-level zero.
         dirichlet_power = math.fsum(residual[i] for i in fixed)
-        external_power = flux_power + convection_power + dirichlet_power
+        external_power = flux_power + convection_power + radiation_power + dirichlet_power
         stored_change = math.fsum(self.node_mass[i] * (new_h[i] - old_h[i])
                                   for i in range(len(self.node_tags)))
         balance_error = stored_change - external_power * dt
@@ -268,6 +289,7 @@ class TransientThermalSolver:
         return {"stored_energy_change_J": stored_change,
                 "heat_flux_energy_J": flux_power * dt,
                 "convection_energy_J": convection_power * dt,
+                "radiation_energy_J": radiation_power * dt,
                 "fixed_temperature_energy_J": dirichlet_power * dt,
                 "boundary_energy_J": external_power * dt,
                 "balance_error_J": balance_error,
@@ -316,7 +338,7 @@ class TransientThermalSolver:
                     mass_rate = self.node_mass[i] / dt
                     matrix[i][i] = matrix[i].get(i, 0.0) + mass_rate * cp
                     rhs[i] += mass_rate * (cp * t_iter - h_iter + h_old)
-                self._assemble_boundary(matrix, rhs)
+                self._assemble_boundary(matrix, rhs, iterate)
                 self._apply_dirichlet(matrix, rhs, fixed)
                 candidate, cg_iterations, residual = _cg(matrix, rhs, self.cg_tolerance, self.cg_max_iterations)
                 total_cg_iterations += cg_iterations
@@ -351,5 +373,6 @@ class TransientThermalSolver:
                 "final_temperatures_K": dict(zip(self.node_tags, temperatures)),
                 "warnings": ["Linear 4-node tetrahedra only.", "Isotropic scalar conductivity only.",
                              "Lumped thermal capacity and backward Euler time integration.",
-                             "No radiation, contact resistance, latent phase kinetics or adaptive time stepping.",
+                             "Radiation uses a surface-mean Newton tangent; view factors and participating media are not modeled.",
+                             "No contact resistance, latent phase kinetics or adaptive time stepping.",
                              "Boundary energy balance is a diagnostic; validation against analytical and experimental cases is required."]}
