@@ -46,6 +46,41 @@ class TransientThermalContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ThermalMaterialRegion("region","mat","h","k",Quantity(1,"bar"))
 
+    def test_contact_interfaces_round_trip_with_constant_and_model_reference(self):
+        base=self.make_request().to_dict()
+        base["contact_interfaces"]=[
+            ThermalContactInterface("wax-ceramic","wax-surface","ceramic-surface",
+                Quantity(1e-6,"m"),conductance=Quantity(250,"W/(m2.K)")).to_dict(),
+            ThermalContactInterface("core-ceramic","core-surface","ceramic-inner",
+                Quantity(2e-6,"m"),conductance_model_id="contact-law-01").to_dict()]
+        clone=TransientThermalAnalysisRequest.from_dict(base)
+        self.assertEqual(len(clone.contact_interfaces),2)
+        self.assertEqual(clone.input_manifest()["contact_interface_count"],2)
+        self.assertEqual(TransientThermalAnalysisRequest.from_json(clone.to_json()).to_dict(),clone.to_dict())
+
+    def test_contact_interface_requires_exactly_one_conductance_definition(self):
+        with self.assertRaises(ValueError):
+            ThermalContactInterface("bad","a","b",Quantity(1e-6,"m"))
+        with self.assertRaises(ValueError):
+            ThermalContactInterface("bad","a","b",Quantity(1e-6,"m"),
+                conductance=Quantity(100,"W/(m2.K)"),conductance_model_id="law")
+        with self.assertRaises(ValueError):
+            ThermalContactInterface("bad","a","b",Quantity(1e-6,"m"),
+                conductance=Quantity(0,"W/(m2.K)"))
+        with self.assertRaises(ValueError):
+            ThermalContactInterface("bad","a","a",Quantity(1e-6,"m"),
+                conductance_model_id="law")
+
+    def test_contact_geometry_side_cannot_be_reused(self):
+        base=self.make_request().to_dict()
+        first=ThermalContactInterface("first","a","b",Quantity(1e-6,"m"),
+                                      conductance_model_id="law-1")
+        second=ThermalContactInterface("second","b","c",Quantity(1e-6,"m"),
+                                       conductance_model_id="law-2")
+        base["contact_interfaces"]=[first.to_dict(),second.to_dict()]
+        with self.assertRaises(ValueError):
+            TransientThermalAnalysisRequest.from_dict(base)
+
     def test_rejects_bad_mesh_checksum_and_unit(self):
         base = self.make_request().to_dict()
         base["mesh_checksum_sha256"] = "bad"
