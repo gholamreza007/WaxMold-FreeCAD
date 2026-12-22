@@ -5014,7 +5014,7 @@ class AssessBoltedPlateLimitStatesCommand:
             block_anv = ask("Block-shear net shear area Anv (mm²):", 300.0)
             block_ant = ask("Block-shear net tension area Ant (mm²):", 120.0)
             bolt_at = ask("Bolt tensile stress area (mm²; use thread tensile area):", 58.0)
-            bolt_av = ask("Bolt shear area per shear plane (mm²):", 78.5)
+            bolt_av = ask("Effective bolt shear area across active shear planes (mm²):", 78.5)
             bolt_fy = ask("Bolt material yield strength (MPa):", 640.0)
             bolt_fu = ask("Bolt material ultimate strength (MPa):", 800.0)
             result = assess_bolted_plate_complete_limit_states(
