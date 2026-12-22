@@ -16,11 +16,13 @@ from WaxMold.freecad_project import (
     update_project_metadata, remove_project_object,
     add_material_to_project, read_material_from_project,
     add_wax_process_recipe_to_project, read_wax_process_recipe_from_project,
+    add_feed_network_to_project, read_feed_network_from_project,
 )
 from WaxMold.units import Quantity
 from WaxMold.engineering_data import DataStatus, MaterialProperty, MaterialRecord
 from WaxMold.material_library import MaterialLibraryEntry
 from WaxMold.wax_process import ProcessParameter, WaxProcessRecipe
+from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
 
 
 def check(condition, message):
@@ -61,14 +63,28 @@ try:
     check(restored_recipe.is_complete and
           restored_recipe.settings["injection_pressure"].value.to("bar").value == 5,
           "Typed wax process recipe must round-trip through the project adapter")
+    node_a = FeedNode("Sprue base", (0, 0, 0), node_id="test-node-a")
+    node_b = FeedNode("Runner junction", (0, 0, 100), node_id="test-node-b")
+    section = FeedCrossSection("circular", {"diameter": Quantity(10, "mm")})
+    segment = FeedSegment("Test sprue", "sprue", node_a.node_id, node_b.node_id,
+                          [(0, 0, 0), (0, 0, 100)], [section])
+    network = FeedNetwork("Test wax feed", [node_a, node_b], [segment])
+    feed = add_feed_network_to_project(doc, network, material_ids=[material.ObjectId])
+    restored_network = read_feed_network_from_project(doc, feed.ObjectId)
+    check(len(restored_network.segments) == 1 and
+          abs(restored_network.total_length_m - 0.1) < 1e-9,
+          "Typed feed network must round-trip through the project adapter")
     material_id = material.ObjectId
     process_id = process.ObjectId
+    feed_id = feed.ObjectId
     check(validate_document(doc), "New FreeCAD project must validate")
     model = read_project(doc)
     check(model.name == "Investment Casting Validation", "Project name must round-trip")
-    check(len(model.objects) == 2, "Material and wax-process objects must be reconstructed")
+    check(len(model.objects) == 3, "Material, wax-process and feed-network objects must be reconstructed")
     check(model.objects[process_id].links == [material_id],
-          "Domain links must be reconstructed from native FreeCAD links")
+          "Recipe links must be reconstructed from native FreeCAD links")
+    check(model.objects[feed_id].links == [material_id],
+          "Feed network material links must be reconstructed")
 
     update_project_metadata(doc, {"customer": "updated", "units": "SI"})
     check(read_project(doc).metadata["customer"] == "updated",
@@ -83,13 +99,16 @@ try:
     reopened_model = read_project(reopened)
     check(reopened_model.metadata["customer"] == "updated",
           "Project metadata must survive FCStd save/reopen")
-    check(len(reopened_model.objects) == 2,
-          "Material and wax-process objects must survive FCStd save/reopen")
+    check(len(reopened_model.objects) == 3,
+          "Material, wax-process and feed-network objects must survive FCStd save/reopen")
     reopened_process = reopened_model.objects[process_id]
     check(reopened_process.links == [material_id],
-          "Native dependencies must survive FCStd save/reopen")
+          "Recipe dependencies must survive FCStd save/reopen")
+    check(reopened_model.objects[feed_id].links == [material_id],
+          "Feed network dependencies must survive FCStd save/reopen")
 
     remove_project_object(reopened, process_id)
+    remove_project_object(reopened, feed_id)
     check(len(read_project(reopened).objects) == 1,
           "Unreferenced engineering object must be removable")
     App.closeDocument(reopened.Name)
