@@ -202,7 +202,6 @@ class GasCompartmentStateTests(unittest.TestCase):
 
     def test_snapshot_serialization_preserves_mass_balance(self):
         import json
-from dataclasses import replace
         net = branch()
         ids = list(net.segments)
         initial = topology(
