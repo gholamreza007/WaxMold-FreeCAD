@@ -42,6 +42,9 @@ def assess_bolted_plate_limit_states(
         raise ValueError("Critical net width is zero or negative.")
     if edge < diameter * 0.5:
         raise ValueError("Edge distance must be at least half the hole diameter.")
+    clear_edge = edge - diameter * 0.5
+    if clear_edge <= 0.0:
+        raise ValueError("Clear edge ligament must be positive.")
     bolts = []
     total_tension = 0.0
     for index, item in enumerate(bolt_results):
@@ -51,7 +54,7 @@ def assess_bolted_plate_limit_states(
             raise ValueError("Bolt {} loads must be finite and non-negative.".format(index + 1))
         total_tension += tension
         bearing = shear / (thickness * diameter)
-        tearout = shear / (2.0 * edge * thickness)
+        tearout = shear / (2.0 * clear_edge * thickness)
         bearing_allowable = fy / factor
         tearout_allowable = min(fy, 0.6 * fu) / factor
         bolts.append({
@@ -84,7 +87,8 @@ def assess_bolted_plate_limit_states(
                      "hole_diameter_mm": diameter,
                      "holes_on_critical_net_section": count,
                      "critical_net_width_mm": net_width,
-                     "edge_distance_mm": edge},
+                     "edge_distance_center_to_free_edge_mm": edge,
+                     "clear_edge_ligament_mm": clear_edge},
         "material": {"yield_strength_mpa": fy, "ultimate_strength_mpa": fu,
                      "safety_factor": factor},
         "net_section": {
