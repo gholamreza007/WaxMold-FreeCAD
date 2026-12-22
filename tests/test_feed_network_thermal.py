@@ -1,5 +1,6 @@
 """Tests for steady 1-D wax-network enthalpy transport."""
 import math
+from dataclasses import replace
 import os
 import sys
 import unittest
@@ -175,8 +176,8 @@ class FeedNetworkThermalTests(unittest.TestCase):
     def test_hydraulically_invalid_laminar_result_is_rejected(self):
         network = two_segment_network()
         ids = list(network.segments)
-        invalid = flow_result(network, {sid: 1e-5 for sid in ids})
-        invalid.status = "outside_laminar_validity"
+        invalid = replace(flow_result(network, {sid: 1e-5 for sid in ids}),
+                          status="outside_laminar_validity")
         with self.assertRaisesRegex(ValueError, "hydraulically valid laminar"):
             solve_feed_network_thermal_transport(
                 network, invalid, enthalpy_model(), Quantity(900, "kg/m3"),
