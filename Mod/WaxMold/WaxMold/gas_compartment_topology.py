@@ -99,7 +99,7 @@ def analyze_gas_compartments(
         fraction = fractions[sid]
         if fraction >= 1.0 - tolerance:
             continue
-        if fraction <= tolerance:
+        if fraction <= tolerance and sid not in active:
             a = ("node", segment.start_node_id)
             b = ("node", segment.end_node_id)
             vertex_nodes[a] = segment.start_node_id
@@ -107,6 +107,8 @@ def analyze_gas_compartments(
             front_vertex = a
             dry_volume = segment.volume_m3
         else:
+            # The wet-side start node must not connect gas pockets across a
+            # liquid-filled junction. A front vertex represents the gas side.
             a = ("front", sid)
             b = ("node", segment.end_node_id)
             vertex_nodes[b] = segment.end_node_id
