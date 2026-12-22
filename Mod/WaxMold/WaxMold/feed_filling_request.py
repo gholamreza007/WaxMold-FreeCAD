@@ -89,15 +89,15 @@ class FeedNetworkFillingRequest:
                      "rheology_model_id"):
             if not str(getattr(self, name)).strip():
                 raise ValueError(name + " is required.")
-        if isinstance(self.feed_network_revision, bool) or self.feed_network_revision < 1:
-            raise ValueError("feed_network_revision must be positive.")
-        if isinstance(self.rheology_model_revision, bool) or self.rheology_model_revision < 1:
-            raise ValueError("rheology_model_revision must be positive.")
-        if isinstance(self.revision, bool) or self.revision < 1:
-            raise ValueError("Request revision must be positive.")
+        for field_name in ("feed_network_revision", "rheology_model_revision", "revision"):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                raise ValueError(field_name + " must be a positive integer.")
         if not self.request_id:
             import uuid
             self.request_id = str(uuid.uuid4())
+        elif not str(self.request_id).strip():
+            raise ValueError("request_id must be non-empty.")
         if not isinstance(self.density, Quantity) or self.density.dimension != "density" or self.density.base_value <= 0:
             raise ValueError("Wax density must be a positive density Quantity.")
         if not isinstance(self.controls, FeedFillingControls):
