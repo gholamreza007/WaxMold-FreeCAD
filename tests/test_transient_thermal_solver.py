@@ -70,6 +70,21 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertLess(result["energy_balance"][-1]["radiation_energy_J"],0.0)
         self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-5)
 
+    def test_backward_euler_time_step_refinement_converges(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.CONVECTION,
+            heat_transfer_coefficient=Quantity(100,"W/(m2.K)"),
+            ambient_temperature=Quantity(300,"K"))}
+        def final_mean(step):
+            solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+                {n:Quantity(400,"K") for n in coords},bc)
+            result=solver.solve(Quantity(0.1,"s"),Quantity(step,"s"))
+            return math.fsum(result["final_temperatures_K"].values())/4.0
+        reference=final_mean(0.001)
+        coarse=final_mean(0.05)
+        fine=final_mean(0.025)
+        self.assertLess(abs(fine-reference),abs(coarse-reference))
+
     def test_rejects_internal_boundary_and_isolated_node(self):
         h,k=material(); coords,cells=mesh()
         coords[5]=(0,0,-1)
