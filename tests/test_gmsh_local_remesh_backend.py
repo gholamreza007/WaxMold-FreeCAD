@@ -178,6 +178,25 @@ class GmshLocalRemeshBackendTests(unittest.TestCase):
         self.assertEqual(result.provenance["coordinate_unit"], "mm")
         self.assertEqual(len(self.mesher.calls), 1)
 
+    def test_passes_cad_surface_and_tolerance_to_stitcher(self):
+        self.request.metadata["maximum_cad_deviation"] = 0.05
+        provider_calls = []
+        def provider(request, preflight, zone):
+            provider_calls.append((request, preflight, zone))
+            return {
+                "triangles": (((0,0,0), (1,0,0), (0,1,0)),),
+                "coordinate_unit": "mm",
+                "linear_deflection": 0.01,
+            }
+        backend = GmshLocalRemeshBackend(
+            self.gmsh, mesher_factory=lambda gmsh: self.mesher,
+            preflight_builder=lambda *args: self.preflight,
+            stitcher=self.backend.stitcher, cad_surface_provider=provider)
+        backend.repair(self.request)
+        self.assertEqual(len(provider_calls), 1)
+        kwargs = self.stitch_calls[-1][1]
+        self.assertEqual(kwargs["maximum_cad_deviation"], 0.05)
+        self.assertEqual(len(kwargs["cad_surface_triangles"]), 1)
     def test_rejects_preflight_unit_mismatch(self):
         self.preflight.coordinate_unit = "cm"
         with self.assertRaisesRegex(ValueError, "does not match diagnostics"):
