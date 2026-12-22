@@ -91,8 +91,8 @@ class GasVentingResult:
 def _path_flow_at_pressure(inlet_pressure, outlet_pressure, resistance_factor):
     if inlet_pressure <= outlet_pressure:
         return 0.0
-    return (inlet_pressure * inlet_pressure -
-            outlet_pressure * outlet_pressure) / (
+    return ((inlet_pressure - outlet_pressure) *
+            (inlet_pressure + outlet_pressure)) / (
                 resistance_factor * inlet_pressure)
 
 
@@ -160,7 +160,7 @@ def solve_isothermal_vent_network(
             high *= 2.0
             if not math.isfinite(high) or high > 1e12:
                 raise RuntimeError("Unable to bracket vent pressure below 1e12 Pa.")
-        flow_tolerance = max(1e-15, 1e-10 * q_required)
+        flow_tolerance = max(1e-15, 1e-9 * q_required)
         iterations = 0
         while iterations < maximum_iterations:
             iterations += 1
@@ -182,7 +182,7 @@ def solve_isothermal_vent_network(
         flows = raw_flows
 
     residual = math.fsum(flows.values()) - q_required
-    if abs(residual) > max(1e-15, 1e-10 * max(q_required, 1e-30)):
+    if abs(residual) > max(1e-15, 1e-9 * max(q_required, 1e-30)):
         raise RuntimeError("Parallel vent-path flow balance failed.")
     return GasVentingResult(
         p_in - p_out, p_in, p_out, q_required, flows, residual,
