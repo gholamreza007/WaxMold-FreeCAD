@@ -108,10 +108,21 @@ class ThermalMaterialAssignmentTests(unittest.TestCase):
             {"Wax Volume":"wax-region","Ceramic Volume":"ceramic-region"},
             {"wax-h":wax_h,"ceramic-h":ceramic_h},
             {"wax-k":wax_k,"ceramic-k":ceramic_k},
-            region_reader=lambda _path: metadata)
+            region_reader=lambda _path: metadata,
+            connectivity_reader=lambda _path: {101:(1,2,3,4),102:(1,3,2,5)})
         self.assertEqual(result.element_geometry_tags,{101:"wax-region",102:"ceramic-region"})
         self.assertEqual(result.element_materials[102]["density"],Quantity(2400,"kg/m3"))
         self.assertEqual(result.element_materials[101]["density"],Quantity(900,"kg/m3"))
+
+    def test_rejects_mismatch_between_region_and_connectivity_readers(self):
+        wax_h,wax_k=models("wax",1000,0.2)
+        metadata={101:{"dimension":3,"entity_tag":12,"physical_names":("Wax Volume",)}}
+        with self.assertRaisesRegex(ValueError,"tag sets differ"):
+            resolve_element_material_assignments_from_msh(
+                self.make_request(),"mesh.msh",{"Wax Volume":"wax-region"},
+                {"wax-h":wax_h},{"wax-k":wax_k},
+                region_reader=lambda _path: metadata,
+                connectivity_reader=lambda _path: {102:(1,2,3,4)})
 
     def test_rejects_unnamed_or_unmapped_physical_groups(self):
         with self.assertRaises(ValueError):
