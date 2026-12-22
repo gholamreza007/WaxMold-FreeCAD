@@ -13,6 +13,8 @@ import tempfile
 
 from .gmsh_model_session import GmshModelSession
 from .gmsh_msh_reader import GmshMshConnectivityReader
+from .mesh_geometry_quality import validate_tetrahedral_geometry
+from .tetrahedron_intersection import tetrahedra_overlap_positive_volume, tetrahedron_aabb, aabb_may_overlap
 
 
 @dataclass(frozen=True)
@@ -26,6 +28,11 @@ class GmshNativeStitchReport:
     merged_node_count: int
     interface_face_count: int
     inserted_node_count: int
+    minimum_replacement_volume: float
+    maximum_replacement_aspect_ratio: float
+    replacement_inverted_element_count: int
+    replacement_degenerate_element_count: int
+    replacement_overlap_pair_count: int
     physical_groups_before: tuple
     physical_groups_after: tuple
     status: str
@@ -42,6 +49,11 @@ class GmshNativeStitchReport:
             "merged_node_count": self.merged_node_count,
             "interface_face_count": self.interface_face_count,
             "inserted_node_count": self.inserted_node_count,
+            "minimum_replacement_volume": self.minimum_replacement_volume,
+            "maximum_replacement_aspect_ratio": self.maximum_replacement_aspect_ratio,
+            "replacement_inverted_element_count": self.replacement_inverted_element_count,
+            "replacement_degenerate_element_count": self.replacement_degenerate_element_count,
+            "replacement_overlap_pair_count": self.replacement_overlap_pair_count,
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
             "status": self.status,
@@ -207,6 +219,12 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     after_groups = ()
     final_element_count = 0
     final_node_count = 0
+    minimum_replacement_volume = 0.0
+    maximum_replacement_aspect_ratio = 0.0
+    replacement_inverted_count = 0
+    replacement_degenerate_count = 0
+    replacement_overlap_count = 0
+    new_element_tags = []
     try:
         with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
             gmsh_module.open(source_path)
@@ -287,6 +305,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 for cell in cells:
                     max_element_tag += 1
                     element_tags.append(max_element_tag)
+                    new_element_tags.append(max_element_tag)
                     flat_nodes.extend(cell)
                 gmsh_module.model.mesh.addElements(
                     3, volume_entity, [kind], [element_tags], [flat_nodes])
@@ -300,6 +319,68 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             final_element_count = len(final_elements)
             final_nodes = _node_map(gmsh_module)
             final_node_count = len(final_nodes)
+            replacement_cells = {
+                tag: final_elements[tag][2]
+                for tag in new_element_tags
+            }
+            if len(replacement_cells) != len(replacement_elements):
+                raise ValueError("One or more replacement tetrahedra are absent after insertion.")
+            geometry = validate_tetrahedral_geometry(
+                final_nodes, [cell for cell in replacement_cells.values()])
+            minimum_replacement_volume = geometry.minimum_volume
+            maximum_replacement_aspect_ratio = geometry.maximum_aspect_ratio
+            replacement_inverted_count = geometry.inverted_element_count
+            replacement_degenerate_count = geometry.degenerate_element_count
+            if replacement_inverted_count or replacement_degenerate_count:
+                raise ValueError(
+                    "Replacement region contains inverted or degenerate tetrahedra "
+                    "(inverted={}, degenerate={}).".format(
+                        replacement_inverted_count, replacement_degenerate_count))
+
+            retained_cells = {
+                tag: cell[:4]
+                for tag, (_, _, cell) in source_elements.items()
+                if tag not in affected
+            }
+            replacement_geometry = {
+                tag: tuple(final_nodes[node] for node in cell[:4])
+                for tag, cell in replacement_cells.items()
+            }
+            retained_geometry = {
+                tag: tuple(final_nodes[node] for node in cell)
+                for tag, cell in retained_cells.items()
+            }
+            replacement_bounds = {
+                tag: tetrahedron_aabb(points)
+                for tag, points in replacement_geometry.items()
+            }
+            retained_bounds = {
+                tag: tetrahedron_aabb(points)
+                for tag, points in retained_geometry.items()
+            }
+            for new_tag, new_points in replacement_geometry.items():
+                new_bounds = replacement_bounds[new_tag]
+                for old_tag, old_points in retained_geometry.items():
+                    if not aabb_may_overlap(
+                            new_bounds, retained_bounds[old_tag], tolerance):
+                        continue
+                    if tetrahedra_overlap_positive_volume(
+                            new_points, old_points, tolerance):
+                        replacement_overlap_count += 1
+                        raise ValueError(
+                            "Replacement tetrahedron {} overlaps retained source tetrahedron {}.".format(
+                                new_tag, old_tag))
+            replacement_items = list(replacement_geometry.items())
+            for index, (tag_a, points_a) in enumerate(replacement_items):
+                for tag_b, points_b in replacement_items[index + 1:]:
+                    if not aabb_may_overlap(
+                            replacement_bounds[tag_a], replacement_bounds[tag_b], tolerance):
+                        continue
+                    if tetrahedra_overlap_positive_volume(
+                            points_a, points_b, tolerance):
+                        replacement_overlap_count += 1
+                        raise ValueError(
+                            "Replacement tetrahedra {} and {} overlap.".format(tag_a, tag_b))
             if affected.intersection(final_elements):
                 raise ValueError("Selected source tetrahedra remain after removal.")
             if final_element_count != source_count - len(affected) + len(replacement_elements):
@@ -351,14 +432,18 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     return GmshNativeStitchReport(
         output_path, _sha256(output_path), source_count, len(affected),
         len(replacement_elements), final_element_count, final_node_count,
-        len(interfaces), inserted_nodes, before_groups, after_groups,
-        "stitched_unvalidated",
+        len(interfaces), inserted_nodes, minimum_replacement_volume,
+        maximum_replacement_aspect_ratio, replacement_inverted_count,
+        replacement_degenerate_count, replacement_overlap_count,
+        before_groups, after_groups, "stitched_unvalidated",
         (
             "Gmsh native model editing preserved non-repair entities and physical group definitions.",
             "Selected tetrahedra were removed from their original volume entity; replacement tetrahedra were added to that entity.",
             "Protected interface topology and global external tetrahedral boundary were checked.",
+            "Replacement tetrahedra were checked for signed orientation and mathematical degeneracy.",
+            "Replacement-to-retained and replacement-to-replacement positive-volume intersections were checked using the separating-axis theorem.",
             "The source file was not modified; output was written to a separate atomic artifact.",
-            "Element Jacobians, geometric non-overlap, CAD deviation, solver-field transfer and engineering validity remain unvalidated.",
+            "A user-approved minimum-volume criterion, mesh-quality threshold, CAD deviation, curved/high-order geometry, solver-field transfer and engineering validity remain unvalidated.",
         ),
     )
 
