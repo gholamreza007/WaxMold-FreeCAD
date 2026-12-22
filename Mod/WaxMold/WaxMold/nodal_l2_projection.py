@@ -77,6 +77,15 @@ class NodalL2ProjectionReport:
     intersection_pair_count: int
     relative_linear_residual: float
     iteration_count: int
+    relative_l2_error_by_component: tuple
+    maximum_nodal_projection_error: float
+    maximum_constrained_boundary_error: float
+    source_component_minimum: tuple
+    source_component_maximum: tuple
+    target_component_minimum: tuple
+    target_component_maximum: tuple
+    overshoot_node_count: int
+    warnings: tuple
     status: str
 
     def to_dict(self):
@@ -90,6 +99,15 @@ class NodalL2ProjectionReport:
             "intersection_pair_count": self.intersection_pair_count,
             "relative_linear_residual": self.relative_linear_residual,
             "iteration_count": self.iteration_count,
+            "relative_l2_error_by_component": list(self.relative_l2_error_by_component),
+            "maximum_nodal_projection_error": self.maximum_nodal_projection_error,
+            "maximum_constrained_boundary_error": self.maximum_constrained_boundary_error,
+            "source_component_minimum": list(self.source_component_minimum),
+            "source_component_maximum": list(self.source_component_maximum),
+            "target_component_minimum": list(self.target_component_minimum),
+            "target_component_maximum": list(self.target_component_maximum),
+            "overshoot_node_count": self.overshoot_node_count,
+            "warnings": list(self.warnings),
             "status": self.status,
             "evidence_level": "consistent_l2_projection_exact_on_linear_tetrahedron_intersection_subdomains",
         }
@@ -289,11 +307,83 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
         for node, value in zip(free_nodes, solution):
             projected.setdefault(node, [0.0] * dataset.component_count)[component] = value
     result = {tag: tuple(values) for tag, values in projected.items()}
+    target_field = dict(output)
+    target_field.update(result)
+
+    # A posteriori transfer error: integrate |u_target - u_source|^2 and
+    # |u_source|^2 over the same source/target intersection partition.
+    # Both fields are P1 on each intersection piece, so the degree-two
+    # symmetric tetra rule is exact for these quadratic integrands.
+    error_terms = [[] for _ in range(dataset.component_count)]
+    source_norm_terms = [[] for _ in range(dataset.component_count)]
+    for tag, cell in cells:
+        target_points = tuple(tuple(float(v) for v in target_nodes[n]) for n in cell)
+        for source_tag, source_points, source_values, pieces in cell_intersections[tag]:
+            for piece in pieces:
+                piece_volume = tetrahedron_volume(piece)
+                for q in quadrature:
+                    xyz = tuple(math.fsum(q[k] * piece[k][axis] for k in range(4))
+                                for axis in range(3))
+                    tw = tetrahedron_barycentric_coordinates(
+                        xyz, target_points, determinant_tolerance=determinant_tolerance)
+                    sw = tetrahedron_barycentric_coordinates(
+                        xyz, source_points, determinant_tolerance=determinant_tolerance)
+                    source_value = tuple(math.fsum(sw[k] * source_values[k][c] for k in range(4))
+                                         for c in range(dataset.component_count))
+                    target_value = tuple(math.fsum(tw[k] * target_field[cell[k]][c] for k in range(4))
+                                         for c in range(dataset.component_count))
+                    for c in range(dataset.component_count):
+                        error_terms[c].append(piece_volume * 0.25 *
+                                               (target_value[c] - source_value[c]) ** 2)
+                        source_norm_terms[c].append(piece_volume * 0.25 * source_value[c] ** 2)
+
+    relative_l2 = []
+    for c in range(dataset.component_count):
+        error_norm = math.fsum(error_terms[c])
+        source_norm = math.fsum(source_norm_terms[c])
+        relative_l2.append(math.sqrt(error_norm / source_norm) if source_norm > 0
+                           else (0.0 if error_norm == 0 else math.inf))
+
+    maximum_nodal_error = 0.0
+    maximum_boundary_error = 0.0
+    for node in sorted(all_target_nodes):
+        source_value = locate(tuple(float(v) for v in target_nodes[node]))[0][3]
+        target_value = target_field[node]
+        maximum_nodal_error = max(
+            maximum_nodal_error,
+            max(abs(a - b) for a, b in zip(target_value, source_value)))
+        if node in constrained and node in dataset.values:
+            boundary_error = max(abs(a - b) for a, b in zip(target_value, dataset.values[node]))
+            maximum_boundary_error = max(maximum_boundary_error, boundary_error)
+            if boundary_error > value_tolerance:
+                raise ValueError("Constrained repair-boundary field continuity audit failed at node {}.".format(node))
+
+    source_min = tuple(min(dataset.values[n][c] for _, cell, _, _ in source_cells for n in cell)
+                       for c in range(dataset.component_count))
+    source_max = tuple(max(dataset.values[n][c] for _, cell, _, _ in source_cells for n in cell)
+                       for c in range(dataset.component_count))
+    target_min = tuple(min(target_field[n][c] for n in all_target_nodes)
+                       for c in range(dataset.component_count))
+    target_max = tuple(max(target_field[n][c] for n in all_target_nodes)
+                       for c in range(dataset.component_count))
+    overshoot_nodes = set()
+    for node in all_target_nodes:
+        if any(target_field[node][c] < source_min[c] - value_tolerance or
+               target_field[node][c] > source_max[c] + value_tolerance
+               for c in range(dataset.component_count)):
+            overshoot_nodes.add(node)
+    warnings = []
+    if overshoot_nodes:
+        warnings.append("Projected nodal values exceed the global source nodal range; values were not clamped.")
+    if any(not math.isfinite(value) for value in relative_l2):
+        raise ValueError("L2 transfer error estimator is non-finite.")
     report = NodalL2ProjectionReport(
         len(source_cells), len(cells), len(result), len(constrained),
         dataset.component_count, maximum_intersection_relative_error,
         intersection_pair_count, max_residual, max_iterations,
-        "consistent_l2_projection_completed")
+        tuple(relative_l2), maximum_nodal_error, maximum_boundary_error,
+        source_min, source_max, target_min, target_max, len(overshoot_nodes),
+        tuple(warnings), "consistent_l2_projection_completed")
     return result, report
 
 
