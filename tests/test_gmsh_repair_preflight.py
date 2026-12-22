@@ -64,6 +64,9 @@ class GmshRepairPreflightTests(unittest.TestCase):
                 zone["boundary"]["interior_interface_faces"][0]["outside_element"], 20)
             self.assertEqual(
                 zone["boundary_node_coordinates"]["1"], [0.0, 0.0, 0.0])
+            self.assertEqual(
+                zone["oriented_surface"]["status"], "closed_oriented_surface")
+            self.assertEqual(len(zone["oriented_surface"]["triangles"]), 4)
 
     def test_rejects_wrong_mesh_checksum(self):
         with tempfile.TemporaryDirectory() as directory:
