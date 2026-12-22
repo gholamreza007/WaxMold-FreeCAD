@@ -213,7 +213,8 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
                     "Pressure": {tag: (7.0,) for tag in kwargs["inserted_element_tags"]}
                 },
                 "inserted_element_node_values": {
-                    "Stress": {
+                    next(item.dataset_key for item in kwargs["datasets"]
+                         if item.section == "ElementNodeData"): {
                         tag: tuple((float(index + 1), 0.0, 0.0)
                                    for index in range(len(kwargs["merged_elements"][tag])))
                         for tag in kwargs["inserted_element_tags"]
