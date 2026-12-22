@@ -1,0 +1,99 @@
+"""Live FreeCAD + Gmsh integration smoke test.
+
+Run from the FreeCAD GUI with the Gmsh Python module available to FreeCAD's
+Python interpreter. This test creates a temporary box, exports STEP, resolves
+its imported OCC entities, generates a tetrahedral mesh and checks the result.
+"""
+import os
+import tempfile
+import traceback
+
+import FreeCAD as App
+import Part
+
+from WaxMold.units import Quantity
+from WaxMold.solver_interface import MeshSpecification
+from WaxMold.mesh_adapter import (
+    GeometryEntityReference, MeshGenerationRequest, PhysicalRegion,
+)
+from WaxMold.freecad_mesh_export import export_mesh_geometry
+from WaxMold.freecad_gmsh_resolver import FreeCADGmshEntityResolver
+from WaxMold.gmsh_backend import GmshMeshGenerator
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+doc = None
+temp_dir = tempfile.mkdtemp(prefix="waxmold-gmsh-live-")
+try:
+    doc = App.newDocument("WaxMoldGmshLiveTest")
+    cavity = doc.addObject("Part::Feature", "Cavity")
+    cavity.Label = "Gmsh integration cavity"
+    cavity.Shape = Part.makeBox(10.0, 10.0, 10.0)
+    doc.recompute()
+
+    doc_ref = doc.Name
+    regions = [
+        PhysicalRegion("Fluid", "fluid_volume", [
+            GeometryEntityReference(doc_ref, cavity.Name, "solid")
+        ]),
+        PhysicalRegion("Injection", "inlet", [
+            GeometryEntityReference(doc_ref, cavity.Name, "face", "Face1")
+        ], boundary_condition_name="Injection"),
+        PhysicalRegion("Air vent", "outlet", [
+            GeometryEntityReference(doc_ref, cavity.Name, "face", "Face2")
+        ], boundary_condition_name="Air vent"),
+        PhysicalRegion("Mold wall", "wall", [
+            GeometryEntityReference(doc_ref, cavity.Name, "face", "Face3"),
+            GeometryEntityReference(doc_ref, cavity.Name, "face", "Face4"),
+            GeometryEntityReference(doc_ref, cavity.Name, "face", "Face5"),
+            GeometryEntityReference(doc_ref, cavity.Name, "face", "Face6"),
+        ], boundary_condition_name="Mold wall"),
+    ]
+    request = MeshGenerationRequest(
+        "Live Gmsh integration test", "integration-analysis",
+        doc_ref,
+        MeshSpecification(
+            Quantity(2.0, "mm"), Quantity(0.5, "mm"),
+            growth_rate=1.3, element_order=1,
+            curvature_refinement=True,
+        ),
+        regions,
+    )
+
+    step_path = os.path.join(temp_dir, "cavity.step")
+    mesh_path = os.path.join(temp_dir, "cavity.msh")
+    export_report = export_mesh_geometry(doc, request, step_path)
+    check(os.path.isfile(step_path) and export_report.byte_count > 0,
+          "FreeCAD STEP export failed.")
+
+    resolver = FreeCADGmshEntityResolver(doc, Quantity(0.01, "mm"))
+    report = GmshMeshGenerator().generate(
+        request, step_path, mesh_path, resolver, "mm"
+    )
+    check(os.path.isfile(mesh_path) and os.path.getsize(mesh_path) > 0,
+          "Gmsh did not create a mesh file.")
+    check(report.artifact.node_count > 0 and report.artifact.element_count > 0,
+          "Gmsh mesh has no nodes or volume elements.")
+    check(len(report.physical_group_tags) == 4,
+          "Not all four physical groups were created.")
+    check(len(report.artifact.checksum_sha256) == 64,
+          "Mesh artifact checksum is invalid.")
+
+    print("WAXMOLD_GMSH_LIVE_TEST: PASS")
+    print("STEP:", step_path)
+    print("MESH:", mesh_path)
+    print("NODES:", report.artifact.node_count)
+    print("VOLUME_ELEMENTS:", report.artifact.element_count)
+    print("PHYSICAL_GROUPS:", report.physical_group_tags)
+    print("GMSH_VERSION:", report.gmsh_version)
+except Exception:
+    print("WAXMOLD_GMSH_LIVE_TEST: FAIL")
+    traceback.print_exc()
+    raise
+finally:
+    if doc is not None:
+        App.closeDocument(doc.Name)
