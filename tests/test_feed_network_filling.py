@@ -123,7 +123,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
     def test_finite_compressible_vent_backpressure_couples_to_wax_front(self):
         net, sid = straight()
         vent_path = VentPath("vent-" + sid, (
-            VentDuct(Quantity(10, "mm"), Quantity(0.5, "mm")),))
+            VentDuct(Quantity(10, "mm"), Quantity(5, "mm")),))
         result = simulate_feed_network_filling(
             net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
             Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
