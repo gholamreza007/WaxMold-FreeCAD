@@ -141,6 +141,11 @@ def solve_feed_network_thermal_transport(
         raise TypeError("network must be a FeedNetwork.")
     if not isinstance(flow_result, FeedNetworkFlowResult):
         raise TypeError("A FeedNetworkFlowResult is required.")
+    if flow_result.status != "screening_estimate":
+        raise ValueError("Thermal transport requires a hydraulically valid laminar screening result.")
+    if (not math.isfinite(float(flow_result.continuity_residual_m3_s))
+            or flow_result.continuity_residual_m3_s < 0.0):
+        raise ValueError("Hydraulic continuity residual must be finite and non-negative.")
     if not isinstance(enthalpy_model, ThermalEnthalpyModel):
         raise TypeError("A ThermalEnthalpyModel is required.")
     if not isinstance(density, Quantity) or density.dimension != "density" or density.base_value <= 0:
