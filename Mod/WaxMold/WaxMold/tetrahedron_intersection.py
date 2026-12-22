@@ -165,3 +165,83 @@ def find_positive_volume_overlap_pairs(first, second=None, tolerance=0.0):
             heapq.heappush(expiry, (high_x, tag_a))
 
     return tuple(sorted(set(overlaps)))
+
+
+def tetrahedron_intersection_tetrahedra(points_a, points_b, tolerance=0.0,
+                                       determinant_tolerance=1e-12):
+    """Decompose the convex intersection into centroid-fan tetrahedra.
+
+    Returned tetrahedra are non-overlapping interiors and cover the convex
+    intersection up to floating-point clipping tolerances. Coordinates stay
+    in the input frame and volume units are coordinate-unit cubed. This is
+    floating-point geometry, not an exact-predicate computational geometry
+    kernel; callers must audit the summed volume against an independent value.
+    """
+    from itertools import combinations
+    tolerance = float(tolerance)
+    determinant_tolerance = float(determinant_tolerance)
+    if (not isfinite(tolerance) or tolerance < 0 or
+            not isfinite(determinant_tolerance) or determinant_tolerance <= 0):
+        raise ValueError("Intersection tolerances must be finite and valid.")
+    a = tuple(tuple(float(v) for v in p) for p in points_a)
+    b = tuple(tuple(float(v) for v in p) for p in points_b)
+    if len(a) != 4 or len(b) != 4 or any(
+            len(p) != 3 or any(not isfinite(v) for v in p) for p in a + b):
+        raise ValueError("Each tetrahedron must contain four finite 3D points.")
+    from .conservative_tetra_remap import tetrahedron_volume
+    tetrahedron_volume(a)
+    tetrahedron_volume(b)
+    origin = a[0]
+    scale = max(
+        *(sqrt(_dot(_sub(a[i], a[j]), _sub(a[i], a[j])))
+          for i, j in combinations(range(4), 2)),
+        *(sqrt(_dot(_sub(b[i], b[j]), _sub(b[i], b[j])))
+          for i, j in combinations(range(4), 2)))
+    epsilon = max(tolerance, scale * 1e-11, 1e-14)
+    planes = _tetra_planes(a, origin) + _tetra_planes(b, origin)
+    unique_planes = []
+    for normal, offset in planes:
+        if not any(sqrt(_dot(_sub(normal, old_normal), _sub(normal, old_normal))) <= 1e-10
+                   and abs(offset - old_offset) <= epsilon
+                   for old_normal, old_offset in unique_planes):
+            unique_planes.append((normal, offset))
+    vertices = []
+    for triple in combinations(unique_planes, 3):
+        point = _solve_three_planes(*triple, determinant_tolerance)
+        if point is None or any(_dot(normal, point) > offset + epsilon
+                                for normal, offset in unique_planes):
+            continue
+        if not any(sqrt(_dot(_sub(point, old), _sub(point, old))) <= epsilon
+                   for old in vertices):
+            vertices.append(point)
+    if len(vertices) < 4:
+        return ()
+    center = tuple(math.fsum(point[i] for point in vertices) / len(vertices)
+                   for i in range(3))
+    pieces = []
+    for normal, offset in unique_planes:
+        face = [point for point in vertices
+                if abs(_dot(normal, point) - offset) <= 4 * epsilon]
+        if len(face) < 3:
+            continue
+        face_center = tuple(math.fsum(point[i] for point in face) / len(face)
+                            for i in range(3))
+        first = max((_sub(point, face_center) for point in face),
+                    key=lambda edge: sqrt(_dot(edge, edge)))
+        length = sqrt(_dot(first, first))
+        if length <= epsilon:
+            continue
+        u = tuple(value / length for value in first)
+        v = _cross(normal, u)
+        ordered = sorted(face, key=lambda point: __import__('math').atan2(
+            _dot(_sub(point, face_center), v), _dot(_sub(point, face_center), u)))
+        anchor = ordered[0]
+        for index in range(1, len(ordered) - 1):
+            piece = (center, anchor, ordered[index], ordered[index + 1])
+            try:
+                volume = tetrahedron_volume(piece)
+            except ValueError:
+                continue
+            if volume > epsilon ** 3:
+                pieces.append(piece)
+    return tuple(pieces)
