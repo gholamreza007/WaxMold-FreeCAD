@@ -150,3 +150,5 @@ The mesh pipeline can now export only the CAD objects referenced by a mesh reque
 
 
 A live integration smoke macro (`tests/test_gmsh_live.FCMacro`) exercises FreeCAD STEP export, geometric entity resolution and Gmsh tetrahedral meshing when run in a FreeCAD Python environment with Gmsh installed.
+
+The Gmsh backend records the requested size-growth factor but currently flags it as unapplied; it does not claim a calibrated element-growth constraint.
