@@ -186,7 +186,8 @@ def simulate_feed_network_filling(
         gas_specific_gas_constant=None, gas_outlet_absolute_pressure=None,
         vent_pressure_tolerance_Pa=1e-3,
         maximum_gas_coupling_iterations=50, shared_gas_vent_network=None,
-        front_gas_node_by_segment=None):
+        front_gas_node_by_segment=None, maximum_rheology_iterations=100,
+        rheology_tolerance=1e-6, rheology_relaxation=0.5):
     """Advance wax fronts through a directed, vented feed network.
 
     inlet_pressures and vent_pressures map node IDs to pressure Quantities.
@@ -195,9 +196,10 @@ def simulate_feed_network_filling(
     """
     if not isinstance(network, FeedNetwork):
         raise TypeError("network must be a FeedNetwork.")
-    if getattr(viscosity_model, "model_type", None) != RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE:
-        raise NotImplementedError(
-            "Transient filling currently requires a Newtonian temperature-curve rheology model.")
+    rheology_type = getattr(viscosity_model, "model_type", None)
+    if rheology_type not in (RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE,
+                             RheologyModelType.APPARENT_VISCOSITY_SURFACE):
+        raise TypeError("A supported WaxRheologyModel is required.")
     if not isinstance(density, Quantity) or density.dimension != "density" or density.base_value <= 0:
         raise ValueError("Wax density must be a positive density Quantity.")
     if set(segment_temperatures) != set(network.segments):
@@ -241,6 +243,16 @@ def simulate_feed_network_filling(
         raise ValueError("minimum_front_fraction must be in (0, 1).")
     if isinstance(maximum_steps, bool) or not isinstance(maximum_steps, int) or maximum_steps < 1:
         raise ValueError("maximum_steps must be a positive integer.")
+    if (isinstance(maximum_rheology_iterations, bool) or
+            not isinstance(maximum_rheology_iterations, int) or
+            maximum_rheology_iterations < 1):
+        raise ValueError("maximum_rheology_iterations must be a positive integer.")
+    rheology_tol = float(rheology_tolerance)
+    rheology_relax = float(rheology_relaxation)
+    if not math.isfinite(rheology_tol) or rheology_tol <= 0:
+        raise ValueError("rheology_tolerance must be finite and positive.")
+    if not math.isfinite(rheology_relax) or not 0 < rheology_relax <= 1:
+        raise ValueError("rheology_relaxation must be in (0, 1].")
     finite_venting = vent_paths_by_front is not None
     shared_venting = shared_gas_vent_network is not None
     if finite_venting and shared_venting:
