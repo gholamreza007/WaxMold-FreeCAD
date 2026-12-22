@@ -256,3 +256,6 @@ The FreeCAD project integration macro also exercises typed material-library entr
 
 
 The pure-Python test suite includes wax-process schema, dimensional validation, operating ranges, incomplete draft handling, material-link checks, serialization and optimistic revision updates. The FreeCAD integration macro now exercises typed material and wax-recipe persistence. CI syntax compilation does not execute FreeCAD; run `tests/test_freecad_project.FCMacro` inside the supported FreeCAD runtime to validate native document save/reopen behaviour.
+
+
+Pure-Python feed-network tests cover branched topology, section areas, variable-section volume integration, explicit coordinate units, JSON round-tripping, duplicate IDs, endpoint/node consistency and disconnected/isolated-node diagnostics. The FreeCAD integration macro additionally exercises feed-network project persistence and native material dependencies; it still requires execution inside FreeCAD to validate FCStd runtime behaviour.
