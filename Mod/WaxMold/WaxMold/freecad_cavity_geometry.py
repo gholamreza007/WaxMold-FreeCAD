@@ -56,6 +56,25 @@ class CavityRegionGeometry:
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(name + " must be a positive integer.")
 
+    @classmethod
+    def from_dict(cls, data):
+        if data.get("coordinate_unit") != "m" or data.get("volume_unit") != "m^3" or data.get("area_unit") != "m^2":
+            raise ValueError("Unsupported cavity-region measurement units.")
+        return cls(
+            region_id=data["region_id"],
+            object_name=data["object_name"],
+            solid_index=data["solid_index"],
+            feed_connection_node_id=data["feed_connection_node_id"],
+            volume_m3=data["volume_m3"],
+            surface_area_m2=data["surface_area_m2"],
+            centroid_m=tuple(data["centroid_m"]),
+            bounds_m=tuple(data["bounds_m"]),
+            face_count=data["face_count"],
+            edge_count=data["edge_count"],
+            vertex_count=data["vertex_count"],
+            source_document_ref=data["source_document_ref"],
+        )
+
     def to_dict(self):
         return {
             "region_id": self.region_id,
@@ -150,6 +169,32 @@ class CavityGeometryManifest:
     def to_json(self, indent=2):
         return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True,
                           indent=indent, allow_nan=False)
+
+    @classmethod
+    def from_dict(cls, data):
+        if data.get("schema_version") != CAVITY_GEOMETRY_SCHEMA_VERSION:
+            raise ValueError("Unsupported cavity geometry schema version.")
+        regions = tuple(CavityRegionGeometry.from_dict(item)
+                        for item in data["regions"])
+        manifest = cls(
+            manifest_id=data["manifest_id"],
+            revision=data["revision"],
+            geometry_document_ref=data["geometry_document_ref"],
+            feed_network_id=data["feed_network_id"],
+            feed_network_revision=data["feed_network_revision"],
+            regions=regions,
+            schema_version=data["schema_version"],
+        )
+        declared_total = float(data.get("total_volume_m3", manifest.total_volume_m3))
+        if not math.isfinite(declared_total) or not math.isclose(
+                declared_total, manifest.total_volume_m3,
+                rel_tol=1e-12, abs_tol=1e-18):
+            raise ValueError("Serialized cavity total volume does not match its regions.")
+        return manifest
+
+    @classmethod
+    def from_json(cls, payload):
+        return cls.from_dict(json.loads(payload))
 
     @property
     def manifest_sha256(self):
