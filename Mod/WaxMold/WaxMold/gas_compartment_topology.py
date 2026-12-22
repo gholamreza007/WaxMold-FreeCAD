@@ -93,6 +93,10 @@ def analyze_gas_compartments(
         fractions[sid] = min(1.0, max(0.0, value))
         if sid in active and fractions[sid] >= 1.0 - tolerance:
             raise ValueError("A fully filled segment cannot have an active gas front.")
+        if (segment.start_node_id in wet_nodes and sid not in active and
+                fractions[sid] < 1.0 - tolerance):
+            raise ValueError(
+                "Every unfilled segment starting at a wet node must be declared active.")
 
     adjacency = {}
     vertex_nodes = {}
