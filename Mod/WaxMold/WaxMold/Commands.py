@@ -5043,6 +5043,7 @@ class AssessBoltedPlateLimitStatesCommand:
                 "Block shear utilization: {:.3f}".format(result["block_shear"]["utilization"]),
                 "Hole elastic Kt: {:.3f}".format(result["finite_width_hole_stress_concentration"]["elastic_stress_concentration_factor"]),
                 "Peak bolt tension/shear interaction: {:.3f}".format(result["maximum_bolt_tension_shear_interaction"]),
+                "Bolt shear rupture utilization: {:.3f}".format(result["maximum_bolt_shear_rupture_utilization"]),
                 "Thread stripping utilization: {:.3f}".format(result["maximum_thread_stripping_utilization"]),
                 "Plate pull-through utilization: {:.3f}".format(result["maximum_plate_pullthrough_utilization"]),
                 "Washer bearing utilization: {:.3f}".format(result["maximum_washer_bearing_utilization"]),
