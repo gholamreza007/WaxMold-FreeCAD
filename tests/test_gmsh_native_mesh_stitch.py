@@ -319,6 +319,36 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
                 session_factory=FakeSession)
         self.assertFalse(os.path.exists(self.output))
 
+
+    def test_native_stitch_uses_independent_element_density_integration(self):
+        self._append_field_sections()
+        os.remove(self.replacement)
+        self.write_replacement(refined=True)
+        def provider(**kwargs):
+            return {
+                "inserted_node_values": {"Temperature": {tag: (140.0,) for tag in kwargs["inserted_node_tags"]}},
+                "inserted_element_values": {"Pressure": {tag: (5.0,) for tag in kwargs["inserted_element_tags"]}},
+                "inserted_element_node_values": {
+                    next(item.dataset_key for item in kwargs["datasets"] if item.section == "ElementNodeData"): {
+                        tag: tuple((1.0, 0.0, 0.0) for _ in kwargs["merged_elements"][tag])
+                        for tag in kwargs["inserted_element_tags"]
+                    }
+                },
+            }
+        pressure_key = next(item.dataset_key for item in read_msh_field_data(self.source)
+                            if item.name == "Pressure")
+        spec = FieldConservationSpec(
+            pressure_key, "mass", "kg", "element_constant_volume_density")
+        report = stitch_with_gmsh(
+            self.gmsh, self.source, self.replacement, self.output,
+            [100], self.interfaces, self.shell, 1e-9,
+            field_data_provider=provider, conservation_specs=[spec],
+            session_factory=FakeSession)
+        audit = report.field_conservation_audit[0]
+        self.assertEqual(audit["evidence_level"], "independent_element_constant_volume_integration")
+        self.assertEqual(audit["status"], "balance_passed")
+        self.assertAlmostEqual(audit["source_total"][0], audit["replacement_total"][0], places=20)
+
     def test_source_file_remains_unchanged(self):
         before = open(self.source, "rb").read()
         self.stitch()
