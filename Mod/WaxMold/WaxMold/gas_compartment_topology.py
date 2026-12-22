@@ -87,6 +87,7 @@ def analyze_gas_compartments(
 
     fractions = {}
     for sid, raw in segment_fill_fractions.items():
+        segment = network.segments[sid]
         value = float(raw)
         if not math.isfinite(value) or value < -tolerance or value > 1.0 + tolerance:
             raise ValueError("Fill fractions must be finite and within [0, 1].")
