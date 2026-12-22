@@ -4,7 +4,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "Wax
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
 from WaxMold.units import Quantity
 from WaxMold.solver_interface import ThermalBoundary, ThermalBoundaryKind
-from WaxMold.thermal_analysis_contract import InitialTemperatureRegion, ThermalBoundaryCondition, ThermalTimeControl, ThermalMaterialRegion, TransientThermalAnalysisRequest
+from WaxMold.thermal_analysis_contract import InitialTemperatureRegion, ThermalBoundaryCondition, ThermalTimeControl, ThermalMaterialRegion, ThermalContactInterface, TransientThermalAnalysisRequest
 
 class TransientThermalContractTests(unittest.TestCase):
     def make_request(self):
