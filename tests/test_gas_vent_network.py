@@ -79,10 +79,11 @@ class SharedGasVentingTests(unittest.TestCase):
             sum(result.source_mass_flows_kg_s.values()), delta=1e-12)
         self.assertAlmostEqual(result.mass_balance_residual_kg_s, 0.0,
                                delta=1e-12)
-        self.assertAlmostEqual(
-            result.outlet_volume_flow_m3_s,
-            3e-6 * result.node_absolute_pressures_Pa["F1"] /
-            101325.0, delta=2e-6)
+        expected_outlet_volume = (
+            sum(result.source_mass_flows_kg_s.values()) *
+            287.05 * 293.15 / 101325.0)
+        self.assertAlmostEqual(result.outlet_volume_flow_m3_s,
+                               expected_outlet_volume, delta=1e-12)
 
     def test_network_reverses_edge_orientation_without_changing_physics(self):
         nodes = [GasVentNode("F"), GasVentNode("O")]
