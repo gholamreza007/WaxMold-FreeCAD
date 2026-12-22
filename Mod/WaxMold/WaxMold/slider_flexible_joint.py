@@ -226,12 +226,43 @@ def analyze_flexible_preloaded_joint(
     y_values = [b*i/float(grid-1) for i in range(grid)]
     max_w = 0.0
     max_loc = (0.0, 0.0)
+    max_sigma_vm = 0.0
+    max_sigma_loc = (0.0, 0.0)
+    max_moments = {"Mx_n": 0.0, "My_n": 0.0, "Mxy_n": 0.0}
+    max_moment_loc = (0.0, 0.0)
     for x in x_values:
         for y in y_values:
-            w = sum(q[j]*math.sin(mode[2]*x)*math.sin(mode[3]*y)
-                    for j, mode in enumerate(modes))
+            w = 0.0
+            w_xx = 0.0
+            w_yy = 0.0
+            w_xy = 0.0
+            for j, mode in enumerate(modes):
+                m, n, alpha, beta = mode[0], mode[1], mode[2], mode[3]
+                sx, sy = math.sin(alpha*x), math.sin(beta*y)
+                cx_mode, cy_mode = math.cos(alpha*x), math.cos(beta*y)
+                w += q[j]*sx*sy
+                w_xx -= q[j]*alpha*alpha*sx*sy
+                w_yy -= q[j]*beta*beta*sx*sy
+                w_xy += q[j]*alpha*beta*cx_mode*cy_mode
             if abs(w) > max_w:
                 max_w, max_loc = abs(w), (x, y)
+            mx_n = -d*(w_xx+nu*w_yy)
+            my_n = -d*(w_yy+nu*w_xx)
+            mxy_n = -d*(1.0-nu)*w_xy
+            if max(abs(mx_n), abs(my_n), abs(mxy_n)) > max(
+                    abs(max_moments["Mx_n"]), abs(max_moments["My_n"]),
+                    abs(max_moments["Mxy_n"])):
+                max_moments = {"Mx_n": mx_n, "My_n": my_n, "Mxy_n": mxy_n}
+                max_moment_loc = (x, y)
+            sigma_x = 6.0*mx_n/(t*t)
+            sigma_y = 6.0*my_n/(t*t)
+            tau_xy = 6.0*mxy_n/(t*t)
+            sigma_vm = math.sqrt(max(
+                0.0, sigma_x*sigma_x-sigma_x*sigma_y+
+                sigma_y*sigma_y+3.0*tau_xy*tau_xy))
+            if sigma_vm > max_sigma_vm:
+                max_sigma_vm = sigma_vm
+                max_sigma_loc = (x, y)
     separated = [item["index"] for item in bolt_results if item["separated"]]
     return {
         "model": "Nonlinear Kirchhoff-Love SSSS plate with Navier modes, tension-only bolts and compression-only member contacts",
@@ -249,6 +280,14 @@ def analyze_flexible_preloaded_joint(
         "bolt_results": bolt_results,
         "maximum_absolute_deflection_mm": max_w*1000.0,
         "maximum_deflection_location_mm": [max_loc[0]*1000.0, max_loc[1]*1000.0],
+        "maximum_surface_von_mises_mpa": max_sigma_vm/1e6,
+        "maximum_surface_von_mises_location_mm": [max_sigma_loc[0]*1000.0, max_sigma_loc[1]*1000.0],
+        "maximum_absolute_bending_moments_n_per_m": {
+            "Mx": max(abs(max_moments["Mx_n"]), abs(max_moments["My_n"]), abs(max_moments["Mxy_n"]))
+        },
+        "bending_moments_at_reported_location_n_per_m": max_moments,
+        "bending_moment_location_mm": [max_moment_loc[0]*1000.0, max_moment_loc[1]*1000.0],
+        "stress_model": "Kirchhoff-Love surface bending stress from modal curvatures; grid-sampled",
         "generalized_equilibrium_residual_max": residual,
         "newton_iterations": iterations,
         "limitations": (
