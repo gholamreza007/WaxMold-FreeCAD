@@ -265,3 +265,6 @@ Wax rheology tests cover unit validation, provenance, positive viscosity, unique
 
 
 Solver-interface tests cover mesh constraints, dimensional validation, exclusive inlet controls, mandatory inlet/outlet/wall conditions, thermal wall models, unique geometry tags, schema validation and JSON round-tripping. The FreeCAD persistence macro also verifies the request's four native engineering dependencies survive FCStd save/reopen. Actual macro execution and external solver integration remain pending runtime validation.
+
+
+Mesh-model tests cover artifact metadata round-trip, requested-vs-generated states, required generated artifact/counts, validated-mesh quality requirements, quality metric ranges, topology defect rejection, element-count consistency, checksum shape and unique source geometry references. The FreeCAD persistence macro includes a mesh artifact linked to its analysis request and checks save/reopen reconstruction. This fixture tests metadata persistence only; it does not validate a real mesh file or run a mesher.
