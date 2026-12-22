@@ -81,7 +81,7 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) for the complete product definition, engi
 
 ## Shared engineering core (initial implementation)
 
-The first FreeCAD-independent Core Platform modules are implemented: explicit unit-aware quantities, provenance-aware material property/record contracts, and engineering-result maturity and validation metadata. A standard-Python unit-test suite covers these contracts. This is foundational infrastructure, not yet a populated material database or a physics/CAE solver.
+The first FreeCAD-independent Core Platform modules are implemented: explicit unit-aware quantities, provenance-aware material property/record contracts, and engineering-result maturity and validation metadata. A standard-Python unit-test suite covers these contracts. The shared core is foundational infrastructure rather than a populated material database; a limited transient thermal-conduction solver prototype is described below.
 
 Run the pure-Python tests with:
 
@@ -106,7 +106,7 @@ Material entries can also be stored inside a FreeCAD project: `WaxMold.freecad_p
 
 ### Wax injection process model (initial data contract)
 
-WaxMold now includes `WaxProcessRecipe` and `ProcessParameter` for traceable wax-injection cycle definitions. Settings are unit-checked and retain provenance, data status, uncertainty and optional operating ranges. Drafts can be incomplete and explicitly report missing required settings. Recipes can be saved into a FreeCAD project and linked to material records. This is process-data management only; it does not yet simulate wax flow, heat transfer, air traps, solidification or ejection.
+WaxMold now includes `WaxProcessRecipe` and `ProcessParameter` for traceable wax-injection cycle definitions. Settings are unit-checked and retain provenance, data status, uncertainty and optional operating ranges. Drafts can be incomplete and explicitly report missing required settings. Recipes can be saved into a FreeCAD project and linked to material records. This is process-data management only; it does not yet simulate wax flow, injection heat transfer, air traps, solidification or ejection.
 
 
 ### Parametric wax-feed network (geometry contract)
@@ -123,6 +123,12 @@ WaxMold now has traceable rheology datasets for Newtonian temperature curves and
 
 A solver-neutral request model now connects the feed network, wax material, rheology data and process recipe. It validates mesh sizing, inlet/outlet/wall boundary conditions, units and geometry tags, and persists with native dependencies in .FCStd. No mesh generation or flow solver is claimed yet; this contract prepares the external/embedded CAE adapter layer.
 
+
+### Transient thermal conduction prototype
+
+A first transient thermal solver is now implemented in `WaxMold.transient_thermal_solver`. It supports linear tetrahedral meshes, homogeneous or explicit elementwise materials, sourced enthalpy and isotropic conductivity models, backward-Euler/Picard/PCG integration, fixed-temperature, heat-flux, convection, radiation and adiabatic boundaries. Thermal contacts are explicitly classified as perfect-bonded (conformal shared nodes), finite-resistance (duplicated coincident triangular faces with constant or temperature-dependent conductance), or undefined; undefined contacts are rejected before solving.
+
+Optional adaptive time integration uses one full backward-Euler step versus two half steps, a maximum scaled nodal temperature-error estimate, bounded safety-factor step control, rejection/retry, and explicit minimum/maximum step and attempt limits. The solver returns `computed_unvalidated`; temporal error control is not spatial error control or physical validation. Current limits include linear tetrahedra/triangles, isotropic conductivity, lumped capacity, conforming contacts, no mortar/gap-radiation model, and no independent or experimental benchmark. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/TESTING.md](docs/TESTING.md).
 
 ### Mesh artifact contract
 
