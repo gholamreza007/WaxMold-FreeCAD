@@ -32,6 +32,7 @@ class ThermalBoundaryKind(str, Enum):
     HEAT_FLUX = "heat_flux"
     CONVECTION = "convection"
     ADIABATIC = "adiabatic"
+    RADIATION = "radiation"
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,8 @@ class ThermalBoundary:
     heat_flux: Quantity = None
     heat_transfer_coefficient: Quantity = None
     ambient_temperature: Quantity = None
+    emissivity: float = None
+    radiative_temperature: Quantity = None
 
     def __post_init__(self):
         kind = self.kind if isinstance(self.kind, ThermalBoundaryKind) else ThermalBoundaryKind(self.kind)
@@ -141,8 +144,20 @@ class ThermalBoundary:
                 raise ValueError("Convection requires positive heat-transfer coefficient and ambient temperature.")
             if self.temperature is not None or self.heat_flux is not None:
                 raise ValueError("Convection boundary has conflicting thermal values.")
+        elif kind == ThermalBoundaryKind.RADIATION:
+            if (self.emissivity is None or not math.isfinite(float(self.emissivity))
+                    or not 0.0 < float(self.emissivity) <= 1.0
+                    or self.radiative_temperature is None
+                    or self.radiative_temperature.dimension != "temperature"
+                    or self.radiative_temperature.base_value <= 0.0):
+                raise ValueError("Radiation requires emissivity in (0, 1] and positive surroundings temperature.")
+            if any(v is not None for v in (self.temperature, self.heat_flux,
+                                           self.heat_transfer_coefficient, self.ambient_temperature)):
+                raise ValueError("Radiation boundary has conflicting thermal values.")
+            object.__setattr__(self, "emissivity", float(self.emissivity))
         elif any(v is not None for v in (self.temperature, self.heat_flux,
-                                         self.heat_transfer_coefficient, self.ambient_temperature)):
+                                         self.heat_transfer_coefficient, self.ambient_temperature,
+                                         self.emissivity, self.radiative_temperature)):
             raise ValueError("Adiabatic boundary must not carry thermal values.")
 
     def to_dict(self):
