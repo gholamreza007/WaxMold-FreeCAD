@@ -36,6 +36,8 @@ def _cg(matrix, rhs, tolerance=1e-10, max_iterations=None):
     rz = _dot(r, z)
     rhs_norm = math.sqrt(_dot(rhs, rhs))
     threshold = tolerance * max(rhs_norm, 1e-30)
+    if math.sqrt(_dot(r, r)) <= threshold:
+        return x, 0, math.sqrt(_dot(r, r))
     for iteration in range(1, max_iterations + 1):
         product = _matvec(matrix, direction)
         denominator = _dot(direction, product)
@@ -236,6 +238,10 @@ class TransientThermalSolver:
         time_step = time_step.base_value if isinstance(time_step, Quantity) else float(time_step)
         if not math.isfinite(end_time) or end_time <= 0 or not math.isfinite(time_step) or time_step <= 0:
             raise ValueError("End time and time step must be finite and positive SI seconds.")
+        if output_interval is not None:
+            output_interval = output_interval.base_value if isinstance(output_interval, Quantity) else float(output_interval)
+            if not math.isfinite(output_interval) or output_interval <= 0:
+                raise ValueError("Output interval must be finite and positive SI seconds.")
         initial = [self.initial_temperature[tag].base_value for tag in self.node_tags]
         temperatures = list(initial)
         fixed = {}
@@ -251,6 +257,7 @@ class TransientThermalSolver:
         energy_history = []
         time = 0.0
         step_count = 0
+        next_output = output_interval if output_interval is not None else None
         while time < end_time - max(1e-14, end_time * 1e-14):
             dt = min(time_step, end_time - time)
             old = list(temperatures)
@@ -293,7 +300,12 @@ class TransientThermalSolver:
                                    "picard_iterations": nonlinear_iteration,
                                    "cg_iterations": total_cg_iterations, "cg_residual": residual})
             step_count += 1
-            if output_interval is None or time >= end_time - 1e-14 or step_count == 1:
+            should_snapshot = output_interval is None or time >= end_time - max(1e-14, end_time * 1e-14)
+            if next_output is not None and time >= next_output - max(1e-14, end_time * 1e-14):
+                should_snapshot = True
+                while next_output <= time + max(1e-14, end_time * 1e-14):
+                    next_output += output_interval
+            if should_snapshot:
                 snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
         return {"status": "computed_unvalidated", "solver": "implicit_enthalpy_picard_pcg_linear_tet_v1",
                 "coordinate_unit_input": self.coordinate_unit, "coordinate_unit_internal": "m",
