@@ -376,6 +376,12 @@ def resolve_contact_surface_pairs_from_msh(
     resolved = resolve_contact_surface_pairs(
         surface_data, interfaces, surface_region_map, coordinate_unit,
         contact_conductance_models, contact_surface_group_map)
+    topology_by_interface = {}
+    for item in resolved:
+        topology_by_interface.setdefault(item["name"], set()).add(
+            set(item["face_a"]) == set(item["face_b"]))
+    if any(len(kinds) != 1 for kinds in topology_by_interface.values()):
+        raise ValueError("One contact interface cannot mix shared-node and duplicated-node triangles.")
     selected_groups = set()
     for interface in interfaces:
         selector = (contact_surface_group_map or {}).get(interface.name)
@@ -407,8 +413,7 @@ def resolve_contact_surface_pairs_from_msh(
                 same_node_interface = (
                     interface.contact_mode == "perfect_bonded"
                     or interface.contact_mode == "undefined"
-                    and set(surface_data["groups"][group_names[0]][0]["nodes"])
-                    == set(surface_data["groups"][group_names[1]][0]["nodes"]))
+                    and next(iter(topology_by_interface[interface.name])))
                 if same_node_interface:
                     owner_regions = [owner[1] for owner in owners]
                     if (len(owners) != 2 or owner_regions.count(interface.side_a_geometry_tag) != 1
