@@ -226,10 +226,12 @@ class MeshRepairCoordinator:
                 source_before, backend.name, backend.version,
                 warnings=("Backend does not support this repair request.",),
             )
-        result = backend.repair(request)
-        source_after = self._file_sha256(source_path)
-        if source_after != source_before:
-            raise RuntimeError("Repair backend modified the immutable source mesh.")
+        try:
+            result = backend.repair(request)
+        finally:
+            source_after = self._file_sha256(source_path)
+            if source_after != source_before:
+                raise RuntimeError("Repair backend modified the immutable source mesh.")
         if not isinstance(result, MeshRepairResult):
             raise TypeError("Backend must return MeshRepairResult.")
         if result.request_id != request.request_id:
