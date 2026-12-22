@@ -277,3 +277,6 @@ Gmsh backend tests use an API test double to verify the generation call sequence
 
 
 FreeCAD/Gmsh resolver tests use mock B-rep and OCC signatures to verify unique matching, ambiguity rejection, missing-object handling and positive explicit tolerance. These tests do not run FreeCAD or Gmsh; STEP import tolerance, OCC healing and real B-rep matching require a live integration test on representative parts.
+
+
+FreeCAD mesh-export tests use a Part exporter test double to verify unique-object export, output checksum/size, missing-object and stale-face rejection, checksum mismatch handling and overwrite protection. A live FreeCAD Part STEP export and subsequent Gmsh import/mesh run remain integration tests to execute in a FreeCAD installation.
