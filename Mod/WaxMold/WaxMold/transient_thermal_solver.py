@@ -190,7 +190,7 @@ class TransientThermalSolver:
                     matrix[i][j] = matrix[i].get(j, 0.0) + value
         return matrix
 
-    def _assemble_boundary(self, matrix, rhs, dt):
+    def _assemble_boundary(self, matrix, rhs):
         for face, area, condition in self.boundaries:
             kind = condition.kind
             if kind == ThermalBoundaryKind.ADIABATIC:
@@ -201,14 +201,14 @@ class TransientThermalSolver:
             if kind == ThermalBoundaryKind.HEAT_FLUX:
                 flux = condition.heat_flux.base_value
                 for i in ids:
-                    rhs[i] += dt * flux * area / 3.0
+                    rhs[i] += flux * area / 3.0
             elif kind == ThermalBoundaryKind.CONVECTION:
                 h = condition.heat_transfer_coefficient.base_value
                 ambient = condition.ambient_temperature.base_value
                 for a, i in enumerate(ids):
-                    rhs[i] += dt * h * ambient * area / 3.0
+                    rhs[i] += h * ambient * area / 3.0
                     for b, j in enumerate(ids):
-                        coefficient = dt * h * area * (2.0 if a == b else 1.0) / 12.0
+                        coefficient = h * area * (2.0 if a == b else 1.0) / 12.0
                         matrix[i][j] = matrix[i].get(j, 0.0) + coefficient
 
     def _apply_dirichlet(self, matrix, rhs, fixed):
@@ -277,7 +277,7 @@ class TransientThermalSolver:
                     mass_rate = self.node_mass[i] / dt
                     matrix[i][i] = matrix[i].get(i, 0.0) + mass_rate * cp
                     rhs[i] += mass_rate * (cp * t_iter - h_iter + h_old)
-                self._assemble_boundary(matrix, rhs, dt)
+                self._assemble_boundary(matrix, rhs)
                 self._apply_dirichlet(matrix, rhs, fixed)
                 candidate, cg_iterations, residual = _cg(matrix, rhs, self.cg_tolerance, self.cg_max_iterations)
                 total_cg_iterations += cg_iterations
