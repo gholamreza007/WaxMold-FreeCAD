@@ -42,7 +42,7 @@ class CavityMshAuditTests(unittest.TestCase):
 
     def test_missing_physical_mapping_rejected(self):
         path=self.write_mesh()
-        with self.assertRaisesRegex(ValueError,"mapping must cover"):
+        with self.assertRaisesRegex(ValueError,"mapping is required"):
             audit_cavity_regions_from_msh({"CavityA":1e-9/6},path,{},"mm",1e-3)
 
     def test_multiple_or_unmapped_physical_names_rejected(self):
