@@ -90,6 +90,19 @@ def _make_stock_local(stock_type, bounds, polygon_sides=6, custom_stock=None):
     raise ValueError("Unsupported mold stock type: {}".format(stock_type))
 
 
+def _orient_stock_to_world(stock_local, stock_type, rotation):
+    """Place generated local stock in world coordinates without moving custom stock.
+
+    Custom stock is selected as an already-positioned world-space CAD solid.
+    Generated stock is built in the pull-aligned local frame and must be rotated
+    back into the world frame.
+    """
+    if str(stock_type).strip().lower() == "custom":
+        return stock_local.copy()
+    return _copy_transform(
+        stock_local, App.Placement(App.Vector(0, 0, 0), rotation))
+
+
 def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
                                  pull_direction=(0, 0, 1), margin=20.0,
                                  plate_extra=20.0, minimum_piece_volume=1e-5,
@@ -109,8 +122,14 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     if not planes:
         raise ValueError("Select at least one parting-plane proposal.")
     margin, plate_extra = float(margin), float(plate_extra)
+    minimum_piece_volume = float(minimum_piece_volume)
+    if not all(math.isfinite(value) for value in
+               (margin, plate_extra, minimum_piece_volume)):
+        raise ValueError("Stock dimensions and minimum piece volume must be finite.")
     if margin <= 0 or plate_extra <= 0:
         raise ValueError("Stock margin and extra thickness must be greater than zero.")
+    if minimum_piece_volume < 0:
+        raise ValueError("Minimum piece volume cannot be negative.")
 
     axis = normalized(pull_direction)
     rotation = App.Rotation(App.Vector(0, 0, 1), axis)
@@ -125,12 +144,9 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     stock_local = _make_stock_local(
         stock_type, (x0, x1, y0, y1, z0, z1),
         polygon_sides=polygon_sides, custom_stock=custom_stock)
-    if str(stock_type).strip().lower() == "custom":
-        stock = _copy_transform(
-            stock_local, App.Placement(App.Vector(0, 0, 0), rotation.inverted()))
-    else:
-        stock = _copy_transform(
-            stock_local, App.Placement(App.Vector(0, 0, 0), rotation))
+    stock = _orient_stock_to_world(stock_local, stock_type, rotation)
+    if stock.isNull() or not stock.isValid() or len(stock.Solids) != 1:
+        raise ValueError("The final mold stock must be one valid solid.")
     extent = max(stock.BoundBox.DiagonalLength, 10.0)
 
     validated = [_valid_plane_object(item, pattern_obj) for item in planes]
@@ -228,11 +244,20 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     group.GeneratedBodyPieceCount = len(output_shapes)
     group.addProperty("App::PropertyInteger", "EffectiveStockSplitCount", "WaxMold")
     group.EffectiveStockSplitCount = split_count
+    group.addProperty("App::PropertyLength", "StockBoundingBoxX", "WaxMold")
+    group.StockBoundingBoxX = stock.BoundBox.XLength
+    group.addProperty("App::PropertyLength", "StockBoundingBoxY", "WaxMold")
+    group.StockBoundingBoxY = stock.BoundBox.YLength
+    group.addProperty("App::PropertyLength", "StockBoundingBoxZ", "WaxMold")
+    group.StockBoundingBoxZ = stock.BoundBox.ZLength
+    group.addProperty("App::PropertyVolume", "StockVolume", "WaxMold")
+    group.StockVolume = stock_volume
     group.addProperty("App::PropertyVolume", "GeneratedBodyVolume", "WaxMold")
     group.GeneratedBodyVolume = total_volume
     group.addProperty("App::PropertyString", "GenerationStatus", "WaxMold")
     group.GenerationStatus = (
-        "Planar multi-piece {} stock; inspect every interface and cavity before manufacture."
+        "Planar multi-piece {} stock; stock is one valid solid and volume is conserved. "
+        "Inspect every interface, cavity, clearance and opening path before manufacture."
         .format(str(stock_type).lower()))
 
     for index, shape in enumerate(output_shapes, 1):
