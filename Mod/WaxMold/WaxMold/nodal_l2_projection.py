@@ -88,7 +88,7 @@ class NodalL2ProjectionReport:
             "relative_linear_residual": self.relative_linear_residual,
             "iteration_count": self.iteration_count,
             "status": self.status,
-            "evidence_level": "consistent_l2_projection_exact_on_target_cells_contained_in_one_source_tetrahedron",
+            "evidence_level": "consistent_l2_projection_exact_on_linear_tetrahedron_intersection_subdomains",
         }
 
 
