@@ -1,11 +1,10 @@
 """Generate a tetrahedral volume mesh from one discrete repair shell.
 
-This is an experimental Gmsh adapter. It imports the validated shell into an
-isolated model, creates a discrete-surface parametrization, associates a
-discrete volume, asks Gmsh for a 3D mesh and writes an ASCII MSH artifact.
-The result is deliberately NOT marked validated: boundary conformity,
-element quality, and compatibility with the surrounding source mesh require
-separate independent checks.
+This experimental adapter imports a validated shell into an isolated Gmsh
+model, classifies it into parametrizable patches, creates a discrete volume,
+generates a 3D mesh and writes an ASCII MSH artifact. The result is never
+marked validated: boundary conformity and element quality require independent
+checks against the source mesh.
 """
 from dataclasses import dataclass
 import hashlib
@@ -69,9 +68,15 @@ class GmshDiscreteVolumeMesher:
                 digest.update(block)
         return digest.hexdigest()
 
+    @staticmethod
+    def _session_owns_gmsh_initialization(session):
+        return bool(getattr(session, "owns_initialization", False))
+
     def generate(self, repair_surface, node_coordinates, output_mesh_uri,
                  surface_entity_tag=1, volume_entity_tag=1,
-                 first_surface_element_tag=1, mesh_size_min=None,\n                 mesh_size_max=None, classification_angle_degrees=40.0,\n                 curve_angle_degrees=180.0):
+                 first_surface_element_tag=1, mesh_size_min=None,
+                 mesh_size_max=None, classification_angle_degrees=40.0,
+                 curve_angle_degrees=180.0):
         output_path = os.path.abspath(os.fspath(output_mesh_uri))
         if os.path.exists(output_path):
             raise FileExistsError(
@@ -87,39 +92,49 @@ class GmshDiscreteVolumeMesher:
         if (not math.isfinite(mesh_size_min) or not math.isfinite(mesh_size_max)
                 or mesh_size_min <= 0 or mesh_size_max < mesh_size_min):
             raise ValueError("Mesh size bounds must be finite, positive and ordered.")
+
         classification_angle_degrees = float(classification_angle_degrees)
         curve_angle_degrees = float(curve_angle_degrees)
-        if not (0 < classification_angle_degrees < 180):
+        if (not math.isfinite(classification_angle_degrees)
+                or not 0 < classification_angle_degrees < 180):
             raise ValueError("classification_angle_degrees must be between 0 and 180.")
-        if not (0 < curve_angle_degrees <= 180):
+        if (not math.isfinite(curve_angle_degrees)
+                or not 0 < curve_angle_degrees <= 180):
             raise ValueError("curve_angle_degrees must be in (0, 180].")
 
         gmsh = self.gmsh
-        option_names = ("Mesh.MshFileVersion", "Mesh.Binary",
-                        "Mesh.MeshSizeMin", "Mesh.MeshSizeMax")
+        option_names = (
+            "Mesh.MshFileVersion", "Mesh.Binary",
+            "Mesh.MeshSizeMin", "Mesh.MeshSizeMax",
+        )
         created_output = False
         try:
-            with self.session_factory(gmsh) as _session:
+            with self.session_factory(gmsh) as session:
                 previous_options = {}
-                if not self._session_owns_gmsh_initialization(_session):
+                if not self._session_owns_gmsh_initialization(session):
                     for name in option_names:
                         previous_options[name] = gmsh.option.getNumber(name)
                 try:
-                    surface = GmshDiscreteSurfaceAdapter(gmsh).import_surface(
+                    imported = GmshDiscreteSurfaceAdapter(gmsh).import_surface(
                         repair_surface, node_coordinates,
                         entity_tag=surface_entity_tag,
                         first_element_tag=first_surface_element_tag)
 
-                    # Split the imported shell into parametrizable patches.
-                    # The angle is an explicit geometric classification control.
+                    # Split the closed shell into patches suitable for
+                    # parametrization. Angles are explicit geometry controls.
                     gmsh.model.mesh.classifySurfaces(
-                        math.radians(classification_angle_degrees), True, True,
-                        math.radians(curve_angle_degrees))
+                        math.radians(classification_angle_degrees),
+                        True, True, math.radians(curve_angle_degrees))
+
                     boundary_surface_tags = tuple(sorted(
                         int(tag) for dim, tag in gmsh.model.getEntities(2)
                         if int(dim) == 2))
                     if not boundary_surface_tags:
-                        raise RuntimeError("Surface classification produced no boundary patches.")
+                        raise RuntimeError(
+                            "Surface classification produced no boundary patches.")
+
+                    # Create parametrizations for all classified discrete
+                    # curves and surfaces before asking for a volume mesh.
                     gmsh.model.mesh.createGeometry()
 
                     volume_input = {
@@ -144,14 +159,14 @@ class GmshDiscreteVolumeMesher:
                             element_types, element_tag_blocks, node_tag_blocks):
                         properties = gmsh.model.mesh.getElementProperties(
                             int(element_type))
-                        name = str(properties[0]).lower()
+                        element_name = str(properties[0]).lower()
                         dimension = int(properties[1])
                         nodes_per_element = int(properties[3])
                         if dimension != 3:
                             continue
                         if int(element_type) not in (4, 11):
                             unsupported_types.append(
-                                (int(element_type), name, nodes_per_element))
+                                (int(element_type), element_name, nodes_per_element))
                             continue
                         if nodes_per_element not in (4, 10):
                             raise ValueError(
@@ -178,8 +193,7 @@ class GmshDiscreteVolumeMesher:
                     for name, value in previous_options.items():
                         gmsh.option.setNumber(name, value)
 
-            # Re-read the artifact from disk after the temporary Gmsh model
-            # has been removed; do not trust in-memory generation metadata.
+            # Re-read the artifact after the temporary Gmsh model is removed.
             connectivity = self.connectivity_reader(output_path)
             if not isinstance(connectivity, dict) or len(connectivity) != tetra_count:
                 raise ValueError(
@@ -190,16 +204,16 @@ class GmshDiscreteVolumeMesher:
             if not actual_node_tags:
                 raise ValueError("Written MSH artifact has no tetrahedron node references.")
 
-            checksum = self._sha256(output_path)
             return GmshVolumeMeshResult(
-                output_path, checksum, int(volume.entity_tag),
+                output_path, self._sha256(output_path), int(volume.entity_tag),
                 int(boundary_surface_tags[0]), len(connectivity),
                 len(actual_node_tags), tuple(sorted(node_counts)),
                 "generated_unvalidated",
                 (
-                    "Gmsh classified the shell into parametrizable discrete patches and generated a 3D tetrahedral mesh.",
+                    "Gmsh classified the shell into discrete patches and generated a 3D tetrahedral mesh.",
                     "The MSH file was independently re-read after generation.",
-                    "Boundary conformity to the source mesh has not been measured.",\n                    "Mesh size bounds use the same coordinate unit as the imported shell.",
+                    "Boundary conformity to the source mesh has not been measured.",
+                    "Mesh size bounds use the same coordinate unit as the imported shell.",
                     "Element geometric quality and inversion checks remain pending.",
                     "No source mesh was modified or merged.",
                 ),
@@ -211,7 +225,3 @@ class GmshDiscreteVolumeMesher:
                 except OSError:
                     pass
             raise
-
-    @staticmethod
-    def _session_owns_gmsh_initialization(session):
-        return bool(getattr(session, "owns_initialization", False))
