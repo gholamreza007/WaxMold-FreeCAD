@@ -263,7 +263,7 @@ class GmshBackendTests(unittest.TestCase):
             req = make_request(internal_interface=True)
             resolved = {"Fluid": [21], "Inlet": [11], "Outlet": [12],
                         "Wall": [13], "Wax ceramic contact": [14]}
-            GmshMeshGenerator(gmsh).generate(
+            report = GmshMeshGenerator(gmsh).generate(
                 req, geometry, output, lambda api, request: resolved, "mm")
         self.assertIn((2, [14]), gmsh.model.groups)
         self.assertEqual(report.physical_group_manifest["Wax ceramic contact"]["role"],
