@@ -5017,10 +5017,13 @@ class AssessBoltedPlateLimitStatesCommand:
             bolt_av = ask("Effective bolt shear area across active shear planes (mm²):", 78.5)
             bolt_fy = ask("Bolt material yield strength (MPa):", 640.0)
             bolt_fu = ask("Bolt material ultimate strength (MPa):", 800.0)
+            washer_d = ask("Washer or bolt-head effective bearing diameter (mm):", 18.0)
+            thread_area = ask("Effective engaged-thread stripping shear area (mm²):", 90.0)
+            thread_fu = ask("Internal threaded-member ultimate strength (MPa):", 400.0)
             result = assess_bolted_plate_complete_limit_states(
                 bolts, width, thickness, hole, count, edge, fy, fu,
                 block_agv, block_anv, block_ant, bolt_at, bolt_av,
-                bolt_fy, bolt_fu, factor)
+                bolt_fy, bolt_fu, washer_d, thread_area, thread_fu, factor)
             obj = create_plate_limit_state_assessment_object(
                 App.ActiveDocument, source, result)
             report = [
@@ -5040,6 +5043,9 @@ class AssessBoltedPlateLimitStatesCommand:
                 "Block shear utilization: {:.3f}".format(result["block_shear"]["utilization"]),
                 "Hole elastic Kt: {:.3f}".format(result["finite_width_hole_stress_concentration"]["elastic_stress_concentration_factor"]),
                 "Peak bolt tension/shear interaction: {:.3f}".format(result["maximum_bolt_tension_shear_interaction"]),
+                "Thread stripping utilization: {:.3f}".format(result["maximum_thread_stripping_utilization"]),
+                "Plate pull-through utilization: {:.3f}".format(result["maximum_plate_pullthrough_utilization"]),
+                "Washer bearing utilization: {:.3f}".format(result["maximum_washer_bearing_utilization"]),
                 "Assessment object: {}".format(obj.Name),
                 result["limitations"]
             ]
