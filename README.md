@@ -107,3 +107,8 @@ Material entries can also be stored inside a FreeCAD project: `WaxMold.freecad_p
 ### Wax injection process model (initial data contract)
 
 WaxMold now includes `WaxProcessRecipe` and `ProcessParameter` for traceable wax-injection cycle definitions. Settings are unit-checked and retain provenance, data status, uncertainty and optional operating ranges. Drafts can be incomplete and explicitly report missing required settings. Recipes can be saved into a FreeCAD project and linked to material records. This is process-data management only; it does not yet simulate wax flow, heat transfer, air traps, solidification or ejection.
+
+
+### Parametric wax-feed network (geometry contract)
+
+The new WaxMold.feed_network module models branched sprue/runner/gate/vent networks with explicit coordinate units, 3D polylines, constant or variable circular/rectangular/trapezoidal cross-sections, geometric volume accounting and connectivity diagnostics. Feed networks persist in FreeCAD projects and can link to material records. The reported volumes and hydraulic diameters are geometric screening quantities only; no mold-filling or pressure-drop simulation is claimed.
