@@ -14,6 +14,7 @@ from .mesh_model import (
 from .mesh_adapter import MeshGenerationRequest, RegionRole
 from .mesh_geometry_quality import validate_tetrahedral_geometry
 from .mesh_defect_localization import localize_tetrahedral_defects
+from .mesh_diagnostics_store import write_mesh_diagnostics
 from .mesh_validation import (
     MeshValidationCriteria, validate_tetrahedral_connectivity,
 )
@@ -27,6 +28,8 @@ class GmshGenerationReport:
     defect_report: dict = field(default_factory=dict)
     node_coordinates: dict = field(default_factory=dict)
     element_connectivity: dict = field(default_factory=dict)
+    diagnostics_uri: str = ""
+    diagnostics_checksum_sha256: str = ""
 
 
 class GmshMeshGenerator:
@@ -264,12 +267,23 @@ class GmshMeshGenerator:
                     "validation_scope": "tetrahedral_connectivity_and_gmsh_sicn_screening",
                 },
             )
-            return GmshGenerationReport(
+            report = GmshGenerationReport(
                 artifact=artifact, physical_group_tags=group_tags,
                 gmsh_version=str(gmsh.option.getString("General.Version")),
                 defect_report=defect_report.to_dict(),
                 node_coordinates=coordinates,
                 element_connectivity=connectivity_by_tag,
+            )
+            sidecar = write_mesh_diagnostics(
+                report, os.path.abspath(output_path) + ".diagnostics.json.gz")
+            return GmshGenerationReport(
+                artifact=artifact, physical_group_tags=group_tags,
+                gmsh_version=report.gmsh_version,
+                defect_report=report.defect_report,
+                node_coordinates=report.node_coordinates,
+                element_connectivity=report.element_connectivity,
+                diagnostics_uri=sidecar["uri"],
+                diagnostics_checksum_sha256=sidecar["checksum_sha256"],
             )
         finally:
             if not was_initialized and gmsh.isInitialized():
