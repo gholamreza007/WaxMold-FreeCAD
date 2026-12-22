@@ -165,10 +165,10 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
 
     def _append_field_sections(self):
         with open(self.source, "a", encoding="ascii") as stream:
-            stream.write("\\n$NodeData\\n1\\n\\"Temperature\\"\\n1\\n0.0\\n3\\n0\\n1\\n5\\n")
-            stream.write("1 100\\n2 110\\n3 120\\n4 130\\n6 90\\n$EndNodeData\\n")
-            stream.write("$ElementData\\n1\\n\\"Pressure\\"\\n1\\n0.0\\n3\\n0\\n1\\n2\\n")
-            stream.write("100 5.0\\n101 6.0\\n$EndElementData\\n")
+            stream.write("\n$NodeData\n1\n\"Temperature\"\n1\n0.0\n3\n0\n1\n5\n")
+            stream.write("1 100\n2 110\n3 120\n4 130\n6 90\n$EndNodeData\n")
+            stream.write("$ElementData\n1\n\"Pressure\"\n1\n0.0\n3\n0\n1\n2\n")
+            stream.write("100 5.0\n101 6.0\n$EndElementData\n")
 
     def test_field_data_requires_explicit_transfer_provider(self):
         self._append_field_sections()
