@@ -102,7 +102,7 @@ class MshFieldDataTests(unittest.TestCase):
 
     def test_element_node_data_is_rejected_not_silently_dropped(self):
         with open(self.path, "a", encoding="ascii") as stream:
-            stream.write("$ElementNodeData\\n0\\n0\\n3\\n0\\n1\\n0\\n$EndElementNodeData\\n")
+            stream.write("$ElementNodeData\n0\n0\n3\n0\n1\n0\n$EndElementNodeData\n")
         with self.assertRaisesRegex(NotImplementedError, "ElementNodeData"):
             read_msh_field_data(self.path)
 
