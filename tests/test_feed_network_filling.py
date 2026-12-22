@@ -358,7 +358,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
     def test_sealed_gas_compression_cannot_be_combined_with_vent_path_solver(self):
         net, sid = straight()
         path = VentPath("vent", (VentDuct(
-            "duct", Quantity(1, "m"), circle(10)),))
+            Quantity(1, "m"), Quantity(10, "mm")),))
         with self.assertRaisesRegex(ValueError, "cannot yet be combined"):
             simulate_feed_network_filling(
                 net, wax(), {sid: Quantity(60, "degC")}, Quantity(900, "kg/m3"),
