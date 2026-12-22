@@ -317,6 +317,59 @@ class FeedNetworkFillingTests(unittest.TestCase):
                 {"B": Quantity(0, "Pa")}, maximum_rheology_iterations=1,
                 rheology_tolerance=1e-14, rheology_relaxation=0.5)
 
+    def test_sealed_gas_pressure_feedback_detects_air_lock(self):
+        nodes = [
+            FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet"),
+            FeedNode("Fast branch", (0, 0, 50), node_id="B"),
+            FeedNode("Slow branch", (50, 0, 0), node_id="C"),
+            FeedNode("Common vent", (0, 0, 100), node_id="D", role="vent"),
+        ]
+        segments = [
+            FeedSegment("Fast inlet", "runner", "A", "B",
+                        [(0, 0, 0), (0, 0, 50)], [circle(10)]),
+            FeedSegment("Slow inlet", "runner", "A", "C",
+                        [(0, 0, 0), (50, 0, 0)], [circle(5)]),
+            FeedSegment("Fast outlet", "runner", "B", "D",
+                        [(0, 0, 50), (0, 0, 100)], [circle(10)]),
+            FeedSegment("Slow outlet", "runner", "C", "D",
+                        [(50, 0, 0), (0, 0, 100)], [circle(5)]),
+        ]
+        net = FeedNetwork("Converging branches", nodes, segments)
+        temperatures = {sid: Quantity(60, "degC") for sid in net.segments}
+        with self.assertRaisesRegex(RuntimeError, "Sealed-gas air lock"):
+            simulate_feed_network_filling(
+                net, wax(), temperatures, Quantity(900, "kg/m3"),
+                {"A": Quantity(100, "Pa")}, {"D": Quantity(0, "Pa")},
+                maximum_time_step_s=0.05,
+                gas_compartment_compression=True,
+                gas_temperature=Quantity(293.15, "K"),
+                gas_specific_gas_constant=287.05,
+                gas_outlet_absolute_pressure=Quantity(101325, "Pa"),
+                maximum_gas_volume_fraction_change=0.02)
+
+    def test_sealed_gas_compression_requires_explicit_absolute_state(self):
+        net, _ = straight()
+        with self.assertRaisesRegex(TypeError, "absolute gas_temperature"):
+            simulate_feed_network_filling(
+                net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
+                Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
+                {"B": Quantity(0, "Pa")}, gas_compartment_compression=True)
+
+    def test_sealed_gas_compression_cannot_be_combined_with_vent_path_solver(self):
+        net, sid = straight()
+        path = VentPath("vent", (VentDuct(
+            "duct", Quantity(1, "m"), circle(10)),))
+        with self.assertRaisesRegex(ValueError, "cannot yet be combined"):
+            simulate_feed_network_filling(
+                net, wax(), {sid: Quantity(60, "degC")}, Quantity(900, "kg/m3"),
+                {"A": Quantity(100, "Pa")}, {"B": Quantity(0, "Pa")},
+                vent_paths_by_front={sid: (path,)},
+                gas_dynamic_viscosity=Quantity(1.8e-5, "Pa.s"),
+                gas_temperature=Quantity(293.15, "K"),
+                gas_specific_gas_constant=287.05,
+                gas_outlet_absolute_pressure=Quantity(101325, "Pa"),
+                gas_compartment_compression=True)
+
     def test_laminar_validity_is_checked_at_every_time_step(self):
         net, _ = straight()
         with self.assertRaisesRegex(ValueError, "Reynolds number >= 2000"):
