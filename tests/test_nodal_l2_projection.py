@@ -53,11 +53,11 @@ class NodalL2ProjectionTests(unittest.TestCase):
         source_elements = {10:(1,2,3,4), 11:(1,3,2,5)}
         field = MshFieldDataset("NodeData", ("u",), (0.0,), (0,1,5),
                                 {tag:(float(tag),) for tag in source_nodes})
-        target_nodes = dict(source_nodes, **{7:(0.2,0.2,0.0)})
-        target_elements = {20:(7,1,2,4)}
+        target_nodes = dict(source_nodes, **{7:(0.2,0.2,0.2)})
+        target_elements = {20:(7,1,2,5)}
         with self.assertRaisesRegex(NotImplementedError, "contained in exactly one"):
             project_nodal_l2(field, [7], source_nodes, source_elements,
-                             target_nodes, target_elements, constrained_node_tags=[1,2,4])
+                             target_nodes, target_elements, constrained_node_tags=[1,2,5])
 
     def test_rejects_quadratic_target_cells(self):
         with self.assertRaisesRegex(ValueError, "linear four-node"):
