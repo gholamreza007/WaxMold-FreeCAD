@@ -143,3 +143,101 @@ class GmshMshSurfaceRegionReader:
         if not groups:
             raise ValueError("MSH contains no named linear triangular surface groups.")
         return {"groups": groups, "coordinates": coordinates}
+
+
+_LENGTH_TO_M = {"m": 1.0, "cm": 1e-2, "mm": 1e-3, "um": 1e-6, "in": 0.0254}
+
+
+def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_region_map,
+                                   coordinate_unit, contact_conductance_models=None):
+    """Resolve two named surface groups into coincident duplicate-node solver faces.
+
+    physical_region_map maps exact MSH Physical Group names to geometry-region IDs.
+    Every triangle on either contact side must have exactly one geometric counterpart.
+    """
+    from .thermal_analysis_contract import ThermalContactInterface
+    if coordinate_unit not in _LENGTH_TO_M:
+        raise ValueError("Unsupported coordinate unit for contact surface resolution.")
+    if not isinstance(surface_data, dict) or not isinstance(surface_data.get("groups"), dict):
+        raise TypeError("surface_data must come from GmshMshSurfaceRegionReader.")
+    groups = surface_data["groups"]
+    coordinates = surface_data.get("coordinates", {})
+    if not isinstance(physical_region_map, dict) or not physical_region_map:
+        raise ValueError("Explicit physical-name to geometry-region mapping is required.")
+    region_to_names = {}
+    for name, region in physical_region_map.items():
+        if not str(name).strip() or not str(region).strip():
+            raise ValueError("Physical names and geometry-region IDs must be non-empty.")
+        region_to_names.setdefault(str(region), []).append(str(name))
+    models = contact_conductance_models or {}
+    scale = _LENGTH_TO_M[coordinate_unit]
+
+    def xyz(node):
+        if node not in coordinates:
+            raise ValueError("Contact surface references a missing mesh node.")
+        return tuple(float(v) * scale for v in coordinates[node])
+
+    def match(a, b, tolerance):
+        remaining = list(b)
+        for node_a in a:
+            point_a = xyz(node_a)
+            candidates = [node_b for node_b in remaining
+                          if math.dist(point_a, xyz(node_b)) <= tolerance]
+            if len(candidates) != 1:
+                return None
+            remaining.remove(candidates[0])
+        return tuple(remaining) if not remaining else ()
+
+    resolved = []
+    used_group_pairs = set()
+    for interface in contact_interfaces:
+        if not isinstance(interface, ThermalContactInterface):
+            raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
+        names_a = region_to_names.get(interface.side_a_geometry_tag, [])
+        names_b = region_to_names.get(interface.side_b_geometry_tag, [])
+        if len(names_a) != 1 or len(names_b) != 1:
+            raise ValueError("Each contact side must map to exactly one named MSH surface group.")
+        name_a, name_b = names_a[0], names_b[0]
+        if name_a not in groups or name_b not in groups:
+            raise ValueError("A declared contact surface group is absent from the MSH artifact.")
+        group_key = tuple(sorted((name_a, name_b)))
+        if group_key in used_group_pairs:
+            raise ValueError("Duplicate contact interface references the same surface groups.")
+        used_group_pairs.add(group_key)
+        triangles_a, triangles_b = groups[name_a], groups[name_b]
+        if not triangles_a or len(triangles_a) != len(triangles_b):
+            raise ValueError("Contact surface groups must contain equal non-zero triangle counts.")
+        tolerance = interface.coordinate_tolerance.base_value
+        unmatched = list(triangles_b)
+        for triangle_a in triangles_a:
+            nodes_a = tuple(triangle_a["nodes"])
+            candidates = []
+            for triangle_b in unmatched:
+                nodes_b = tuple(triangle_b["nodes"])
+                if len(set(nodes_a)) != 3 or len(set(nodes_b)) != 3:
+                    raise ValueError("Contact triangles must have three distinct node tags.")
+                mapping = match(nodes_a, nodes_b, tolerance)
+                if mapping == ():
+                    candidates.append((triangle_b, nodes_b))
+                elif mapping is not None:
+                    candidates.append((triangle_b, nodes_b))
+            if len(candidates) != 1:
+                raise ValueError("Contact triangle must have exactly one coincident counterpart.")
+            triangle_b, nodes_b = candidates[0]
+            unmatched.remove(triangle_b)
+            conductance = interface.conductance
+            if interface.conductance_model_id:
+                if interface.conductance_model_id not in models:
+                    raise KeyError("Missing contact conductance model: " + interface.conductance_model_id)
+                conductance = models[interface.conductance_model_id]
+            if conductance is None:
+                raise ValueError("Resolved contact requires a conductance value or model.")
+            resolved.append({"name": interface.name, "face_a": nodes_a, "face_b": nodes_b,
+                             "conductance": conductance,
+                             "coordinate_tolerance_m": tolerance,
+                             "surface_group_a": name_a, "surface_group_b": name_b,
+                             "element_tag_a": triangle_a["element_tag"],
+                             "element_tag_b": triangle_b["element_tag"]})
+        if unmatched:
+            raise ValueError("Unmatched triangles remain on the second contact surface.")
+    return resolved
