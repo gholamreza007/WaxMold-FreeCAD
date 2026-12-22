@@ -389,8 +389,8 @@ def simulate_feed_network_filling(
                      for node, flow in source_flows.items()},
                     gas_dynamic_viscosity, gas_temperature, gas_r,
                     gas_outlet_absolute_pressure,
-                    pressure_tolerance_Pa=min(gas_tol, 1e-7),
-                    maximum_iterations=max(200, maximum_gas_coupling_iterations))
+                    pressure_tolerance_Pa=min(gas_tol, 1e-9),
+                    maximum_iterations=max(500, maximum_gas_coupling_iterations))
                 outlet_abs = gas_outlet_absolute_pressure.to("Pa").value
                 target_pressures = {
                     sid: ambient + (
@@ -435,8 +435,8 @@ def simulate_feed_network_filling(
                          for node, flow in verified_sources.items()},
                         gas_dynamic_viscosity, gas_temperature, gas_r,
                         gas_outlet_absolute_pressure,
-                        pressure_tolerance_Pa=min(gas_tol, 1e-7),
-                        maximum_iterations=max(200, maximum_gas_coupling_iterations))
+                        pressure_tolerance_Pa=min(gas_tol, 1e-9),
+                        maximum_iterations=max(500, maximum_gas_coupling_iterations))
                     verification_error = max(
                         abs(ambient + (
                             gas_result.node_absolute_pressures_Pa[
