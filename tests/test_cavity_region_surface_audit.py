@@ -61,6 +61,15 @@ class RegionalSurfaceAuditTests(unittest.TestCase):
             self.run_audit(self.fixture(),mapping={})
         with self.assertRaisesRegex(ValueError,"group is missing"):
             self.run_audit(self.fixture(),mapping={"Missing":"cavity-1"})
+    def test_rejects_geometrically_coincident_but_detached_surface_triangle(self):
+        payload=MSH.replace("$Nodes\n4\n","$Nodes\n5\n").replace("4 0 0 1\n$EndNodes","4 0 0 1\n5 0 1 0\n$EndNodes").replace("101 2 2 11 31 1 2 3","101 2 2 11 31 1 2 5")
+        with self.assertRaisesRegex(ValueError,"external face of exactly one tetrahedron"):
+            self.run_audit(self.fixture(payload))
+    def test_rejects_surface_owned_by_wrong_physical_volume_region(self):
+        with self.assertRaisesRegex(ValueError,"external face of exactly one tetrahedron"):
+            audit_cavity_region_surfaces_from_msh(self.fixture(),Doc(Shape()),
+                {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity"},"mm",1e-9,0.01,
+                {"Cavity Volume":"other-region"})
     def test_checks_mesh_checksum(self):
         with self.assertRaisesRegex(ValueError,"checksum"): self.run_audit(self.fixture(),checksum="0"*64)
     def test_rejects_missing_cad_object(self):
