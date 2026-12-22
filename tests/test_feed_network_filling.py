@@ -99,6 +99,11 @@ class FeedNetworkFillingTests(unittest.TestCase):
         self.assertAlmostEqual(result.volume_balance_residual_m3, 0.0,
                                delta=1e-14)
         self.assertGreater(len(result.time_history), 1)
+        final_history = result.time_history[-1]
+        self.assertAlmostEqual(
+            final_history["gas_compartment_topology"][
+                "total_residual_gas_volume_m3"], 0.0, delta=1e-15)
+        self.assertEqual(final_history["fill_fractions"][sid], 1.0)
 
     def test_parallel_branches_split_flow_and_finish_together(self):
         net = branch()
