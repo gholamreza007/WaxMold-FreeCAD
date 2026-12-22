@@ -74,6 +74,7 @@ class GmshMshSurfaceRegionReader:
                 raise ValueError("MSH 4.x node counts mismatch.")
 
         groups = {}
+        seen_element_tags = set()
         element_rows = _required(sections, "Elements")
         if version == 2:
             if not element_rows:
@@ -86,6 +87,9 @@ class GmshMshSurfaceRegionReader:
                 if len(fields) < 3:
                     raise ValueError("Malformed MSH 2.x element.")
                 tag, element_type, tag_count = map(int, fields[:3])
+                if tag <= 0 or tag in seen_element_tags:
+                    raise ValueError("Invalid or duplicate MSH element tag.")
+                seen_element_tags.add(tag)
                 if tag_count < 0 or len(fields) < 3 + tag_count:
                     raise ValueError("Malformed MSH element tags.")
                 if element_type not in _TRIANGLE_NODE_COUNTS:
@@ -127,6 +131,12 @@ class GmshMshSurfaceRegionReader:
                         raise ValueError("Truncated MSH 4.x element block.")
                     fields = rows[cursor].split()
                     cursor += 1
+                    if not fields:
+                        raise ValueError("Empty MSH 4.x element record.")
+                    element_tag = int(fields[0])
+                    if element_tag <= 0 or element_tag in seen_element_tags:
+                        raise ValueError("Invalid or duplicate MSH element tag.")
+                    seen_element_tags.add(element_tag)
                     if dim == 2 and etype == 2:
                         if len(fields) != 4:
                             raise ValueError("Malformed MSH 4.x triangle.")
@@ -142,6 +152,16 @@ class GmshMshSurfaceRegionReader:
                 raise ValueError("MSH 4.x element counts mismatch.")
         if not groups:
             raise ValueError("MSH contains no named linear triangular surface groups.")
+        for name, triangles in groups.items():
+            seen_faces = set()
+            seen_tags = set()
+            for triangle in triangles:
+                nodes = tuple(triangle["nodes"])
+                canonical = tuple(sorted(nodes))
+                if len(set(nodes)) != 3 or canonical in seen_faces or triangle["element_tag"] in seen_tags:
+                    raise ValueError("Physical surface group contains duplicate or invalid triangles: " + name)
+                seen_faces.add(canonical)
+                seen_tags.add(triangle["element_tag"])
         return {"groups": groups, "coordinates": coordinates}
 
 
