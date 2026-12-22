@@ -88,3 +88,6 @@ Run the pure-Python tests with:
 ```bash
 python -m unittest discover -s tests -p "test_*.py" -v
 ```
+
+
+The shared core also includes a versioned project data model with stable IDs, object revisions, JSON serialization and reference-integrity checks, plus unit definitions for common casting and thermal calculations. Project persistence inside FreeCAD documents and automatic schema migration are still planned.
