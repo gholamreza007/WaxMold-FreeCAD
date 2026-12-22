@@ -60,6 +60,8 @@ try:
             Quantity(2.0, "mm"), Quantity(0.5, "mm"),
             growth_rate=1.3, element_order=1,
             curvature_refinement=True,
+            local_refinement_size=Quantity(0.25, "mm"),
+            local_refinement_distance=Quantity(2.0, "mm"),
         ),
         regions,
     )
@@ -89,6 +91,7 @@ try:
     print("NODES:", report.artifact.node_count)
     print("VOLUME_ELEMENTS:", report.artifact.element_count)
     print("PHYSICAL_GROUPS:", report.physical_group_tags)
+    print("LOCAL_REFINEMENT:", report.artifact.metadata["local_refinement_applied"])
     print("GMSH_VERSION:", report.gmsh_version)
 except Exception:
     print("WAXMOLD_GMSH_LIVE_TEST: FAIL")
