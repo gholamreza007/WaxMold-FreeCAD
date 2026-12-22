@@ -86,7 +86,7 @@ class GmshDiscreteVolumeTests(unittest.TestCase):
 
     def test_rejects_missing_surface_entity(self):
         self.model.entities = []
-        with self.assertRaisesRegex(ValueError, "does not exist"):
+        with self.assertRaisesRegex(ValueError, "do not exist"):
             self.adapter.create_volume_boundary(self.surface)
 
     def test_rejects_duplicate_requested_volume_tag(self):
