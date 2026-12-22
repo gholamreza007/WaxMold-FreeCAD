@@ -96,6 +96,48 @@ class TransientThermalContractTests(unittest.TestCase):
         self.assertEqual(clone.contact_interfaces[0].side_b_geometry_tag,"b")
         self.assertEqual(clone.contact_interfaces[2].side_a_geometry_tag,"a")
 
+    def test_contact_modes_distinguish_perfect_finite_and_undefined(self):
+        perfect=ThermalContactInterface("perfect","a","b",Quantity(1e-6,"m"),
+            side_a_surface_group="A",side_b_surface_group="B",
+            contact_mode="perfect_bonded")
+        undefined=ThermalContactInterface("undefined","a","b",Quantity(1e-6,"m"),
+            side_a_surface_group="A2",side_b_surface_group="B2",
+            contact_mode="undefined")
+        finite=ThermalContactInterface("finite","a","b",Quantity(1e-6,"m"),
+            conductance=Quantity(200,"W/(m2.K)"))
+        self.assertEqual(ThermalContactInterface.from_dict(perfect.to_dict()).contact_mode,
+                         "perfect_bonded")
+        self.assertEqual(ThermalContactInterface.from_dict(undefined.to_dict()).contact_mode,
+                         "undefined")
+        self.assertEqual(ThermalContactInterface.from_dict(finite.to_dict()).contact_mode,
+                         "finite_resistance")
+        with self.assertRaisesRegex(ValueError,"cannot carry a conductance"):
+            ThermalContactInterface("bad","a","b",Quantity(1e-6,"m"),
+                conductance=Quantity(200,"W/(m2.K)"),contact_mode="perfect_bonded")
+        with self.assertRaisesRegex(ValueError,"exactly one conductance"):
+            ThermalContactInterface("bad","a","b",Quantity(1e-6,"m"),
+                contact_mode="finite_resistance")
+
+    def test_adaptive_time_control_round_trip_and_bounds(self):
+        base=self.make_request().to_dict()
+        base["time_control"].update({
+            "adaptive":True,
+            "minimum_time_step":Quantity(0.01,"s").to_dict(),
+            "maximum_time_step":Quantity(2,"s").to_dict(),
+            "absolute_temperature_tolerance":Quantity(0.005,"K").to_dict(),
+            "relative_temperature_tolerance":2e-4,
+            "safety_factor":0.85,"maximum_growth":1.8,
+            "minimum_shrink":0.25,"maximum_rejections":8,"maximum_steps":5000})
+        clone=TransientThermalAnalysisRequest.from_dict(base)
+        self.assertEqual(TransientThermalAnalysisRequest.from_json(clone.to_json()).to_dict(),
+                         clone.to_dict())
+        self.assertTrue(clone.time_control.adaptive)
+        self.assertEqual(clone.time_control.maximum_steps,5000)
+        bad=clone.to_dict()
+        bad["time_control"]["minimum_shrink"]=1.0
+        with self.assertRaises(ValueError):
+            TransientThermalAnalysisRequest.from_dict(bad)
+
     def test_rejects_bad_mesh_checksum_and_unit(self):
         base = self.make_request().to_dict()
         base["mesh_checksum_sha256"] = "bad"
