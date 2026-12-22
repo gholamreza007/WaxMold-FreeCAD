@@ -14,6 +14,7 @@ from WaxMold.engineering_data import DataStatus
 from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
 from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel, RheologyModelType
 from WaxMold.feed_network_filling import simulate_feed_network_filling
+from WaxMold.gas_venting import VentDuct, VentPath
 
 
 def circle(diameter_mm):
@@ -118,6 +119,44 @@ class FeedNetworkFillingTests(unittest.TestCase):
             delta = (current["fill_fractions"][sid] -
                      previous["fill_fractions"][sid])
             self.assertLessEqual(delta, 0.0500000001)
+
+    def test_finite_compressible_vent_backpressure_couples_to_wax_front(self):
+        net, sid = straight()
+        vent_path = VentPath("vent-" + sid, (
+            VentDuct(Quantity(1, "mm"), Quantity(0.1, "mm")),))
+        result = simulate_feed_network_filling(
+            net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
+            Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
+            {"B": Quantity(0, "Pa")},
+            maximum_time_step_s=0.5,
+            vent_paths_by_front={sid: (vent_path,)},
+            gas_dynamic_viscosity=Quantity(1.8e-5, "Pa.s"),
+            gas_temperature=Quantity(293.15, "K"),
+            gas_specific_gas_constant=287.05,
+            gas_outlet_absolute_pressure=Quantity(101325, "Pa"),
+        )
+        self.assertGreater(result.front_gas_pressures_Pa[sid], 0.0)
+        self.assertGreater(result.gas_coupling_iterations, 0)
+        self.assertGreater(result.total_fill_time_s, 0.0)
+        self.assertEqual(
+            result.provenance["gas_outlet_absolute_pressure"]["value"], 101325)
+        self.assertTrue(any(
+            item["gas_coupling_iterations"] > 0
+            for item in result.time_history))
+
+    def test_finite_venting_requires_explicit_absolute_outlet_pressure(self):
+        net, sid = straight()
+        path = VentPath("vent", (
+            VentDuct(Quantity(1, "mm"), Quantity(1, "mm")),))
+        with self.assertRaisesRegex(TypeError, "absolute outlet pressure"):
+            simulate_feed_network_filling(
+                net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
+                Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
+                {"B": Quantity(0, "Pa")},
+                vent_paths_by_front={sid: (path,)},
+                gas_dynamic_viscosity=Quantity(1.8e-5, "Pa.s"),
+                gas_temperature=Quantity(293.15, "K"),
+                gas_specific_gas_constant=287.05)
 
     def test_rejects_apparent_viscosity_surface(self):
         net, _ = straight()
