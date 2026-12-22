@@ -42,7 +42,7 @@ def wax_surface():
                           Quantity(1, "1/s")),
             RheologyPoint(Quantity(temperature, "degC"), Quantity(high, "Pa.s"),
                           "Measured rheometer surface", DataStatus.MEASURED,
-                          Quantity(1000, "1/s")),
+                          Quantity(1000000, "1/s")),
         ])
     return WaxRheologyModel(
         "Shear-thinning wax", "wax-shear-test",
@@ -210,7 +210,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
                 gas_temperature=Quantity(293.15, "K"),
                 gas_specific_gas_constant=287.05)
 
-    def test_rejects_apparent_viscosity_surface(self):
+    def test_apparent_viscosity_extrapolation_is_rejected(self):
         net, _ = straight()
         model = WaxRheologyModel(
             "Apparent", "wax-test", RheologyModelType.APPARENT_VISCOSITY_SURFACE,
@@ -224,7 +224,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
                 RheologyPoint(Quantity(80, "degC"), Quantity(0.4, "Pa.s"),
                               "Measured", DataStatus.MEASURED, Quantity(100, "1/s")),
             ])
-        with self.assertRaisesRegex(NotImplementedError, "Newtonian"):
+        with self.assertRaisesRegex(ValueError, "outside supplied data range"):
             simulate_feed_network_filling(
                 net, model, {sid: Quantity(60, "degC") for sid in net.segments},
                 Quantity(900, "kg/m3"), {"A": Quantity(100, "kPa")},
