@@ -12,6 +12,7 @@ from .feed_network_flow import _segment_geometry, _solve_dense
 from .units import Quantity
 from .wax_rheology import RheologyModelType
 from .gas_venting import VentPath, solve_isothermal_vent_network
+from .gas_vent_network import GasVentNetwork, solve_shared_gas_vent_network
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class FeedNetworkFillingResult:
     front_gas_pressures_Pa: dict
     front_gas_path_flows_m3_s: dict
     gas_coupling_iterations: int
+    shared_gas_network_diagnostics: dict
 
     def to_dict(self):
         return {
@@ -58,6 +60,7 @@ class FeedNetworkFillingResult:
             "front_gas_path_flows_m3_s": {
                 sid: dict(values) for sid, values in self.front_gas_path_flows_m3_s.items()},
             "gas_coupling_iterations": self.gas_coupling_iterations,
+            "shared_gas_network_diagnostics": dict(self.shared_gas_network_diagnostics),
             "evidence": "quasi_steady_1d_wax_front_with_optional_compressible_vent_coupling_screening_not_cavity_3d_cfd",
         }
 
@@ -181,7 +184,8 @@ def simulate_feed_network_filling(
         gas_dynamic_viscosity=None, gas_temperature=None,
         gas_specific_gas_constant=None, gas_outlet_absolute_pressure=None,
         vent_pressure_tolerance_Pa=1e-3,
-        maximum_gas_coupling_iterations=50):
+        maximum_gas_coupling_iterations=50, shared_gas_vent_network=None,
+        front_gas_node_by_segment=None):
     """Advance wax fronts through a directed, vented feed network.
 
     inlet_pressures and vent_pressures map node IDs to pressure Quantities.
@@ -237,6 +241,10 @@ def simulate_feed_network_filling(
     if isinstance(maximum_steps, bool) or not isinstance(maximum_steps, int) or maximum_steps < 1:
         raise ValueError("maximum_steps must be a positive integer.")
     finite_venting = vent_paths_by_front is not None
+    shared_venting = shared_gas_vent_network is not None
+    if finite_venting and shared_venting:
+        raise ValueError("Choose independent per-front vent paths or one shared gas network, not both.")
+    gas_coupling_enabled = finite_venting or shared_venting
     if finite_venting:
         if set(vent_paths_by_front) != set(network.segments):
             raise ValueError("Vent-path map must cover every feed segment exactly.")
@@ -245,6 +253,16 @@ def simulate_feed_network_filling(
         if any(not paths or any(not isinstance(path, VentPath) for path in paths)
                for paths in vent_paths_by_front.values()):
             raise ValueError("Every feed segment requires one or more valid VentPath records.")
+    if shared_venting:
+        if not isinstance(shared_gas_vent_network, GasVentNetwork):
+            raise TypeError("shared_gas_vent_network must be a GasVentNetwork.")
+        if not isinstance(front_gas_node_by_segment, dict) or set(front_gas_node_by_segment) != set(network.segments):
+            raise ValueError("front_gas_node_by_segment must map every feed segment exactly.")
+        if any(node not in shared_gas_vent_network.nodes or
+               node in shared_gas_vent_network.outlet_node_ids
+               for node in front_gas_node_by_segment.values()):
+            raise ValueError("Every front must map to a valid non-outlet gas node.")
+    if gas_coupling_enabled:
         if not isinstance(gas_dynamic_viscosity, Quantity) or gas_dynamic_viscosity.dimension != "dynamic_viscosity":
             raise TypeError("Finite venting requires gas dynamic viscosity.")
         if not isinstance(gas_temperature, Quantity) or gas_temperature.dimension != "temperature":
@@ -313,6 +331,7 @@ def simulate_feed_network_filling(
     last_reynolds = {}
     last_front_gas_pressures = {}
     last_front_gas_path_flows = {}
+    last_shared_gas_diagnostics = {}
     maximum_observed_gas_iterations = 0
     steps = 0
 
