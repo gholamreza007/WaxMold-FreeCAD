@@ -245,7 +245,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
         result = simulate(net, {"B": Quantity(0, "Pa")})
         payload = result.to_dict()
         self.assertEqual(payload["evidence"],
-            "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd")
+            "quasi_steady_1d_wax_front_with_optional_compressible_vent_coupling_screening_not_cavity_3d_cfd")
         self.assertIn("rheology_model", payload["provenance"])
         self.assertIn("feed_network", payload["provenance"])
         self.assertIn(next(iter(net.segments)), payload["segment_reynolds_numbers"])
