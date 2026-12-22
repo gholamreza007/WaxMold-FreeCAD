@@ -136,11 +136,11 @@ class GmshMeshGenerator:
                 generator="Gmsh",
                 generator_version=str(gmsh.option.getString("General.Version")),
                 coordinate_unit=coordinate_unit,
-                source_geometry_refs=[
+                source_geometry_refs=list(dict.fromkeys(
                     request.geometry_document_ref + "::" + entity.object_ref +
                     (("." + entity.subelement_ref) if entity.subelement_ref else "")
                     for region in request.regions for entity in region.entities
-                ],
+                )),
                 node_count=len(node_tags),
                 element_count=element_count,
                 status=MeshStatus.GENERATED,
