@@ -21,10 +21,15 @@ def duct(length_mm, diameter_mm):
 
 
 def solve(paths, q=1e-5, **options):
+    settings = {
+        "gas_dynamic_viscosity": Quantity(1.8e-5, "Pa.s"),
+        "gas_temperature": Quantity(293.15, "K"),
+        "gas_specific_gas_constant": 287.05,
+        "outlet_absolute_pressure": Quantity(101325, "Pa"),
+    }
+    settings.update(options)
     return solve_isothermal_vent_network(
-        paths, Quantity(q, "m3/s"), Quantity(1.8e-5, "Pa.s"),
-        Quantity(293.15, "K"), 287.05, Quantity(101325, "Pa"),
-        **options)
+        paths, Quantity(q, "m3/s"), **settings)
 
 
 class GasVentingTests(unittest.TestCase):
