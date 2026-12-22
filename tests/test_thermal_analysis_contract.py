@@ -55,6 +55,9 @@ class TransientThermalContractTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ThermalBoundary(ThermalBoundaryKind.RADIATION,emissivity=0.8,
                             radiative_temperature=Quantity(0,"K"))
+        with self.assertRaises(ValueError):
+            ThermalBoundary(ThermalBoundaryKind.FIXED_TEMPERATURE,
+                            temperature=Quantity(-1,"K"))
 
     def test_time_control_validation(self):
         with self.assertRaises(ValueError): ThermalTimeControl(Quantity(10, "s"), Quantity(1, "s"), Quantity(11, "s"))
