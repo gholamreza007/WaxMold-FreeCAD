@@ -357,3 +357,10 @@ Generated quality metrics are diagnostic samples, not a full mesh acceptance cer
 `freecad_gmsh_resolver.py` implements a strict resolver for live FreeCAD documents. It resolves named objects and `FaceN` subelements to B-rep faces/solids, computes area or volume, center of mass and bounding box, then compares those signatures with imported Gmsh OCC entities. The caller must provide a positive geometric match tolerance. A match is accepted only when exactly one Gmsh entity satisfies the measure, center and bounding-box tolerances; missing and ambiguous matches fail closed. This is intended for STEP round-trip mapping, where original FreeCAD `FaceN` names do not equal Gmsh entity tags.
 
 The current resolver assumes FreeCAD STEP geometry and Gmsh imported coordinates use millimetres. It supports face and single-solid references; edges, multi-solid objects, healing-induced geometric changes and non-mm import conventions are rejected/not supported. Matching by geometric signature is not a persistent topological naming solution: symmetric or duplicate faces may be ambiguous, intentionally. The full integration must compare geometry revisions/checksums and let the user repair mappings rather than guess.
+
+
+### FreeCAD STEP export bridge
+
+`freecad_mesh_export.py` exports only the unique FreeCAD objects referenced by a mesh-generation request. Before export it validates object existence, non-null/valid B-reps, requested FaceN indices and single-solid requirements. It returns the STEP path, byte count, object names and SHA-256 digest; if the request contains an expected geometry checksum, a mismatch aborts the pipeline. The resulting STEP path is suitable as input to `GmshMeshGenerator`, with `FreeCADGmshEntityResolver` used after import to map physical regions.
+
+The bridge requires the FreeCAD `Part` module at runtime and does not itself invoke Gmsh. A checksum mismatch may leave the exported file for inspection; it must not be used for analysis. STEP export/import can alter topology identifiers, which is why the geometric resolver independently validates the mapped entities.
