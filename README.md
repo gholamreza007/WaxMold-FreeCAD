@@ -147,3 +147,6 @@ A strict resolver now maps live FreeCAD Face/Solid references to imported Gmsh O
 ### FreeCAD geometry export
 
 The mesh pipeline can now export only the CAD objects referenced by a mesh request to STEP, validating object/face references and single-solid requirements and recording the output SHA-256. This provides the geometry hand-off to the Gmsh backend; live FreeCAD/Gmsh execution still needs environment validation.
+
+
+A live integration smoke macro (`tests/test_gmsh_live.FCMacro`) exercises FreeCAD STEP export, geometric entity resolution and Gmsh tetrahedral meshing when run in a FreeCAD Python environment with Gmsh installed.
