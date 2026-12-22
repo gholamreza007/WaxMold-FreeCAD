@@ -92,6 +92,25 @@ class MeshRevisionHistoryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksum"):
                 history.rollback(1)
 
+    def test_compare_reports_raw_quality_and_size_deltas(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = make_artifact(os.path.join(directory, "mesh-1.msh"), b"first")
+            second = make_artifact(os.path.join(directory, "mesh-2.msh"), b"second")
+            second.node_count = 6
+            second.element_count = 2
+            second.element_counts = {"tetrahedron": 2}
+            second.quality = MeshQualityMetrics(minimum_gmsh_sicn=0.9)
+            history = MeshRevisionHistory(os.path.join(directory, "history.json"))
+            history.record(first)
+            history.record(second)
+            comparison = history.compare(1, 2)
+            self.assertEqual(comparison["node_count_delta"], 2)
+            self.assertEqual(comparison["element_count_delta"], 1)
+            self.assertAlmostEqual(
+                comparison["quality_delta"]["minimum_gmsh_sicn"]["delta"], 0.1)
+            self.assertFalse(comparison["same_artifact"])
+            self.assertIn("no quality-improvement claim", comparison["interpretation"])
+
     def test_verify_detects_modified_artifact(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "mesh.msh")
