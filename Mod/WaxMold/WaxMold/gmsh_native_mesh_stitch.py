@@ -15,6 +15,7 @@ from .gmsh_model_session import GmshModelSession
 from .gmsh_msh_reader import GmshMshConnectivityReader
 from .mesh_geometry_quality import validate_tetrahedral_geometry
 from .tetrahedron_intersection import find_positive_volume_overlap_pairs
+from .mesh_surface_deviation import measure_symmetric_surface_deviation
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,8 @@ class GmshNativeStitchReport:
     replacement_overlap_pair_count: int
     minimum_volume_threshold: float
     maximum_aspect_ratio_threshold: float
+    cad_surface_deviation: dict
+    cad_deviation_limit: float
     physical_groups_before: tuple
     physical_groups_after: tuple
     status: str
@@ -60,6 +63,8 @@ class GmshNativeStitchReport:
             "replacement_overlap_pair_count": self.replacement_overlap_pair_count,
             "minimum_volume_threshold": self.minimum_volume_threshold,
             "maximum_aspect_ratio_threshold": self.maximum_aspect_ratio_threshold,
+            "cad_surface_deviation": self.cad_surface_deviation,
+            "cad_deviation_limit": self.cad_deviation_limit,
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
             "status": self.status,
@@ -150,6 +155,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                      shell_triangles, coordinate_tolerance=1e-9,
                      coordinate_unit="mm", minimum_replacement_volume=0.0,
                      maximum_replacement_aspect_ratio=None,
+                     cad_surface_triangles=None, maximum_cad_deviation=None,
                      session_factory=GmshModelSession,
                      connectivity_reader=None):
     """Replace one internal repair zone while preserving source model entities.
@@ -187,6 +193,12 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             raise ValueError("maximum_replacement_aspect_ratio must be finite and positive.")
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("coordinate_tolerance must be finite and non-negative.")
+    if (cad_surface_triangles is None) != (maximum_cad_deviation is None):
+        raise ValueError("CAD surface triangles and maximum_cad_deviation must be supplied together.")
+    if maximum_cad_deviation is not None:
+        maximum_cad_deviation = float(maximum_cad_deviation)
+        if not math.isfinite(maximum_cad_deviation) or maximum_cad_deviation < 0:
+            raise ValueError("maximum_cad_deviation must be finite and non-negative.")
     if not os.path.isfile(source_path) or not os.path.isfile(replacement_path):
         raise FileNotFoundError("Source and replacement MSH artifacts must both exist.")
 
@@ -242,6 +254,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     replacement_inverted_count = 0
     replacement_degenerate_count = 0
     replacement_overlap_count = 0
+    cad_deviation = None
     new_element_tags = []
     try:
         with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
@@ -404,6 +417,21 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             if final_external_boundary != source_external_boundary:
                 raise ValueError("Global external tetrahedral boundary changed during local repair.")
 
+            if cad_surface_triangles is not None:
+                mesh_surface = [
+                    tuple(final_nodes[node] for node in face)
+                    for face in sorted(final_external_boundary)
+                ]
+                cad_deviation = measure_symmetric_surface_deviation(
+                    mesh_surface, cad_surface_triangles,
+                    maximum_cad_deviation, coordinate_unit=coordinate_unit)
+                if not cad_deviation.passed:
+                    raise ValueError(
+                        "Merged mesh external surface exceeds CAD deviation limit "
+                        "({} > {}).".format(
+                            cad_deviation.symmetric_sampled_maximum,
+                            maximum_cad_deviation))
+
             previous_version = gmsh_module.option.getNumber("Mesh.MshFileVersion")
             previous_binary = gmsh_module.option.getNumber("Mesh.Binary")
             try:
@@ -446,11 +474,14 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         minimum_volume_threshold,
         (maximum_replacement_aspect_ratio
          if maximum_replacement_aspect_ratio is not None else 0.0),
+        (cad_deviation.to_dict() if cad_deviation is not None else None),
+        (maximum_cad_deviation if maximum_cad_deviation is not None else 0.0),
         before_groups, after_groups, "stitched_unvalidated",
         (
             "Gmsh native model editing preserved non-repair entities and physical group definitions.",
             "Selected tetrahedra were removed from their original volume entity; replacement tetrahedra were added to that entity.",
             "Protected interface topology and global external tetrahedral boundary were checked.",
+            ("Merged external surface was checked against the supplied CAD tessellation using bidirectional sampled distance." if cad_deviation is not None else "CAD surface deviation was not measured because no CAD surface tessellation was supplied."),
             "Replacement tetrahedra were checked for signed orientation, the configured minimum volume, and any configured maximum aspect ratio.",
             "Replacement-to-retained and replacement-to-replacement positive-volume intersections were checked using the separating-axis theorem.",
             "The source file was not modified; output was written to a separate atomic artifact.",
