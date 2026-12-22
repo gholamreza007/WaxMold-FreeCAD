@@ -26,6 +26,11 @@ class GmshVolumeMeshResult:
     tetrahedron_count: int
     node_count: int
     tetrahedron_node_counts: tuple
+    coordinate_unit: str
+    mesh_size_min: float
+    mesh_size_max: float
+    classification_angle_degrees: float
+    curve_angle_degrees: float
     status: str
     warnings: tuple
 
@@ -38,6 +43,11 @@ class GmshVolumeMeshResult:
             "tetrahedron_count": self.tetrahedron_count,
             "node_count": self.node_count,
             "tetrahedron_node_counts": list(self.tetrahedron_node_counts),
+            "coordinate_unit": self.coordinate_unit,
+            "mesh_size_min": self.mesh_size_min,
+            "mesh_size_max": self.mesh_size_max,
+            "classification_angle_degrees": self.classification_angle_degrees,
+            "curve_angle_degrees": self.curve_angle_degrees,
             "status": self.status,
             "warnings": list(self.warnings),
         }
@@ -75,8 +85,7 @@ class GmshDiscreteVolumeMesher:
     def generate(self, repair_surface, node_coordinates, output_mesh_uri,
                  surface_entity_tag=1, volume_entity_tag=1,
                  first_surface_element_tag=1, mesh_size_min=None,
-                 mesh_size_max=None, classification_angle_degrees=40.0,
-                 curve_angle_degrees=180.0):
+                 mesh_size_max=None, coordinate_unit=None,\n                 classification_angle_degrees=40.0, curve_angle_degrees=180.0):
         output_path = os.path.abspath(os.fspath(output_mesh_uri))
         if os.path.exists(output_path):
             raise FileExistsError(
@@ -93,6 +102,9 @@ class GmshDiscreteVolumeMesher:
                 or mesh_size_min <= 0 or mesh_size_max < mesh_size_min):
             raise ValueError("Mesh size bounds must be finite, positive and ordered.")
 
+        if not isinstance(coordinate_unit, str) or not coordinate_unit.strip():
+            raise ValueError("An explicit coordinate_unit is required.")
+        coordinate_unit = coordinate_unit.strip()
         classification_angle_degrees = float(classification_angle_degrees)
         curve_angle_degrees = float(curve_angle_degrees)
         if (not math.isfinite(classification_angle_degrees)
@@ -208,6 +220,8 @@ class GmshDiscreteVolumeMesher:
                 output_path, self._sha256(output_path), int(volume.entity_tag),
                 int(boundary_surface_tags[0]), len(connectivity),
                 len(actual_node_tags), tuple(sorted(node_counts)),
+                coordinate_unit, mesh_size_min, mesh_size_max,
+                classification_angle_degrees, curve_angle_degrees,
                 "generated_unvalidated",
                 (
                     "Gmsh classified the shell into discrete patches and generated a 3D tetrahedral mesh.",
