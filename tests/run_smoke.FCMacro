@@ -1455,7 +1455,7 @@ try:
           "bolt_tension_shear_interaction_screen" in complete_plate_result["checks"] and
           "bolt_tensile_rupture_screen" in complete_plate_result["checks"],
           "Complete plate assessment should check every bolt for tension/shear interaction and rupture")
-    check(len(complete_plate_result["checks"]) == 7,
+    check(len(complete_plate_result["checks"]) == 8,
           "Complete plate assessment should expose seven distinct screening checks")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
