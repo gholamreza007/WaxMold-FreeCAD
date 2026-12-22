@@ -208,9 +208,18 @@ class MeshRepairCoordinator:
                 digest.update(block)
         return digest.hexdigest()
 
+    def __init__(self, connectivity_reader=None):
+        """Use an independent parser for post-remesh artifact validation.
+
+        connectivity_reader(path) must return {element_tag: node_tag_sequence}
+        parsed from the output file, not from backend-supplied metadata.
+        """
+        if connectivity_reader is not None and not callable(connectivity_reader):
+            raise TypeError("connectivity_reader must be callable.")
+        self.connectivity_reader = connectivity_reader
+
     def execute(self, request, backend):
-        import os
-        if not isinstance(request, MeshRepairRequest):
+        import os        if not isinstance(request, MeshRepairRequest):
             raise TypeError("request must be MeshRepairRequest.")
         if not isinstance(backend, MeshRepairBackend):
             raise TypeError("backend must implement MeshRepairBackend.")
@@ -220,13 +229,17 @@ class MeshRepairCoordinator:
         source_before = self._file_sha256(source_path)
         if source_before != request.source_mesh_checksum_sha256:
             raise ValueError("Source mesh checksum does not match repair request.")
-        if not backend.supports(request):
+        try:
+            supported = backend.supports(request)
+        finally:
+            if self._file_sha256(source_path) != source_before:
+                raise RuntimeError("Backend supports() modified the immutable source mesh.")
+        if not supported:
             return MeshRepairResult(
                 request.request_id, MeshRepairStatus.UNSUPPORTED,
                 source_before, backend.name, backend.version,
                 warnings=("Backend does not support this repair request.",),
-            )
-        try:
+            )        try:
             result = backend.repair(request)
         finally:
             source_after = self._file_sha256(source_path)
@@ -239,8 +252,9 @@ class MeshRepairCoordinator:
         if result.source_mesh_checksum_sha256 != source_before:
             raise ValueError("Backend result references a different source mesh.")
         if result.status == MeshRepairStatus.VALIDATED:
-            if result.boundary_deviation_maximum > request.maximum_boundary_deviation:
-                raise ValueError("Validated result exceeds requested boundary deviation.")
+            if self.connectivity_reader is None:
+                raise RuntimeError("Validated status requires an independent output connectivity reader.")
+            if result.boundary_deviation_maximum > request.maximum_boundary_deviation:                raise ValueError("Validated result exceeds requested boundary deviation.")
             expected_faces = {
                 tuple(sorted(face))
                 for zone in request.plan["zones"]
@@ -251,6 +265,20 @@ class MeshRepairCoordinator:
             }
             if expected_faces != actual_faces:
                 raise ValueError("Validated result does not prove preservation of every protected interface face.")
+            from .mesh_repair_validation import validate_replacement_region_boundary
+            independent_connectivity = self.connectivity_reader(
+                os.path.abspath(result.output_mesh_uri))
+            if not isinstance(independent_connectivity, dict):
+                raise TypeError("Independent connectivity reader must return an element mapping.")
+            protected_faces = [
+                face for zone in request.plan["zones"]
+                for face in zone.get("protected_interface_faces", [])
+            ] if request.preserve_region_interfaces else []
+            independent_report = validate_replacement_region_boundary(
+                independent_connectivity, protected_faces)
+            if not independent_report.passed:
+                raise ValueError("Independent replacement-boundary validation failed: " +
+                                 ", ".join(independent_report.warnings))
         if result.output_mesh_uri:
             output_path = os.path.abspath(result.output_mesh_uri)
             if output_path == source_path:
