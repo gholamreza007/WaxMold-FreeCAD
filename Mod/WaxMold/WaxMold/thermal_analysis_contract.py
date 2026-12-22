@@ -147,7 +147,7 @@ class ThermalTimeControl:
     minimum_time_step: Quantity = None
     maximum_time_step: Quantity = None
     adaptive: bool = False
-    absolute_temperature_tolerance: Quantity = None
+    absolute_temperature_tolerance: Quantity = Quantity(1e-3, "K")
     relative_temperature_tolerance: float = 1e-4
     safety_factor: float = 0.9
     maximum_growth: float = 2.0
@@ -179,14 +179,14 @@ class ThermalTimeControl:
         if self.adaptive and (self.minimum_time_step is None or self.maximum_time_step is None):
             raise ValueError("Adaptive stepping requires explicit minimum and maximum time steps.")
         tolerance = self.absolute_temperature_tolerance
-        if tolerance is not None and (not isinstance(tolerance, Quantity)
-                or tolerance.dimension != "temperature" or tolerance.unit != "K"
-                or not math.isfinite(tolerance.base_value) or tolerance.base_value <= 0.0):
+        if (not isinstance(tolerance, Quantity) or tolerance.dimension != "temperature"
+                or tolerance.unit != "K" or not math.isfinite(tolerance.base_value)
+                or tolerance.base_value <= 0.0):
             raise ValueError("Absolute temperature tolerance must be a finite positive temperature difference in kelvin (K).")
         relative = float(self.relative_temperature_tolerance)
         if not math.isfinite(relative) or relative < 0.0 or relative > 1.0:
             raise ValueError("Relative temperature tolerance must be finite and non-negative.")
-        if tolerance is None and relative <= 0.0:
+        if relative <= 0.0 and tolerance.base_value <= 0.0:
             raise ValueError("At least one adaptive temperature tolerance must be positive.")
         for name, value, lower, upper, lower_open in (
                 ("safety_factor", self.safety_factor, 0.05, 1.0, True),
@@ -213,8 +213,7 @@ class ThermalTimeControl:
                 "minimum_time_step": self.minimum_time_step.to_dict() if self.minimum_time_step else None,
                 "maximum_time_step": self.maximum_time_step.to_dict() if self.maximum_time_step else None,
                 "adaptive": self.adaptive,
-                "absolute_temperature_tolerance": self.absolute_temperature_tolerance.to_dict()
-                    if self.absolute_temperature_tolerance else None,
+                "absolute_temperature_tolerance": self.absolute_temperature_tolerance.to_dict(),
                 "relative_temperature_tolerance": self.relative_temperature_tolerance,
                 "safety_factor": self.safety_factor, "maximum_growth": self.maximum_growth,
                 "minimum_shrink": self.minimum_shrink, "maximum_rejections": self.maximum_rejections,
@@ -228,7 +227,7 @@ class ThermalTimeControl:
                    Quantity.from_dict(data["maximum_time_step"]) if data.get("maximum_time_step") else None,
                    data.get("adaptive", False),
                    Quantity.from_dict(data["absolute_temperature_tolerance"])
-                       if data.get("absolute_temperature_tolerance") else None,
+                       if data.get("absolute_temperature_tolerance") else Quantity(1e-3, "K"),
                    data.get("relative_temperature_tolerance", 1e-4),
                    data.get("safety_factor", 0.9), data.get("maximum_growth", 2.0),
                    data.get("minimum_shrink", 0.2), data.get("maximum_rejections", 12),
