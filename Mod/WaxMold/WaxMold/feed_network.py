@@ -178,7 +178,8 @@ class FeedSegment:
             return self.sections[0].area_m2 * self.length_m
         total = 0.0
         for index, (a, b) in enumerate(zip(self.centerline, self.centerline[1:])):
-            length = math.dist(a, b)
+            raw_length = math.dist(a, b)
+            length = Quantity(raw_length, self.coordinate_unit).to("m").value
             area_a = self.sections[index].area_m2
             area_b = self.sections[index + 1].area_m2
             total += length * (area_a + area_b) / 2.0
