@@ -290,7 +290,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
         net, sid = straight()
         result = simulate_feed_network_filling(
             net, wax_surface(), {sid: Quantity(60, "degC")},
-            Quantity(900, "kg/m3"), {"A": Quantity(1000, "Pa")},
+            Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
             {"B": Quantity(0, "Pa")}, maximum_time_step_s=0.2,
             maximum_rheology_iterations=100, rheology_tolerance=1e-6,
             rheology_relaxation=0.5)
@@ -313,7 +313,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "rheology coupling did not converge"):
             simulate_feed_network_filling(
                 net, wax_surface(), {sid: Quantity(60, "degC")},
-                Quantity(900, "kg/m3"), {"A": Quantity(1000, "Pa")},
+                Quantity(900, "kg/m3"), {"A": Quantity(100, "Pa")},
                 {"B": Quantity(0, "Pa")}, maximum_rheology_iterations=1,
                 rheology_tolerance=1e-14, rheology_relaxation=0.5)
 
