@@ -160,15 +160,18 @@ def solve_isothermal_vent_network(
             high *= 2.0
             if not math.isfinite(high) or high > 1e12:
                 raise RuntimeError("Unable to bracket vent pressure below 1e12 Pa.")
+        flow_tolerance = max(1e-15, 1e-10 * q_required)
         iterations = 0
         while iterations < maximum_iterations:
             iterations += 1
             middle = 0.5 * (low + high)
-            if total_flow(middle) < q_required:
+            middle_flow = total_flow(middle)
+            if middle_flow < q_required:
                 low = middle
             else:
                 high = middle
-            if high - low <= tolerance:
+            if (high - low <= tolerance and
+                    abs(middle_flow - q_required) <= flow_tolerance):
                 break
         else:
             raise RuntimeError("Vent pressure solve did not converge.")
@@ -176,12 +179,10 @@ def solve_isothermal_vent_network(
         raw_flows = {
             path_id: _path_flow_at_pressure(p_in, p_out, factor)
             for path_id, factor in factors.items()}
-        raw_total = math.fsum(raw_flows.values())
-        flows = {key: value * q_required / raw_total
-                 for key, value in raw_flows.items()}
+        flows = raw_flows
 
     residual = math.fsum(flows.values()) - q_required
-    if abs(residual) > max(1e-15, 1e-9 * max(q_required, 1e-30)):
+    if abs(residual) > max(1e-15, 1e-10 * max(q_required, 1e-30)):
         raise RuntimeError("Parallel vent-path flow balance failed.")
     return GasVentingResult(
         p_in - p_out, p_in, p_out, q_required, flows, residual,
