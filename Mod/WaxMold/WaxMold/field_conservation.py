@@ -84,16 +84,18 @@ def _element_constant_density_integrals(dataset, element_tags, elements, nodes, 
     return result
 
 def audit_field_conservation(specs, source_element_tags, replacement_element_tags,
-                             conservation_integrals, source_datasets=None, merged_datasets=None,
+                             conservation_integrals=None, source_datasets=None, merged_datasets=None,
                              source_nodes=None, source_elements=None, merged_nodes=None,
                              merged_elements=None, coordinate_unit=None):
-    """Compare provider-integrated source and replacement quantities.
+    """Compare integrated quantities on removed and replacement cells.
 
-    Each dataset entry must contain source_element_integrals and
-    replacement_element_integrals. These are integrated contributions, not
-    point samples or element-average field values.
+    The built-in ``element_constant_volume_density`` method independently
+    integrates ElementData values over linear tetrahedron volumes in m^3.
+    Other methods consume explicit per-element integrated contributions from
+    a solver-aware provider and are identified as provider evidence.
     """
     specs = tuple(specs or ())
+    conservation_integrals = conservation_integrals or {}
     if not specs:
         if conservation_integrals:
             raise ValueError("Conservation integrals were supplied without declared specifications.")
@@ -102,25 +104,44 @@ def audit_field_conservation(specs, source_element_tags, replacement_element_tag
     replacement_tags = {int(tag) for tag in replacement_element_tags}
     if not source_tags or not replacement_tags or any(tag <= 0 for tag in source_tags | replacement_tags):
         raise ValueError("Conservation audit requires non-empty positive source and replacement element tags.")
-    if not isinstance(conservation_integrals, dict):
-        raise TypeError("conservation_integrals must be keyed by dataset_key.")
     spec_keys = [spec.dataset_key for spec in specs]
     if len(set(spec_keys)) != len(spec_keys):
         raise ValueError("Duplicate field-conservation specification dataset_key.")
-    if set(conservation_integrals) != set(spec_keys):
-        raise ValueError("Conservation integral datasets must exactly match declared specifications.")
+    built_in = [spec for spec in specs if spec.integration_method == "element_constant_volume_density"]
+    provider_specs = [spec for spec in specs if spec.integration_method != "element_constant_volume_density"]
+    provider_keys = {spec.dataset_key for spec in provider_specs}
+    if not isinstance(conservation_integrals, dict) or set(conservation_integrals) != provider_keys:
+        raise ValueError("Provider conservation integral datasets must exactly match non-built-in specifications.")
+    source_map = {item.dataset_key: item for item in (source_datasets or ())}
+    merged_map = {item.dataset_key: item for item in (merged_datasets or ())}
     results = []
     for spec in specs:
-        payload = conservation_integrals[spec.dataset_key]
-        if not isinstance(payload, dict):
-            raise TypeError("Conservation dataset payload must be a dictionary.")
-        component_count = payload.get("component_count")
-        if isinstance(component_count, bool) or not isinstance(component_count, int) or component_count <= 0:
-            raise ValueError("Conservation component_count must be a positive integer.")
-        source = _normalize_integrals(payload.get("source_element_integrals"), source_tags,
-                                      component_count, "source_element_integrals")
-        replacement = _normalize_integrals(payload.get("replacement_element_integrals"), replacement_tags,
-                                            component_count, "replacement_element_integrals")
+        if spec.integration_method == "element_constant_volume_density":
+            if spec.dataset_key not in source_map or spec.dataset_key not in merged_map:
+                raise ValueError("Built-in conservation specification references a missing field dataset.")
+            source = _element_constant_density_integrals(
+                source_map[spec.dataset_key], source_tags, source_elements or {},
+                source_nodes or {}, coordinate_unit)
+            replacement = _element_constant_density_integrals(
+                merged_map[spec.dataset_key], replacement_tags, merged_elements or {},
+                merged_nodes or {}, coordinate_unit)
+            evidence_level = "independent_element_constant_volume_integration"
+        else:
+            payload = conservation_integrals[spec.dataset_key]
+            if not isinstance(payload, dict):
+                raise TypeError("Conservation dataset payload must be a dictionary.")
+            component_count = payload.get("component_count")
+            if isinstance(component_count, bool) or not isinstance(component_count, int) or component_count <= 0:
+                raise ValueError("Conservation component_count must be a positive integer.")
+            source = _normalize_integrals(payload.get("source_element_integrals"), source_tags,
+                                          component_count, "source_element_integrals")
+            replacement = _normalize_integrals(payload.get("replacement_element_integrals"), replacement_tags,
+                                                component_count, "replacement_element_integrals")
+            evidence_level = "provider_integrated_balance_not_independently_recomputed"
+        component_counts = {len(vector) for vector in tuple(source.values()) + tuple(replacement.values())}
+        if len(component_counts) != 1:
+            raise ValueError("Source and replacement integral component counts differ.")
+        component_count = next(iter(component_counts))
         source_total = tuple(math.fsum(source[tag][i] for tag in sorted(source))
                              for i in range(component_count))
         replacement_total = tuple(math.fsum(replacement[tag][i] for tag in sorted(replacement))
@@ -137,7 +158,7 @@ def audit_field_conservation(specs, source_element_tags, replacement_element_tag
             "source_total": list(source_total), "replacement_total": list(replacement_total),
             "absolute_difference": list(differences), "allowed_difference": list(limits),
             "status": "balance_passed" if passed else "balance_failed",
-            "evidence_level": "provider_integrated_balance_not_independently_recomputed",
+            "evidence_level": evidence_level,
         })
     failed = [item for item in results if item["status"] != "balance_passed"]
     if failed:
