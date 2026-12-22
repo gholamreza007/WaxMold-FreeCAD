@@ -56,17 +56,6 @@ def _tet_signed_six_volume(points):
                        _sub(points[3], points[0])))
 
 
-def _orient_outward(face, tetra_points):
-    p0, p1, p2 = (tetra_points_by_tag[t] for t in face)
-    normal = _cross(_sub(p1, p0), _sub(p2, p0))
-    face_center = tuple((p0[i] + p1[i] + p2[i]) / 3.0 for i in range(3))
-    cell_center = tuple(sum(point[i] for point in tetra_points) / 4.0
-                        for i in range(3))
-    if _dot(normal, _sub(face_center, cell_center)) < 0:
-        return (face[0], face[2], face[1])
-    return face
-
-
 def build_repair_surface(element_connectivity, node_coordinates,
                          selected_element_tags, area_tolerance=1e-14):
     """Create an outward-oriented, closed triangular surface of selected cells."""
