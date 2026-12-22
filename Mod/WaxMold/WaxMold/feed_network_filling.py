@@ -33,6 +33,7 @@ class FeedNetworkFillingResult:
     assumptions: tuple
     provenance: dict
     front_gas_pressures_Pa: dict
+    front_gas_path_flows_m3_s: dict
     gas_coupling_iterations: int
 
     def to_dict(self):
@@ -54,6 +55,8 @@ class FeedNetworkFillingResult:
             "assumptions": list(self.assumptions),
             "provenance": dict(self.provenance),
             "front_gas_pressures_Pa": dict(self.front_gas_pressures_Pa),
+            "front_gas_path_flows_m3_s": {
+                sid: dict(values) for sid, values in self.front_gas_path_flows_m3_s.items()},
             "gas_coupling_iterations": self.gas_coupling_iterations,
             "evidence": "quasi_steady_1d_wax_front_with_optional_compressible_vent_coupling_screening_not_cavity_3d_cfd",
         }
@@ -309,6 +312,7 @@ def simulate_feed_network_filling(
     last_flows = {}
     last_reynolds = {}
     last_front_gas_pressures = {}
+    last_front_gas_path_flows = {}
     maximum_observed_gas_iterations = 0
     steps = 0
 
@@ -360,6 +364,7 @@ def simulate_feed_network_filling(
                     network, filled, active, wet_nodes, inlets, set(vents),
                     ambient, resistances, fractions, front_floor, front_pressures)
                 verification_error = 0.0
+                verified_path_flows = {}
                 for sid in active:
                     gas_result = solve_isothermal_vent_network(
                         tuple(vent_paths_by_front[sid]),
@@ -370,7 +375,9 @@ def simulate_feed_network_filling(
                         verification_error,
                         abs((ambient + gas_result.inlet_gauge_pressure_Pa) -
                             front_pressures[sid]))
+                    verified_path_flows[sid] = dict(gas_result.path_volume_flows_m3_s)
                 if verification_error <= 2.0 * gas_tol:
+                    last_front_gas_path_flows = verified_path_flows
                     break
             if gas_iterations >= maximum_gas_coupling_iterations:
                 raise RuntimeError(
@@ -485,6 +492,8 @@ def simulate_feed_network_filling(
             "segment_flows_m3_s": dict(flows),
             "segment_reynolds_numbers": dict(current_reynolds),
             "front_gas_pressures_Pa": dict(front_pressures),
+            "front_gas_path_flows_m3_s": {
+                sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
             "gas_coupling_iterations": gas_iterations,
             "newly_filled_segments": list(newly_filled),
         })
@@ -542,5 +551,7 @@ def simulate_feed_network_filling(
             "vent_pressure_tolerance_Pa": gas_tol,
             "maximum_gas_coupling_iterations": maximum_gas_coupling_iterations,
         },
-        dict(last_front_gas_pressures), maximum_observed_gas_iterations,
+        dict(last_front_gas_pressures),
+        {sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
+        maximum_observed_gas_iterations,
     )
