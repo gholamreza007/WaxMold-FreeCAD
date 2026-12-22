@@ -71,6 +71,20 @@ def _require_tetra_only_source(path):
         if index + 1 < len(lines) and int(lines[index + 1].strip()) > 0:
             raise NotImplementedError(
                 "Source MSH physical groups are not yet preserved by the stitch writer.")
+    if "$Entities" in lines:
+        entity_index = lines.index("$Entities") + 1
+        entity_counts = [int(v) for v in lines[entity_index].split()]
+        cursor = entity_index + 1
+        for dim, entity_count in enumerate(entity_counts):
+            for _ in range(entity_count):
+                values = lines[cursor].split()
+                cursor += 1
+                physical_index = 4 if dim == 0 else 7
+                if len(values) <= physical_index:
+                    raise ValueError("Malformed MSH 4.x entity while checking physical groups.")
+                if int(values[physical_index]) > 0:
+                    raise NotImplementedError(
+                        "Source MSH entity physical groups are not yet preserved by the stitch writer.")
     if "$Elements" not in lines:
         raise ValueError("Source MSH has no Elements section.")
     index = lines.index("$Elements") + 1
