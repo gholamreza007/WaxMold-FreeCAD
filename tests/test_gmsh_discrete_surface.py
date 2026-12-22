@@ -17,6 +17,7 @@ class FakeMesh:
         self.nodes = []
         self.elements = []
         self.calls = []
+        self.fail_after_element_insert = False
 
     def getNodes(self):
         return ([], [list(self.nodes)] if self.nodes else [], [])
@@ -32,6 +33,14 @@ class FakeMesh:
         self.calls.append(("addElementsByType", tag, element_type,
                            list(element_tags), list(connectivity)))
         self.elements.extend(element_tags)
+        if self.fail_after_element_insert:
+            raise RuntimeError('simulated Gmsh element insertion failure')
+
+    def removeElements(self, dim, tag, element_tags):
+        self.elements = [value for value in self.elements if value not in element_tags]
+
+    def removeNodes(self, dim, tag, node_tags):
+        self.nodes = [value for value in self.nodes if value not in node_tags]
 
 
 class FakeModel:
@@ -42,6 +51,9 @@ class FakeModel:
 
     def getEntities(self, dim=-1):
         return [(d, tag) for d, tag in self.entities if dim < 0 or d == dim]
+
+    def removeEntities(self, entities, recursive=False):
+        self.entities = [item for item in self.entities if item not in entities]
 
     def addDiscreteEntity(self, dim, tag=-1, boundary=()):
         actual = tag if tag > 0 else (max(
@@ -146,6 +158,13 @@ class GmshDiscreteSurfaceTests(unittest.TestCase):
             self.adapter.import_surface(self.surface, self.coordinates)
         self.assertEqual(self.gmsh.model.entities, [])
 
+    def test_rolls_back_partial_entity_when_element_insertion_fails(self):
+        self.gmsh.model.mesh.fail_after_element_insert = True
+        with self.assertRaisesRegex(RuntimeError, 'rolled back'):
+            self.adapter.import_surface(self.surface, self.coordinates)
+        self.assertEqual(self.gmsh.model.mesh.nodes, [])
+        self.assertEqual(self.gmsh.model.mesh.elements, [])
+        self.assertEqual(self.gmsh.model.entities, [])
     def test_rejects_invalid_coordinate(self):
         coordinates = dict(self.coordinates)
         coordinates["2"] = [float("nan"), 0.0, 0.0]
