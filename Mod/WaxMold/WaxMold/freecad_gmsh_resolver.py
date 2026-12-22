@@ -6,7 +6,7 @@ survive STEP translation as Gmsh tags.
 """
 import math
 
-from .mesh_adapter import GeometryEntityKind, RegionRole
+from .mesh_adapter import GeometryEntityKind, RegionRole, physical_region_dimension
 from .units import Quantity
 
 
@@ -100,7 +100,7 @@ class FreeCADGmshEntityResolver:
         self._cache.clear()
         mapping = {}
         for region in request.regions:
-            dimension = 3 if region.role == RegionRole.FLUID_VOLUME else 2
+            dimension = physical_region_dimension(region.role)
             tags = []
             for reference in region.entities:
                 actual_dimension, _, _, _ = self._freecad_entity(reference)
