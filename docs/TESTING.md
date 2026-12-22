@@ -201,3 +201,29 @@ The macro must be executed inside FreeCAD 1.0.x. GitHub Actions only compiles Py
 - Specialty tool profile smoke checks: drill and spot-drill cones, chamfer cone, lollipop spherical head/neck, dovetail frustum/neck, T-slot head/neck and tap cylinder must all produce valid nominal B-rep solids.
 
 - Verify that an explicit face-index/thread-designation assignment creates a tapping centerline with matching thread designation and pitch metadata; this is not a synchronized tapping cycle.
+
+
+## Product-wide engineering validation policy
+
+The full investment-casting roadmap is defined in [ROADMAP.md](ROADMAP.md). Testing must follow the maturity of each feature and must not confuse Python syntax checks with geometry, numerical or physical validation.
+
+### Required validation layers
+
+1. **Static and unit checks**: syntax, imports where available, input validation, dimensional/unit conversions, deterministic calculations and schema compatibility.
+2. **FreeCAD/OpenCascade integration**: execute macros in the supported FreeCAD version; verify B-rep validity, solid counts, volume/area invariants, Boolean results, topology links, placements and document persistence.
+3. **Numerical verification**: analytical limiting cases, conservation checks, mesh/time-step sensitivity, convergence criteria, residual reporting and regression benchmarks appropriate to each solver.
+4. **Physical or independent validation**: compare against measured process data or a trusted independent solver. Record material grade/condition, machine and process settings, instrumentation uncertainty, calibration, repeatability and acceptance criteria.
+5. **Workflow validation**: exercise complete project handoffs between mold, wax, tree, shell, thermal-cycle, casting, post-process, quality and CAM domains, including missing/invalid data and version migration.
+
+### Result classification
+
+Every engineering report should identify itself as screening, engineering estimate, simulation, or validated prediction. Include assumptions, units, input provenance, model/solver version, warnings and convergence status. If required physical data or boundary conditions are unavailable, the report must say so and avoid unsupported precision.
+
+### Release gates
+
+- A GUI command is not complete merely because it appears in a menu or creates a preview object.
+- A geometry feature requires runtime FreeCAD/OpenCascade tests, not only compile checks.
+- A CAE feature requires verification and benchmark cases before it is described as predictive.
+- A validated-prediction claim requires traceable experimental or independent-reference evidence.
+- CAM/NC release requires machine-specific postprocessor tests, machine kinematics, safe-motion checks and independent simulation for the target machine.
+- Do not mark a test as passed unless it has actually been executed; record environment and version for runtime results.
