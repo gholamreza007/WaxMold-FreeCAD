@@ -95,3 +95,63 @@ def aabb_may_overlap(bounds_a, bounds_b, tolerance=0.0):
         min(high_a[i], high_b[i]) - max(low_a[i], low_b[i]) > tolerance
         for i in range(3)
     )
+
+
+def find_positive_volume_overlap_pairs(first, second=None, tolerance=0.0):
+    """Sweep-line broad phase plus SAT narrow phase for tetrahedron mappings.
+
+    Inputs map stable element IDs to four 3D corner coordinates. With second
+    omitted, unique self-intersection pairs are returned. The sweep line avoids
+    the unconditional O(N*M) pair scan for spatially localized tetrahedra.
+    """
+    import heapq
+
+    tolerance = float(tolerance)
+    if not isfinite(tolerance) or tolerance < 0:
+        raise ValueError("tolerance must be finite and non-negative.")
+    self_compare = second is None
+    if second is None:
+        second = first
+
+    def records(mapping):
+        result = []
+        for tag, points in mapping.items():
+            points = tuple(tuple(float(v) for v in point) for point in points)
+            if len(points) != 4 or any(
+                    len(point) != 3 or any(not isfinite(v) for v in point)
+                    for point in points):
+                raise ValueError("Each tetrahedron must contain four finite 3D points.")
+            bounds = tetrahedron_aabb(points)
+            result.append((bounds[0][0], bounds[1][0], int(tag), bounds, points))
+        return sorted(result, key=lambda item: (item[0], item[1], item[2]))
+
+    first_records = records(first)
+    second_records = first_records if self_compare else records(second)
+    active = {}
+    expiry = []
+    cursor = 0
+    overlaps = []
+    for low_x, high_x, tag_a, bounds_a, points_a in first_records:
+        while cursor < len(second_records) and second_records[cursor][0] <= high_x + tolerance:
+            record = second_records[cursor]
+            active[record[2]] = record
+            heapq.heappush(expiry, (record[1], record[2]))
+            cursor += 1
+        while expiry and expiry[0][0] < low_x - tolerance:
+            _, expired_tag = heapq.heappop(expiry)
+            active.pop(expired_tag, None)
+
+        for tag_b, record in tuple(active.items()):
+            if self_compare and tag_b >= tag_a:
+                continue
+            _, _, _, bounds_b, points_b = record
+            if not aabb_may_overlap(bounds_a, bounds_b, tolerance):
+                continue
+            if tetrahedra_overlap_positive_volume(points_a, points_b, tolerance):
+                overlaps.append((tag_a, tag_b))
+
+        if self_compare:
+            active[tag_a] = (low_x, high_x, tag_a, bounds_a, points_a)
+            heapq.heappush(expiry, (high_x, tag_a))
+
+    return tuple(overlaps)
