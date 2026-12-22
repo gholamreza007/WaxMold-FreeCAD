@@ -35,7 +35,7 @@ class TetrahedronIntersectionTests(unittest.TestCase):
         self.assertFalse(tetrahedra_overlap_positive_volume(self.base, other))
 
     def test_near_touching_gap_respects_tolerance(self):
-        other = tuple((x, y, z - 1e-5) for x, y, z in self.base)
+        other = tuple((x, y, z + 1.00001) for x, y, z in self.base)
         self.assertFalse(tetrahedra_overlap_positive_volume(
             self.base, other, tolerance=2e-5))
 
