@@ -123,6 +123,9 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
     inserted_node_values = inserted_node_values or {}
     inserted_element_values = inserted_element_values or {}
     merged = []
+    keys = [item.dataset_key for item in source_datasets]
+    if len(set(keys)) != len(keys):
+        raise ValueError('Duplicate MSH field dataset identity; time-step metadata is ambiguous.')
     name_counts = {}
     for item in source_datasets:
         name_counts[item.name] = name_counts.get(item.name, 0) + 1
@@ -167,7 +170,8 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
             raise ValueError("Merged field dataset {!r} would be empty.".format(dataset.name))
         merged.append(MshFieldDataset(dataset.section, dataset.string_tags,
                                       dataset.real_tags,
-                                      (dataset.integer_tags[0], dataset.component_count, len(values)),
+                                      ((dataset.integer_tags[0], dataset.component_count, len(values))
+                                       + tuple(dataset.integer_tags[3:]),
                                       values))
     return tuple(merged)
 
