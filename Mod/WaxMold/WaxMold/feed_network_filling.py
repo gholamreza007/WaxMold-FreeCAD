@@ -401,6 +401,7 @@ def simulate_feed_network_filling(
     maximum_observed_gas_iterations = 0
     gas_state_tracker = None
     last_gas_state_snapshot = None
+    last_gas_topology_signature = None
     steps = 0
 
     def solve_pressure_state(active, initial_front_pressures=None):
@@ -540,12 +541,18 @@ def simulate_feed_network_filling(
             item.compartment_id: item for item in gas_topology.compartments}
         compartment_front_pressures = {}
         if gas_compartment_compression:
+            gas_topology_signature = tuple(
+                (item.compartment_id,
+                 tuple(sorted(item.segment_gas_volumes_m3.items())),
+                 bool(item.is_vented))
+                for item in gas_topology.compartments)
             if gas_state_tracker is None:
                 gas_state_tracker = GasCompartmentStateTracker.initialize(
                     gas_topology, gas_temperature, gas_r,
                     gas_outlet_absolute_pressure, trapped_gas_initial_pressures)
-            else:
+            elif gas_topology_signature != last_gas_topology_signature:
                 gas_state_tracker.update(gas_topology)
+            last_gas_topology_signature = gas_topology_signature
             last_gas_state_snapshot = gas_state_tracker.snapshot
             states_by_id = last_gas_state_snapshot.states
             outlet_absolute = gas_outlet_absolute_pressure.to("Pa").value
@@ -733,6 +740,22 @@ def simulate_feed_network_filling(
         time_s += dt
         for sid in newly_filled:
             wet_nodes.add(network.segments[sid].end_node_id)
+        if gas_compartment_compression:
+            next_active = sorted(
+                sid for sid, segment in network.segments.items()
+                if sid not in filled and segment.start_node_id in wet_nodes)
+            next_topology = analyze_gas_compartments(
+                network, fractions, set(vents), next_active,
+                wet_node_ids=wet_nodes)
+            next_signature = tuple(
+                (item.compartment_id,
+                 tuple(sorted(item.segment_gas_volumes_m3.items())),
+                 bool(item.is_vented))
+                for item in next_topology.compartments)
+            if next_signature != last_gas_topology_signature:
+                gas_state_tracker.update(next_topology)
+                last_gas_topology_signature = next_signature
+                last_gas_state_snapshot = gas_state_tracker.snapshot
         current_filled_volume = math.fsum(
             fractions[sid] * volumes[sid] for sid in fractions)
         residual = inlet_volume - current_filled_volume - vented_volume
@@ -776,8 +799,15 @@ def simulate_feed_network_filling(
     if gas_compartment_compression:
         final_topology = analyze_gas_compartments(
             network, fractions, set(vents), (), wet_node_ids=wet_nodes)
-        gas_state_tracker.update(final_topology)
-        last_gas_state_snapshot = gas_state_tracker.snapshot
+        final_signature = tuple(
+            (item.compartment_id,
+             tuple(sorted(item.segment_gas_volumes_m3.items())),
+             bool(item.is_vented))
+            for item in final_topology.compartments)
+        if final_signature != last_gas_topology_signature:
+            gas_state_tracker.update(final_topology)
+            last_gas_topology_signature = final_signature
+            last_gas_state_snapshot = gas_state_tracker.snapshot
         warnings.append(
             "Sealed gas pockets use an isothermal fixed-mass ideal-gas law with explicit initial absolute pressure; no gas heat transfer, dissolution, leakage or porous vent flow is modelled.")
         warnings.append(
