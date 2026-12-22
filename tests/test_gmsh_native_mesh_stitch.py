@@ -461,5 +461,37 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
             self.stitch()
 
 
+    def test_native_stitch_accepts_composite_mixed_field_provider(self):
+        self._append_field_sections()
+        os.remove(self.replacement)
+        self.write_replacement(refined=True)
+        from WaxMold.composite_field_provider import make_composite_field_provider
+        from WaxMold.msh_field_data import read_msh_field_data
+        datasets = read_msh_field_data(self.source)
+        node_key = next(item.dataset_key for item in datasets if item.section == "NodeData")
+        density_key = next(item.dataset_key for item in datasets if item.section == "ElementData")
+        local_key = next(item.dataset_key for item in datasets if item.section == "ElementNodeData")
+        def local_transfer(dataset, **kwargs):
+            return {tag: tuple((float(index + 1), 0.0, 0.0)
+                               for index in range(len(kwargs["merged_elements"][tag])))
+                    for tag in kwargs["inserted_element_tags"]}
+        provider = make_composite_field_provider(
+            nodal_dataset_keys=[node_key],
+            conservative_density_dataset_keys=[density_key],
+            element_node_transfer={local_key: local_transfer})
+        report = stitch_with_gmsh(
+            self.gmsh, self.source, self.replacement, self.output,
+            [100], self.interfaces, self.shell, 1e-9,
+            field_data_provider=provider, session_factory=FakeSession)
+        merged = read_msh_field_data(self.output)
+        self.assertEqual(len(merged), 3)
+        self.assertEqual(len(report.nodal_interpolation_reports), 1)
+        self.assertEqual(len(report.field_remap_reports), 1)
+        self.assertEqual(set(merged[0].values) & set(read_tetra_mesh(self.output).nodes),
+                         set(read_tetra_mesh(self.output).nodes))
+        self.assertEqual(len(merged[1].values), 5)
+        self.assertEqual(len(merged[2].values), 5)
+
+
 if __name__ == "__main__":
     unittest.main()
