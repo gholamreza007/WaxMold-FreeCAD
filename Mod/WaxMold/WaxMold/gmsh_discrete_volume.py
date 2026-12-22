@@ -1,9 +1,9 @@
 """Create a discrete Gmsh volume entity from one validated closed shell.
 
-This associates a discrete volume with an already imported discrete surface.
+This associates a discrete volume with one or more classified surface patches.
 It does NOT create a parametrized CAD volume or generate tetrahedra.
-Only one connected, outward-oriented shell is accepted; nested cavities and
-multi-shell volumes require an explicit shell-orientation model.
+Exactly one connected, outward-oriented shell is accepted; nested cavity
+shells require an explicit shell-orientation model.
 """
 from dataclasses import dataclass
 
@@ -25,7 +25,7 @@ class GmshDiscreteVolumeResult:
 
 
 class GmshDiscreteVolumeAdapter:
-    """Associate a validated discrete surface with a discrete volume entity."""
+    """Associate one validated connected shell with a discrete volume entity."""
 
     def __init__(self, gmsh_module):
         if gmsh_module is None:
@@ -61,9 +61,9 @@ class GmshDiscreteVolumeAdapter:
     def create_volume_boundary(self, surface_result, volume_tag=None):
         """Create a dimension-3 discrete entity bounded by the imported surface.
 
-        Gmsh receives the boundary as a signed surface tag. The current
-        implementation supports one outward-oriented shell and does not
-        interpret nested shells as cavities.
+        Gmsh receives the boundary as a signed surface tag. The implementation supports one outward-oriented shell, potentially split
+        into multiple parametrizable patches. Nested shells are not interpreted
+        as cavities.
         """
         surface_tag, boundary_tags = self._validate_surface(surface_result)
         model = self.gmsh.model
@@ -105,7 +105,7 @@ class GmshDiscreteVolumeAdapter:
         return GmshDiscreteVolumeResult(
             actual_tag, boundary_tags, "discrete_volume_boundary_created",
             (
-                "The volume entity references one validated outward-oriented shell.",
+                "The volume entity references one validated outward-oriented shell, possibly split into multiple patches.",
                 "No CAD parametrization, tetrahedral generation, or geometric boundary-deviation check was performed.",
                 "Nested cavities and multiple boundary shells are not supported by this adapter.",
             ),
