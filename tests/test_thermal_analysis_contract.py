@@ -4,7 +4,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "Wax
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
 from WaxMold.units import Quantity
 from WaxMold.solver_interface import ThermalBoundary, ThermalBoundaryKind
-from WaxMold.thermal_analysis_contract import InitialTemperatureRegion, ThermalBoundaryCondition, ThermalTimeControl, TransientThermalAnalysisRequest
+from WaxMold.thermal_analysis_contract import InitialTemperatureRegion, ThermalBoundaryCondition, ThermalTimeControl, ThermalMaterialRegion, TransientThermalAnalysisRequest
 
 class TransientThermalContractTests(unittest.TestCase):
     def make_request(self):
@@ -19,6 +19,32 @@ class TransientThermalContractTests(unittest.TestCase):
         clone = TransientThermalAnalysisRequest.from_json(request.to_json())
         self.assertEqual(clone.to_dict(), request.to_dict())
         self.assertEqual(clone.input_manifest()["status"], "inputs_declared_not_solved")
+
+    def test_multi_material_region_assignments_round_trip(self):
+        base=self.make_request().to_dict()
+        region=ThermalMaterialRegion("ceramic-core","ceramic-01","enthalpy-ceramic","conductivity-ceramic",
+                                     Quantity(2400,"kg/m3"))
+        base["material_regions"]=[region.to_dict()]
+        clone=TransientThermalAnalysisRequest.from_dict(base)
+        self.assertEqual(clone.material_regions,(region,))
+        self.assertEqual(clone.input_manifest()["material_region_count"],1)
+        self.assertEqual(TransientThermalAnalysisRequest.from_json(clone.to_json()).to_dict(),clone.to_dict())
+
+    def test_multi_material_regions_reject_duplicate_geometry_tags(self):
+        base=self.make_request().to_dict()
+        region=ThermalMaterialRegion("ceramic-core","ceramic-01","enthalpy-ceramic","conductivity-ceramic",
+                                     Quantity(2400,"kg/m3")).to_dict()
+        base["material_regions"]=[region,dict(region,material_id="ceramic-02")]
+        with self.assertRaises(ValueError):
+            TransientThermalAnalysisRequest.from_dict(base)
+
+    def test_multi_material_region_requires_complete_positive_properties(self):
+        with self.assertRaises(ValueError):
+            ThermalMaterialRegion("","mat","h","k",Quantity(2000,"kg/m3"))
+        with self.assertRaises(ValueError):
+            ThermalMaterialRegion("region","mat","h","k",Quantity(0,"kg/m3"))
+        with self.assertRaises(ValueError):
+            ThermalMaterialRegion("region","mat","h","k",Quantity(1,"bar"))
 
     def test_rejects_bad_mesh_checksum_and_unit(self):
         base = self.make_request().to_dict()
