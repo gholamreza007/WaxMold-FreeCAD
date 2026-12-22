@@ -86,6 +86,56 @@ class TransientThermalSolverTests(unittest.TestCase):
         fine=final_mean(0.025)
         self.assertLess(abs(fine-reference),abs(coarse-reference))
 
+    def test_elementwise_multimaterial_uniform_state_is_preserved(self):
+        h1,k1=material()
+        cp=[HeatCapacityPoint(Quantity(t,"K"),Quantity(500,"J/(kg.K)"),"synthetic second-material verification",DataStatus.MEASURED) for t in (200,1000)]
+        h2=ThermalEnthalpyModel("verification-2","m",cp,Quantity(200,"K"))
+        k2=ThermalConductivityModel("verification-2","m",[ConductivityPoint(Quantity(t,"K"),Quantity(20,"W/(m.K)"),"synthetic second-material verification",DataStatus.MEASURED) for t in (200,1000)])
+        coords,cells=mesh()
+        coords[5]=(0,0,-1)
+        cells={1:(1,2,3,4),2:(1,3,2,5)}
+        materials={
+            1:{"density":Quantity(1000,"kg/m3"),"enthalpy_model":h1,"conductivity_model":k1},
+            2:{"density":Quantity(2000,"kg/m3"),"enthalpy_model":h2,"conductivity_model":k2},
+        }
+        solver=TransientThermalSolver(coords,cells,"m",None,None,None,
+            {n:Quantity(350,"K") for n in coords},
+            {(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)},
+            element_materials=materials)
+        result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
+        self.assertEqual(result["material_mode"],"elementwise")
+        self.assertEqual(result["material_count"],2)
+        self.assertEqual(len(result["element_materials"]),2)
+        for value in result["final_temperatures_K"].values():
+            self.assertAlmostEqual(value,350.0,places=7)
+
+    def test_multimaterial_conduction_crosses_perfect_interface(self):
+        h1,k1=material()
+        cp=[HeatCapacityPoint(Quantity(t,"K"),Quantity(500,"J/(kg.K)"),"synthetic second-material verification",DataStatus.MEASURED) for t in (200,1000)]
+        h2=ThermalEnthalpyModel("verification-2","m",cp,Quantity(200,"K"))
+        k2=ThermalConductivityModel("verification-2","m",[ConductivityPoint(Quantity(t,"K"),Quantity(20,"W/(m.K)"),"synthetic second-material verification",DataStatus.MEASURED) for t in (200,1000)])
+        coords,cells=mesh(); coords[5]=(0,0,-1)
+        cells={1:(1,2,3,4),2:(1,3,2,5)}
+        materials={
+            1:{"density":1000.0,"enthalpy_model":h1,"conductivity_model":k1},
+            2:{"density":2000.0,"enthalpy_model":h2,"conductivity_model":k2},
+        }
+        bc={(1,2,4):ThermalBoundary(ThermalBoundaryKind.FIXED_TEMPERATURE,temperature=Quantity(500,"K"))}
+        solver=TransientThermalSolver(coords,cells,"m",None,None,None,
+            {1:Quantity(500,"K"),2:Quantity(500,"K"),3:Quantity(500,"K"),
+             4:Quantity(300,"K"),5:Quantity(300,"K")},bc,element_materials=materials)
+        result=solver.solve(Quantity(0.05,"s"),Quantity(0.005,"s"))
+        self.assertGreater(result["final_temperatures_K"][5],300.0)
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-5)
+
+    def test_multimaterial_map_must_cover_all_elements(self):
+        h,k=material(); coords,cells=mesh()
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",None,None,None,
+                {n:Quantity(300,"K") for n in coords},
+                {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)},
+                element_materials={})
+
     def test_rejects_internal_boundary_and_isolated_node(self):
         h,k=material(); coords,cells=mesh()
         coords[5]=(0,0,-1)
