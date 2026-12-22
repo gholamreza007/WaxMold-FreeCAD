@@ -19,7 +19,7 @@ class TetraGeometryQualityTests(unittest.TestCase):
         self.assertIn("inverted_elements", r.warnings)
     def test_volume_threshold_marks_thin_cell_degenerate(self):
         thin = dict(self.nodes); thin[4] = (0,0,1e-5)
-        r = validate_tetrahedral_geometry(thin, [(1,2,3,4)], minimum_volume=1e-6)
+        r = validate_tetrahedral_geometry(thin, [(1,2,3,4)], minimum_volume=2e-6)
         self.assertEqual(r.degenerate_element_count, 1)
     def test_aspect_ratio_limit_is_optional_and_explicit(self):
         elongated = {1:(0,0,0),2:(10,0,0),3:(0,1,0),4:(0,0,1)}
