@@ -64,11 +64,11 @@ class MeshQualityMetrics:
             if value is not None and not math.isfinite(float(value)):
                 raise ValueError(name + " must be finite when supplied.")
         for name in ("minimum_orthogonal_quality",
-                     "minimum_element_quality", "maximum_element_quality"):
+                     "minimum_element_quality", "maximum_element_quality", "minimum_gmsh_sicn"):
             value = getattr(self, name)
             if value is not None and not 0.0 <= value <= 1.0:
                 raise ValueError(name + " must be in [0, 1].")
-        if self.minimum_scaled_jacobian is not None and not -1.0 <= self.minimum_scaled_jacobian <= 1.0:
+        if self.minimum_gmsh_sicn is not None and not -1.0 <= self.minimum_gmsh_sicn <= 1.0:\n            raise ValueError("Minimum Gmsh SICN must be in [-1, 1].")\n        if self.minimum_scaled_jacobian is not None and not -1.0 <= self.minimum_scaled_jacobian <= 1.0:
             raise ValueError("Minimum scaled Jacobian must be in [-1, 1].")
         if self.maximum_aspect_ratio is not None and self.maximum_aspect_ratio < 1.0:
             raise ValueError("Maximum aspect ratio cannot be less than one.")
@@ -80,7 +80,7 @@ class MeshQualityMetrics:
             raise ValueError("Minimum element quality exceeds maximum.")
         for name in ("inverted_element_count", "degenerate_element_count",
                      "duplicate_element_count", "isolated_node_count",
-                     "boundary_edge_count", "nonmanifold_edge_count"):
+                     "boundary_edge_count", "nonmanifold_edge_count",\n                     "boundary_face_count", "nonmanifold_face_count"):
             value = getattr(self, name)
             if isinstance(value, bool) or int(value) != value or value < 0:
                 raise ValueError(name + " must be a non-negative integer.")
@@ -162,7 +162,7 @@ class MeshArtifact:
             if (self.quality.inverted_element_count or
                 self.quality.degenerate_element_count or
                 self.quality.duplicate_element_count or
-                self.quality.nonmanifold_edge_count):
+                self.quality.nonmanifold_edge_count or\n                self.quality.nonmanifold_face_count):
                 raise ValueError("Mesh with known invalid topology cannot be marked validated.")
             if self.quality.minimum_jacobian is not None and self.quality.minimum_jacobian <= 0:
                 raise ValueError("Validated mesh must have positive minimum Jacobian.")
