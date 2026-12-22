@@ -28,19 +28,24 @@ class PreparedThermalAnalysis:
 
     def solve(self):
         control = self.request.time_control
-        return self.solver.solve(
+        result = self.solver.solve(
             control.end_time, control.time_step, control.output_interval,
             adaptive=control.adaptive,
             minimum_time_step=control.minimum_time_step,
             maximum_time_step=control.maximum_time_step,
-            absolute_temperature_tolerance=(control.absolute_temperature_tolerance
-                if control.absolute_temperature_tolerance is not None else 1e-3),
+            absolute_temperature_tolerance=control.absolute_temperature_tolerance,
             relative_temperature_tolerance=control.relative_temperature_tolerance,
             safety_factor=control.safety_factor,
             maximum_growth=control.maximum_growth,
             minimum_shrink=control.minimum_shrink,
             maximum_rejections=control.maximum_rejections,
             maximum_steps=control.maximum_steps)
+        result["contact_interface_count"] = self.audit["contact_interface_count"]
+        result["contact_face_pair_count"] = self.audit["contact_face_pair_count"]
+        result["contact_modes"] = dict(self.audit["contact_audit"].get("contact_modes", {}))
+        result["finite_resistance_contact_face_pair_count"] = (
+            self.audit["finite_resistance_contact_face_pair_count"])
+        return result
 
 
 def _mesh_checksum(path):
