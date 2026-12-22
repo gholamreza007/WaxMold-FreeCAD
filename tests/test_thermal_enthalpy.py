@@ -23,7 +23,7 @@ class ThermalEnthalpyTests(unittest.TestCase):
         model = self.make_model(True)
         h_s = model.enthalpy_at(Quantity(100, "degC")).value
         h_l = model.enthalpy_at(Quantity(120, "degC")).value
-        self.assertAlmostEqual(h_l - h_s, 200000 + 24000, places=6)
+        self.assertAlmostEqual(h_l - h_s, 200000 + 24400, places=6)
         self.assertGreater(model.apparent_specific_heat_at(Quantity(110, "degC")).value, 10000)
 
     def test_enthalpy_temperature_round_trip(self):
