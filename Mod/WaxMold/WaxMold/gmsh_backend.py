@@ -11,7 +11,7 @@ import os
 from .mesh_model import (
     MeshArtifact, MeshFormat, MeshQualityMetrics, MeshStatus, MeshTopology,
 )
-from .mesh_adapter import MeshGenerationRequest, RegionRole
+from .mesh_adapter import MeshGenerationRequest, RegionRole, physical_region_dimension
 from .mesh_geometry_quality import validate_tetrahedral_geometry
 from .mesh_defect_localization import localize_tetrahedral_defects
 from .mesh_diagnostics_store import write_mesh_diagnostics
@@ -77,18 +77,23 @@ class GmshMeshGenerator:
             resolved = entity_resolver(gmsh, request)
             if not isinstance(resolved, dict):
                 raise TypeError("Entity resolver must return a region-name to entity-tag mapping.")
+            expected_names = {region.name for region in request.regions}
+            if set(resolved) != expected_names:
+                raise ValueError("Resolved physical-region names must exactly match the mesh request.")
 
             group_tags = {}
             for region in request.regions:
-                if region.role == RegionRole.INTERNAL_INTERFACE:
-                    raise NotImplementedError("Internal-interface physical groups are not yet supported.")
                 tags = resolved.get(region.name)
                 if not tags:
                     raise ValueError("No Gmsh entities resolved for physical region: " + region.name)
-                tags = sorted(set(int(tag) for tag in tags))
-                if any(tag <= 0 for tag in tags):
+                raw_tags = list(tags)
+                if any(isinstance(tag, bool) or int(tag) != tag or int(tag) <= 0
+                       for tag in raw_tags):
                     raise ValueError("Gmsh entity tags must be positive integers.")
-                dimension = 3 if region.role == RegionRole.FLUID_VOLUME else 2
+                tags = sorted(int(tag) for tag in raw_tags)
+                if len(tags) != len(set(tags)):
+                    raise ValueError("Resolved Gmsh entity tags must be unique within a region.")
+                dimension = physical_region_dimension(region.role)
                 available = {tag for dim, tag in gmsh.model.getEntities(dimension)}
                 missing = [tag for tag in tags if tag not in available]
                 if missing:
