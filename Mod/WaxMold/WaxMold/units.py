@@ -118,7 +118,7 @@ class Quantity:
 
     @classmethod
     def from_dict(cls, data):
-        if not isinstance(data, dict) or set(data) < {"value", "unit"}:
+        if not isinstance(data, dict) or not {"value", "unit"}.issubset(data):
             raise ValueError("Quantity data requires value and unit.")
         return cls(data["value"], data["unit"])
 
