@@ -702,7 +702,7 @@ def simulate_feed_network_filling(
         inlet_volume, vented_volume, final_volume, final_residual,
         tuple(history), tuple(warnings),
         ("Directed acyclic feed network with prescribed inlet and vent pressures.",
-         "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation.",
+         ("Wax is incompressible and isothermal per segment; viscosity follows the supplied apparent-viscosity temperature/shear surface." if rheology_type == RheologyModelType.APPARENT_VISCOSITY_SURFACE else "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation."),
          ("Each moving front is coupled to its explicitly supplied finite gas vent paths." if finite_venting else ("Moving fronts inject gas into one shared compressible vent network." if shared_venting else "Every moving front is assumed gas-vented at uniform declared vent pressure.")),
          "Quasi-steady one-dimensional laminar resistance governs instantaneous flow.",
          "A small minimum liquid-column fraction regularizes the zero-length front at startup.",
