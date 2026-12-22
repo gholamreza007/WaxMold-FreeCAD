@@ -139,7 +139,7 @@ class TransientThermalContractTests(unittest.TestCase):
             TransientThermalAnalysisRequest.from_dict(bad)
         bad=clone.to_dict()
         bad["time_control"]["absolute_temperature_tolerance"]=Quantity(0.01,"degC").to_dict()
-        with self.assertRaisesRegex(ValueError,"Kelvin"):
+        with self.assertRaisesRegex(ValueError,"kelvin"):
             TransientThermalAnalysisRequest.from_dict(bad)
 
     def test_rejects_bad_mesh_checksum_and_unit(self):
