@@ -155,3 +155,6 @@ The Gmsh backend records the requested size-growth factor but currently flags it
 
 
 The mesh request can optionally define local refinement size and distance. Gmsh applies a distance/threshold background field around resolved inlet and outlet surfaces, refining injection and vent regions without changing the global target size. Both controls are explicit, unit-aware inputs and are recorded in the generated artifact metadata.
+
+
+The Gmsh pipeline now performs tetrahedral connectivity screening: isolated nodes, duplicate and degenerate elements, boundary/non-manifold face incidence, and minimum Gmsh SICN. Detailed findings are stored with the artifact; only meshes passing the configured screening criteria receive `validated` status. This is not a claim of solver or engineering validation.
