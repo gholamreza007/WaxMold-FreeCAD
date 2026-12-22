@@ -12,6 +12,7 @@ if ROOT not in sys.path:
 from WaxMold.gmsh_mesh_artifact import write_tetra_mesh, read_tetra_mesh
 from WaxMold.gmsh_native_mesh_stitch import stitch_with_gmsh
 from WaxMold.field_conservation import FieldConservationSpec
+from WaxMold.msh_field_data import read_msh_field_data
 
 
 class FakeSession:
