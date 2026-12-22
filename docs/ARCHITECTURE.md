@@ -400,3 +400,12 @@ This validation level is a connectivity and mesher-quality screening, not proof 
 ### Mesh diagnostics sidecar storage
 
 Gmsh generation writes a deterministic gzip-JSON diagnostics sidecar beside the MSH artifact, using the suffix .diagnostics.json.gz. The sidecar contains the element-level defect report, node coordinates, element connectivity, coordinate unit, mesh ID and source MSH checksum. It is written atomically and has its own SHA-256 checksum. FreeCAD diagnostic source objects store only the sidecar URI, sidecar checksum, mesh checksum and compact artifact metadata; the visualization command verifies both checksums before loading the payload. Large per-element arrays are deliberately excluded from the FCStd document and from the mesh metadata summary. Moving the MSH and sidecar to another machine requires updating the sidecar URI/reference; portable project-relative artifact management remains future work.
+
+
+### Mesh revision history and rollback
+
+- `mesh_revision.py` provides an append-only JSON manifest for generated/imported/remeshed/repaired mesh artifacts. Each revision records the artifact URI and SHA-256, source geometry references, generator/version, topology, coordinate unit, counts, status and available quality metrics.
+- Appending verifies the actual artifact file checksum before recording it. An optional expected-current-revision provides optimistic concurrency protection; manifest read-modify-write operations are serialized with a portable lock file.
+- Rollback does not overwrite or delete any mesh. It appends a new revision whose artifact reference and checksum point to the selected historical mesh, while its parent points to the revision being rolled back from. This preserves a complete audit trail.
+- Verification detects missing or modified artifacts. The manifest and referenced mesh files must be kept together; moving a project requires relocating artifacts and updating stored URIs. Stale lock files left by an interrupted process may require manual removal after confirming no writer is active.
+- This is revision bookkeeping, not an automatic repair/remeshing algorithm. No claim is made that a mesh is improved until a new artifact is generated and independently validated.
