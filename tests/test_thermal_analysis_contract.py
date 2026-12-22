@@ -51,6 +51,6 @@ class TransientThermalContractTests(unittest.TestCase):
 
     def test_initial_and_boundary_dimension_validation(self):
         with self.assertRaises(ValueError): InitialTemperatureRegion("r1", Quantity(1, "bar"))
-        with self.assertRaises(ValueError): ThermalBoundaryCondition("bad", "face", "not-a-boundary")
+        with self.assertRaises(TypeError): ThermalBoundaryCondition("bad", "face", "not-a-boundary")
 
 if __name__ == "__main__": unittest.main()
