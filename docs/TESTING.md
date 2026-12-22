@@ -36,7 +36,7 @@ The macro checks:
 14. For a generated core travel envelope, select that envelope and one or more obstacle solids, then run **Check Core Travel vs Obstacles** and enter the required minimum clearance.
 
 ## Automated testing status
-The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions compiles the workbench Python files only; syntax success does not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
+The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime. It has not yet been executed in FreeCAD in this development session. GitHub Actions runs the pure-Python unit suite and syntax-compiles the workbench Python files; passing tests do not validate FreeCAD APIs, OpenCascade geometry, Boolean robustness or manufacturing suitability. Run the macro once at the integrated milestone before relying on any generated geometry.
 
 ## Known prototype limitations
 - Draft screening uses finite UV sampling and is not a complete release solver.
@@ -47,7 +47,7 @@ The smoke macro is an integration test intended for a real FreeCAD 1.0.x runtime
 - Mold blank requires exactly one valid solid.
 - Core geometry currently supports a selected planar face. A conceptual pair of guide-rod envelopes can be generated from a core using **Create Slider Guide Rod Layout**; it does not create mating bores or bushings. **Create Slider Rear Retainer Plate** adds a conceptual rear cross-plate using user-entered thickness and margins; it has no bolt pattern or structural verification. Swept-envelope checks are available for explicitly supplied obstacle solids, but GUI obstacle selection is available through **Check Core Travel vs Obstacles**; multi-component assembly kinematics, guides, retainers and shutoffs are not implemented. A clear result only applies to the supplied shapes and modeled sweep.
 - Feed components are geometric primitives without validated sizing or flow simulation.
-- No wax-flow, pressure, thermal, solidification or structural simulation is implemented.
+- A prototype transient thermal-conduction solver is implemented for linear tetrahedra, isotropic material properties, enthalpy-based capacity, selected thermal boundaries, and perfect/finite-resistance contacts. It is not yet validated against an independent solver or experiments. Wax-flow, pressure, solidification, fluid coupling and structural simulation remain unimplemented.
 
 - The carriage is a conceptual cross-plate with two guide bores. Core attachment bolts, bushings, load rating and stress/deflection verification are not implemented.
 
@@ -202,6 +202,22 @@ The macro must be executed inside FreeCAD 1.0.x. GitHub Actions only compiles Py
 
 - Verify that an explicit face-index/thread-designation assignment creates a tapping centerline with matching thread designation and pitch metadata; this is not a synchronized tapping cycle.
 
+
+## Transient thermal solver verification
+
+The pure-Python thermal suite exercises the solver without FreeCAD:
+
+- Single- and multi-material linear-tetra conduction, uniform-state preservation and backward-Euler time-step refinement.
+- Heat-flux, convection, radiation and fixed-temperature energy accounting.
+- Perfect-bonded contact through conformal shared nodes and finite-resistance contact through duplicated, coincident triangular faces; contact conductance may be constant or temperature-dependent.
+- Contact-mode contract round trips for `perfect_bonded`, `finite_resistance` and `undefined`; undefined contacts must be classified before solver preparation.
+- MSH 2.x/4.x surface-group parsing, exact volume-region face ownership, shared-node versus duplicated-node topology, per-interface coordinate tolerances and mesh checksum verification.
+- Adaptive backward-Euler step doubling (one full step versus two half steps), maximum scaled nodal temperature-error control, step growth/shrink, nonlinear-trial rejection without state advancement, minimum-step failure and requested-output interpolation.
+- End-to-end request-to-MSH preparation for material assignment, initial temperatures, external boundary faces and contact pairing.
+
+Adaptive integration controls temporal truncation error only. It is not a spatial error estimator, does not establish mesh independence, and does not make a computed result an engineering-validated prediction. The tests use synthetic property models and small meshes. Material data must be supplied with valid provenance and temperature coverage for real analyses.
+
+The transient solver remains limited to linear 4-node tetrahedra, linear triangular boundary/contact faces, isotropic scalar conductivity, lumped thermal capacity and the documented boundary/contact laws. Nonconforming/mortar contact, gaps, enclosure radiation/view factors, adaptive mesh refinement, and live FreeCAD+Gmsh execution are not covered by these pure-Python tests.
 
 ## Product-wide engineering validation policy
 
