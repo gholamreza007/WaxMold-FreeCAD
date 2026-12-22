@@ -167,7 +167,9 @@ class GmshMeshGenerator:
                     for index in range(count):
                         start = index * nodes_per_element
                         tetra_connectivity.append(tuple(
-                            int(tag) for tag in node_block[start:start + 4]
+                            int(tag) for tag in node_block[
+                                start:start + nodes_per_element
+                            ]
                         ))
             element_count = sum(element_counts.values())
             if not node_tags or not element_count:
