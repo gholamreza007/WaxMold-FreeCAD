@@ -168,6 +168,13 @@ class GmshBackendTests(unittest.TestCase):
             self.assertEqual(set(report.element_connectivity), {101, 102})
             self.assertEqual(len(report.node_coordinates), 5)
             self.assertEqual(report.element_connectivity[101], (1, 2, 3, 4))
+            self.assertEqual(report.physical_group_manifest["Fluid"]["role"], "fluid_volume")
+            self.assertEqual(report.physical_group_manifest["Fluid"]["dimension"], 3)
+            self.assertEqual(report.physical_group_manifest["Fluid"]["entity_tags"], [21])
+            self.assertEqual(report.physical_group_manifest["Fluid"]["gmsh_physical_tag"],
+                             report.physical_group_tags["Fluid"])
+            self.assertEqual(report.artifact.metadata["physical_group_manifest"],
+                             report.physical_group_manifest)
             self.assertIn("defect_report", report.artifact.metadata)
             self.assertTrue(os.path.isfile(report.diagnostics_uri))
             sidecar = read_mesh_diagnostics(
@@ -259,6 +266,9 @@ class GmshBackendTests(unittest.TestCase):
             GmshMeshGenerator(gmsh).generate(
                 req, geometry, output, lambda api, request: resolved, "mm")
         self.assertIn((2, [14]), gmsh.model.groups)
+        self.assertEqual(report.physical_group_manifest["Wax ceramic contact"]["role"],
+                         "internal_interface")
+        self.assertEqual(report.physical_group_manifest["Wax ceramic contact"]["dimension"], 2)
 
     def test_resolver_must_return_exact_region_name_set(self):
         gmsh = FakeGmsh()
