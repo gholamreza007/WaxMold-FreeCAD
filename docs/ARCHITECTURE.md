@@ -383,3 +383,8 @@ This validation level is a connectivity and mesher-quality screening, not proof 
 ### Coordinate-based tetrahedron geometry checks
 
 `mesh_geometry_quality.py` evaluates tetrahedron coordinates rather than relying solely on quality values supplied by the mesher. It computes signed volume (orientation/inversion), absolute volume, edge-length extrema and a documented aspect-ratio measure: longest edge divided by the shortest vertex altitude. The optional `maximum_aspect_ratio` criterion is deliberately unset unless explicitly configured. An optional `minimum_volume` is available at the geometry-validation API; zero detects exact zero-volume cells only. Coordinate and volume units must be consistent. These are tetrahedral geometric checks, not a general-purpose skewness or orthogonal-quality implementation.
+
+## Mesh defect localization
+
+- `mesh_defect_localization.py` maps tetrahedral quality findings to stable mesh element tags, centroids and axis-aligned bounds. It supports linear and quadratic tetrahedral corner geometry, combines explicit SICN/volume/aspect-ratio criteria, and returns a serializable report suitable for a FreeCAD visualization adapter.
+- Defect localization is diagnostic only: it does not alter the source mesh or claim to repair it. Coordinates and volume thresholds must use consistent caller-defined units. A later GUI adapter can create selectable highlight objects from the returned element tags and bounds.
