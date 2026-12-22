@@ -98,6 +98,39 @@ class GmshMeshGenerator:
                 gmsh.option.setNumber("Geometry.Tolerance",
                                       spec.geometry_tolerance.to(coordinate_unit).value)
 
+            local_refinement_applied = False
+            if spec.local_refinement_size is not None:
+                refinement_faces = sorted(set(
+                    tag for region in request.regions
+                    if region.role in (RegionRole.INLET, RegionRole.OUTLET)
+                    for tag in resolved[region.name]
+                ))
+                if not refinement_faces:
+                    raise ValueError("Local refinement requested but no inlet/outlet faces were resolved.")
+                distance_field = gmsh.model.mesh.field.add("Distance")
+                gmsh.model.mesh.field.setNumbers(
+                    distance_field, "FacesList", refinement_faces
+                )
+                threshold_field = gmsh.model.mesh.field.add("Threshold")
+                gmsh.model.mesh.field.setNumber(
+                    threshold_field, "InField", distance_field
+                )
+                gmsh.model.mesh.field.setNumber(
+                    threshold_field, "SizeMin",
+                    spec.local_refinement_size.to(coordinate_unit).value
+                )
+                gmsh.model.mesh.field.setNumber(
+                    threshold_field, "SizeMax",
+                    spec.target_element_size.to(coordinate_unit).value
+                )
+                gmsh.model.mesh.field.setNumber(threshold_field, "DistMin", 0.0)
+                gmsh.model.mesh.field.setNumber(
+                    threshold_field, "DistMax",
+                    spec.local_refinement_distance.to(coordinate_unit).value
+                )
+                gmsh.model.mesh.field.setAsBackgroundMesh(threshold_field)
+                local_refinement_applied = True
+
             gmsh.model.mesh.generate(3)
             if spec.element_order == 2:
                 gmsh.model.mesh.setOrder(2)
@@ -155,6 +188,8 @@ class GmshMeshGenerator:
                     "coordinate_unit": coordinate_unit,
                     "element_order": spec.element_order,
                     "requested_growth_rate": spec.growth_rate,
+                    "local_refinement_applied": local_refinement_applied,
+                    "local_refinement_regions": ["inlet", "outlet"] if local_refinement_applied else [],
                     "unapplied_controls": ["growth_rate"],
                     "quality_method": "Gmsh minSICN",
                     "quality_sample_count": len(quality_values),
