@@ -245,3 +245,29 @@ def tetrahedron_intersection_tetrahedra(points_a, points_b, tolerance=0.0,
             if volume > epsilon ** 3:
                 pieces.append(piece)
     return tuple(pieces)
+
+
+def _tetra_planes(points, origin):
+    local = tuple(_sub(point, origin) for point in points)
+    faces = ((0,1,2,3),(0,1,3,2),(0,2,3,1),(1,2,3,0))
+    planes = []
+    for i,j,k,opposite in faces:
+        normal = _cross(_sub(local[j],local[i]),_sub(local[k],local[i]))
+        length = sqrt(_dot(normal,normal))
+        if length == 0:
+            raise ValueError("Degenerate tetrahedron face.")
+        normal = tuple(value/length for value in normal)
+        if _dot(normal,_sub(local[opposite],local[i])) > 0:
+            normal = tuple(-value for value in normal)
+        planes.append((normal,_dot(normal,local[i])))
+    return planes
+
+
+def _solve_three_planes(first, second, third, determinant_tolerance):
+    n1,d1=first; n2,d2=second; n3,d3=third
+    c23=_cross(n2,n3)
+    determinant=_dot(n1,c23)
+    if abs(determinant) <= determinant_tolerance:
+        return None
+    c31=_cross(n3,n1); c12=_cross(n1,n2)
+    return tuple((d1*c23[i]+d2*c31[i]+d3*c12[i])/determinant for i in range(3))
