@@ -1,8 +1,9 @@
 """Transient 1-D free-surface advancement in a vented wax feed network.
 
-The quasi-steady Newtonian wax solver can use either ideal fixed-pressure
-vents or explicit compressible laminar vent paths coupled to each moving
-front. This remains a network model, not cavity-resolved 3-D filling.
+The quasi-steady wax solver supports Newtonian temperature curves or bounded
+apparent-viscosity temperature/shear surfaces, and can use ideal fixed-pressure
+vents or explicit compressible laminar gas networks. This remains a network
+model, not cavity-resolved 3-D filling.
 """
 from dataclasses import dataclass
 import math
@@ -324,6 +325,8 @@ def simulate_feed_network_filling(
         "The model fills only the supplied feed-network segments; it does not include the mold cavity unless cavity passages are explicitly represented as segments.",
         "Circular constant-section segment resistance is exact for fully developed laminar flow; tapered and non-circular resistance uses a hydraulic-diameter approximation.",
     ]
+    if rheology_type == RheologyModelType.APPARENT_VISCOSITY_SURFACE:
+        warnings.append("Apparent viscosity is iterated against segment shear rate using a damped fixed-point method; no constitutive law is inferred beyond the supplied bounded data surface.")
     for sid, segment in network.segments.items():
         temperature = segment_temperatures[sid]
         if not isinstance(temperature, Quantity) or temperature.dimension != "temperature":
@@ -690,7 +693,7 @@ def simulate_feed_network_filling(
     warnings.append(
         "Front resistance is approximated as the full-segment laminar resistance multiplied by the filled length fraction; this is exact only for uniform circular sections under the stated laminar assumptions.")
     warnings.append(
-        "No temperature evolution, latent-heat coupling, viscosity rise, solidification blockage or mold-wall heat transfer is solved during filling.")
+        "No temperature evolution, latent-heat coupling, cooling-driven viscosity rise, solidification blockage or mold-wall heat transfer is solved during filling.")
     return FeedNetworkFillingResult(
         "screening_estimate", time_s, dict(fractions), dict(arrival),
         {sid: fractions[sid] * network.segments[sid].length_m
@@ -721,6 +724,9 @@ def simulate_feed_network_filling(
                 "maximum_steps": maximum_steps,
                 "continuity_tolerance": tolerance,
                 "minimum_front_fraction": front_floor,
+                "maximum_rheology_iterations": maximum_rheology_iterations,
+                "rheology_tolerance": rheology_tol,
+                "rheology_relaxation": rheology_relax,
             },
             "finite_venting": finite_venting,
             "shared_venting": shared_venting,
@@ -745,4 +751,5 @@ def simulate_feed_network_filling(
         dict(last_front_gas_pressures),
         {sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
         maximum_observed_gas_iterations, dict(last_shared_gas_diagnostics),
+        dict(viscosities), rheology_iterations, rheology_relative_change,
     )
