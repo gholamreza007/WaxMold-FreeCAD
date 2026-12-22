@@ -534,3 +534,16 @@ Every inserted node must lie inside the source field coverage. When a point belo
 This operator is deliberately classified as `piecewise_linear_nodal_interpolation_not_conservative`. It preserves the source P1 field at new node locations but does not guarantee conservation of an integral, flux, momentum, energy or any solver-specific invariant. For a conservative nodal projection, a separate weak-form/L2 projection with appropriate mass matrices and boundary/interface conditions is required. `ElementNodeData` discontinuous fields are also not handled by this operator.
 
 `make_linear_nodal_field_provider(dataset_keys, ...)` plugs into the native Gmsh stitch field-data callback for artifacts containing only the explicitly selected NodeData datasets. Mixed NodeData/ElementData/ElementNodeData artifacts require a composite provider that defines a transfer operator for every association; this factory refuses mixed inputs rather than silently dropping data. The stitch report stores the interpolation evidence separately from overlap-volume conservative remap reports and integral-balance audits.
+
+
+### Composite transfer for mixed MSH field associations
+
+`composite_field_provider.py` composes the existing field-transfer operators for a single MSH artifact containing multiple association types. The caller must enumerate every source dataset by its stable `dataset_key` and assign exactly one transfer operator:
+
+- `NodeData`: the built-in piecewise-linear tetrahedral interpolation (`linear_nodal_remap.py`). This is interpolation, not a conservative projection.
+- `ElementData`: the built-in overlap-volume conservative remapper only for piecewise-constant volume-density datasets (`conservative_tetra_remap.py`). The caller is responsible for selecting fields whose physical meaning and units satisfy that model.
+- `ElementNodeData`: a dataset-specific solver-aware callback supplied by the caller. It must return ordered local-node vectors for every inserted tetrahedron; no generic shape-function or discontinuous-field transfer is inferred.
+
+The composite provider rejects duplicate operator assignment, mismatched association types, missing source datasets, unconfigured datasets and incomplete ElementNodeData element coverage. It returns the existing nodal interpolation and conservative remap evidence manifests, so the native stitcher can independently validate report identity and inserted-entity counts before writing field sections. This removes the previous all-or-nothing limitation for mixed association artifacts without pretending that one generic algorithm is valid for every field.
+
+Scope remains linear tetrahedra only. Mixed-field support is composition of explicitly different operators, not a unified conservative multi-physics projection. ElementNodeData transfer remains solver-specific and must preserve local-node ordering and component semantics.
