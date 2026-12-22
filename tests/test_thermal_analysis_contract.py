@@ -44,6 +44,18 @@ class TransientThermalContractTests(unittest.TestCase):
         base["boundaries"].append(base["boundaries"][0])
         with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
 
+    def test_radiation_boundary_round_trip_and_validation(self):
+        boundary=ThermalBoundary(ThermalBoundaryKind.RADIATION,emissivity=0.85,
+                                 radiative_temperature=Quantity(300,"K"))
+        clone=ThermalBoundary.from_dict(boundary.to_dict())
+        self.assertEqual(clone.to_dict(),boundary.to_dict())
+        with self.assertRaises(ValueError):
+            ThermalBoundary(ThermalBoundaryKind.RADIATION,emissivity=1.2,
+                            radiative_temperature=Quantity(300,"K"))
+        with self.assertRaises(ValueError):
+            ThermalBoundary(ThermalBoundaryKind.RADIATION,emissivity=0.8,
+                            radiative_temperature=Quantity(0,"K"))
+
     def test_time_control_validation(self):
         with self.assertRaises(ValueError): ThermalTimeControl(Quantity(10, "s"), Quantity(1, "s"), Quantity(11, "s"))
         with self.assertRaises(ValueError): ThermalTimeControl(Quantity(10, "s"), Quantity(1, "s"), Quantity(1, "s"), adaptive=True)
