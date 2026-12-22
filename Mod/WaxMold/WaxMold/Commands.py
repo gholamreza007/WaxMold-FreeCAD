@@ -4725,7 +4725,7 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 if answer != QtGui.QMessageBox.Yes:
                     return
                 bolt_positions = [
-                    (item["x_mm"]+lx*0.5, item["y_mm"]+ly*0.5)
+                    (item["x_mm"]+values[0]*0.5, item["y_mm"]+values[1]*0.5)
                     for item in valid_axes]
                 bolt_source_description = "CAD-extracted cylindrical hole axes; user-confirmed"
             else:
