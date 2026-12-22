@@ -127,3 +127,8 @@ A solver-neutral request model now connects the feed network, wax material, rheo
 ### Mesh artifact contract
 
 WaxMold now has a typed mesh-artifact record with topology/format, generator provenance, source geometry references, physical groups, counts, checksum field and quality metrics. It rejects incomplete validated-mesh records and persists in FCStd. Mesh generation, file inspection and automatic quality measurement are not implemented yet; this is the data contract for those adapters.
+
+
+### Geometry-to-mesh mapping
+
+The mesh adapter now models stable document/object/Face/Edge/Solid references, fluid-volume and boundary physical groups, and a versioned mesh-generation request tied to a wax-flow analysis. It validates required region roles and boundary mappings. Actual B-Rep extraction, fluid-domain construction and mesh generation are still pending.
