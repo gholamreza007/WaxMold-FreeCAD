@@ -21,6 +21,7 @@ from .tetrahedron_intersection import tetrahedra_overlap_positive_volume, tetrah
 class GmshNativeStitchReport:
     output_mesh_uri: str
     output_mesh_checksum_sha256: str
+    coordinate_unit: str
     source_element_count: int
     removed_element_count: int
     replacement_element_count: int
@@ -42,6 +43,7 @@ class GmshNativeStitchReport:
         return {
             "output_mesh_uri": self.output_mesh_uri,
             "output_mesh_checksum_sha256": self.output_mesh_checksum_sha256,
+            "coordinate_unit": self.coordinate_unit,
             "source_element_count": self.source_element_count,
             "removed_element_count": self.removed_element_count,
             "replacement_element_count": self.replacement_element_count,
@@ -142,6 +144,7 @@ def _boundary_faces(elements):
 def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                      output_mesh_uri, affected_element_tags, interface_faces,
                      shell_triangles, coordinate_tolerance=1e-9,
+                     coordinate_unit="mm",
                      session_factory=GmshModelSession,
                      connectivity_reader=None):
     """Replace one internal repair zone while preserving source model entities.
@@ -166,6 +169,8 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         raise ValueError("Merged output must be distinct from both input artifacts.")
     if os.path.exists(output_path):
         raise FileExistsError("Refusing to overwrite merged mesh: " + output_path)
+    if coordinate_unit not in ("m", "cm", "mm", "um", "in"):
+        raise ValueError("Unsupported coordinate length unit.")
     tolerance = float(coordinate_tolerance)
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("coordinate_tolerance must be finite and non-negative.")
@@ -430,8 +435,9 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         raise
 
     return GmshNativeStitchReport(
-        output_path, _sha256(output_path), source_count, len(affected),
-        len(replacement_elements), final_element_count, final_node_count,
+        output_path, _sha256(output_path), coordinate_unit,
+        source_count, len(affected), len(replacement_elements),
+        final_element_count, final_node_count,
         len(interfaces), inserted_nodes, minimum_replacement_volume,
         maximum_replacement_aspect_ratio, replacement_inverted_count,
         replacement_degenerate_count, replacement_overlap_count,
