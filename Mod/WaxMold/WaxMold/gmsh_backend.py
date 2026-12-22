@@ -12,6 +12,7 @@ from .mesh_model import (
     MeshArtifact, MeshFormat, MeshQualityMetrics, MeshStatus, MeshTopology,
 )
 from .mesh_adapter import MeshGenerationRequest, RegionRole
+from .mesh_geometry_quality import validate_tetrahedral_geometry
 from .mesh_validation import (
     MeshValidationCriteria, validate_tetrahedral_connectivity,
 )
@@ -139,7 +140,7 @@ class GmshMeshGenerator:
                 gmsh.model.mesh.setOrder(2)
             gmsh.write(os.path.abspath(output_path))
 
-            node_tags, _, _ = gmsh.model.mesh.getNodes()
+            node_tags, node_coordinate_values, _ = gmsh.model.mesh.getNodes()
             element_types, element_tag_blocks, element_node_blocks = gmsh.model.mesh.getElements(3)
             element_counts = {}
             quality_values = []
@@ -174,16 +175,33 @@ class GmshMeshGenerator:
             if not node_tags or not element_count:
                 raise RuntimeError("Gmsh produced an empty volume mesh.")
 
+            validation_criteria = validation_criteria or MeshValidationCriteria()
             validation = validate_tetrahedral_connectivity(
                 node_tags, tetra_connectivity, quality_values,
-                criteria=validation_criteria or MeshValidationCriteria(),
+                criteria=validation_criteria,
                 expected_element_count=element_count,
+            )
+            coordinates = {
+                int(node_tags[index]): tuple(float(value) for value in
+                    node_coordinate_values[index * 3:index * 3 + 3])
+                for index in range(len(node_tags))
+            }
+            geometry_quality = validate_tetrahedral_geometry(
+                coordinates, tetra_connectivity,
+                maximum_aspect_ratio=validation_criteria.maximum_aspect_ratio,
+            )
+            geometry_passed = (
+                geometry_quality.inverted_element_count == 0 and
+                geometry_quality.degenerate_element_count == 0 and
+                "maximum_aspect_ratio_exceeded" not in geometry_quality.warnings
             )
             quality = MeshQualityMetrics(
                 minimum_gmsh_sicn=validation.minimum_gmsh_sicn,
-                inverted_element_count=inverted,
+                maximum_aspect_ratio=geometry_quality.maximum_aspect_ratio,
+                inverted_element_count=geometry_quality.inverted_element_count,
                 duplicate_element_count=validation.duplicate_element_count,
-                degenerate_element_count=validation.degenerate_element_count,
+                degenerate_element_count=max(validation.degenerate_element_count,
+                    geometry_quality.degenerate_element_count),
                 isolated_node_count=validation.isolated_node_count,
                 boundary_face_count=validation.boundary_face_count,
                 nonmanifold_face_count=validation.nonmanifold_face_count,
@@ -206,7 +224,7 @@ class GmshMeshGenerator:
                 )),
                 node_count=len(node_tags),
                 element_count=element_count,
-                status=MeshStatus.VALIDATED if validation.passed else MeshStatus.GENERATED,
+                status=MeshStatus.VALIDATED if validation.passed and geometry_passed else MeshStatus.GENERATED,
                 artifact_uri=os.path.abspath(output_path),
                 checksum_sha256=digest.hexdigest(),
                 element_counts=element_counts,
@@ -224,6 +242,7 @@ class GmshMeshGenerator:
                     "quality_method": "Gmsh minSICN",
                     "quality_sample_count": len(quality_values),
                     "mesh_validation": validation.to_dict(),
+                    "geometry_quality": geometry_quality.to_dict(),
                     "validation_scope": "tetrahedral_connectivity_and_gmsh_sicn_screening",
                 },
             )
