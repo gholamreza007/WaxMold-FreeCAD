@@ -15,6 +15,7 @@ from .gmsh_discrete_surface import GmshDiscreteSurfaceAdapter
 from .gmsh_discrete_volume import GmshDiscreteVolumeAdapter
 from .gmsh_model_session import GmshModelSession
 from .gmsh_msh_reader import GmshMshConnectivityReader
+from .mesh_boundary_conformity import validate_tetrahedral_boundary
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,8 @@ class GmshVolumeMeshResult:
     mesh_size_max: float
     classification_angle_degrees: float
     curve_angle_degrees: float
+    boundary_face_count: int
+    boundary_conformity_report: dict
     status: str
     warnings: tuple
 
@@ -48,6 +51,8 @@ class GmshVolumeMeshResult:
             "mesh_size_max": self.mesh_size_max,
             "classification_angle_degrees": self.classification_angle_degrees,
             "curve_angle_degrees": self.curve_angle_degrees,
+            "boundary_face_count": self.boundary_face_count,
+            "boundary_conformity_report": dict(self.boundary_conformity_report),
             "status": self.status,
             "warnings": list(self.warnings),
         }
@@ -216,6 +221,12 @@ class GmshDiscreteVolumeMesher:
             }
             if not actual_node_tags:
                 raise ValueError("Written MSH artifact has no tetrahedron node references.")
+            boundary_report = validate_tetrahedral_boundary(
+                connectivity, repair_surface.get("triangles", []))
+            if not boundary_report.passed:
+                raise ValueError(
+                    "Generated tetrahedral boundary does not match the imported repair shell: " +
+                    ", ".join(boundary_report.warnings))
 
             return GmshVolumeMeshResult(
                 output_path, self._sha256(output_path), int(volume.entity_tag),
@@ -223,10 +234,12 @@ class GmshDiscreteVolumeMesher:
                 len(actual_node_tags), tuple(sorted(node_counts)),
                 coordinate_unit, mesh_size_min, mesh_size_max,
                 classification_angle_degrees, curve_angle_degrees,
+                boundary_report.actual_boundary_face_count, boundary_report.to_dict(),
                 "generated_unvalidated",
                 (
                     "Gmsh classified the shell into discrete patches and generated a 3D tetrahedral mesh.",
                     "The MSH file was independently re-read after generation.",
+                    "Its tetrahedral boundary exactly matches the imported shell triangle set.",
                     "Boundary conformity to the source mesh has not been measured.",
                     "Mesh size bounds use the same coordinate unit as the imported shell.",
                     "Element geometric quality and inversion checks remain pending.",
