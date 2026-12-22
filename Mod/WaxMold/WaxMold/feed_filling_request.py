@@ -26,6 +26,7 @@ class FeedFillingControls:
     maximum_rheology_iterations: int = 100
     rheology_tolerance: float = 1e-6
     rheology_relaxation: float = 0.5
+    maximum_gas_volume_fraction_change: float = 0.05
 
     def __post_init__(self):
         for name, value in (("maximum_time_step", self.maximum_time_step),
@@ -51,15 +52,19 @@ class FeedFillingControls:
             raise ValueError("maximum_rheology_iterations must be a positive integer.")
         rheology_tolerance = float(self.rheology_tolerance)
         rheology_relaxation = float(self.rheology_relaxation)
+        gas_volume_fraction = float(self.maximum_gas_volume_fraction_change)
         if not math.isfinite(rheology_tolerance) or rheology_tolerance <= 0:
             raise ValueError("rheology_tolerance must be finite and positive.")
         if not math.isfinite(rheology_relaxation) or not 0 < rheology_relaxation <= 1:
             raise ValueError("rheology_relaxation must be in (0, 1].")
+        if not math.isfinite(gas_volume_fraction) or not 0 < gas_volume_fraction <= 0.25:
+            raise ValueError("maximum_gas_volume_fraction_change must be in (0, 0.25].")
         object.__setattr__(self, "maximum_fraction_increment", fraction)
         object.__setattr__(self, "continuity_tolerance", tolerance)
         object.__setattr__(self, "minimum_front_fraction", front_floor)
         object.__setattr__(self, "rheology_tolerance", rheology_tolerance)
         object.__setattr__(self, "rheology_relaxation", rheology_relaxation)
+        object.__setattr__(self, "maximum_gas_volume_fraction_change", gas_volume_fraction)
 
     def to_dict(self):
         return {
@@ -72,6 +77,7 @@ class FeedFillingControls:
             "maximum_rheology_iterations": self.maximum_rheology_iterations,
             "rheology_tolerance": self.rheology_tolerance,
             "rheology_relaxation": self.rheology_relaxation,
+            "maximum_gas_volume_fraction_change": self.maximum_gas_volume_fraction_change,
         }
 
     @classmethod
@@ -86,6 +92,7 @@ class FeedFillingControls:
             data.get("maximum_rheology_iterations", 100),
             data.get("rheology_tolerance", 1e-6),
             data.get("rheology_relaxation", 0.5),
+            data.get("maximum_gas_volume_fraction_change", 0.05),
         )
 
 
@@ -115,6 +122,8 @@ class FeedNetworkFillingRequest:
     maximum_gas_coupling_iterations: int = 50
     shared_gas_vent_network: GasVentNetwork = None
     front_gas_node_by_segment: dict = field(default_factory=dict)
+    gas_compartment_compression: bool = False
+    trapped_gas_initial_pressures: dict = field(default_factory=dict)
 
     def __post_init__(self):
         for name in ("name", "feed_network_id", "wax_material_id",
@@ -141,6 +150,8 @@ class FeedNetworkFillingRequest:
         self.vent_paths_by_front = {
             sid: tuple(paths) for sid, paths in self.vent_paths_by_front.items()}
         self.front_gas_node_by_segment = dict(self.front_gas_node_by_segment)
+        self.trapped_gas_initial_pressures = dict(self.trapped_gas_initial_pressures)
+        self.gas_compartment_compression = bool(self.gas_compartment_compression)
         if not self.segment_temperatures:
             raise ValueError("At least one segment temperature is required.")
         if not self.inlet_pressures or not self.vent_pressures:
@@ -176,25 +187,33 @@ class FeedNetworkFillingRequest:
         elif self.front_gas_node_by_segment:
             raise ValueError("Front gas-node mapping requires a shared gas network.")
         gas_coupling = bool(self.vent_paths_by_front) or shared_venting
-        if gas_coupling:
-            if not isinstance(self.gas_dynamic_viscosity, Quantity) or self.gas_dynamic_viscosity.dimension != "dynamic_viscosity" or self.gas_dynamic_viscosity.base_value <= 0:
-                raise ValueError("Gas coupling requires positive gas dynamic viscosity.")
+        if gas_coupling and self.gas_compartment_compression:
+            raise ValueError("Choose finite venting or sealed gas-compartment compression, not both.")
+        if gas_coupling or self.gas_compartment_compression:
             if not isinstance(self.gas_temperature, Quantity) or self.gas_temperature.dimension != "temperature" or self.gas_temperature.base_value <= 0:
-                raise ValueError("Gas coupling requires positive absolute gas temperature.")
+                raise ValueError("Gas analysis requires positive absolute gas temperature.")
             if not isinstance(self.gas_outlet_absolute_pressure, Quantity) or self.gas_outlet_absolute_pressure.dimension != "pressure" or self.gas_outlet_absolute_pressure.base_value <= 0:
-                raise ValueError("Gas coupling requires positive absolute outlet pressure.")
+                raise ValueError("Gas analysis requires positive absolute outlet pressure.")
             gas_r = float(self.gas_specific_gas_constant)
-            tolerance = float(self.vent_pressure_tolerance_Pa)
             if not math.isfinite(gas_r) or gas_r <= 0:
                 raise ValueError("Gas specific gas constant must be positive.")
-            if not math.isfinite(tolerance) or tolerance <= 0:
-                raise ValueError("Vent pressure tolerance must be positive.")
-            if isinstance(self.maximum_gas_coupling_iterations, bool) or not isinstance(self.maximum_gas_coupling_iterations, int) or self.maximum_gas_coupling_iterations < 1:
-                raise ValueError("Maximum gas coupling iterations must be positive.")
+            if gas_coupling:
+                if not isinstance(self.gas_dynamic_viscosity, Quantity) or self.gas_dynamic_viscosity.dimension != "dynamic_viscosity" or self.gas_dynamic_viscosity.base_value <= 0:
+                    raise ValueError("Finite vent coupling requires positive gas dynamic viscosity.")
+                tolerance = float(self.vent_pressure_tolerance_Pa)
+                if not math.isfinite(tolerance) or tolerance <= 0:
+                    raise ValueError("Vent pressure tolerance must be positive.")
+                if isinstance(self.maximum_gas_coupling_iterations, bool) or not isinstance(self.maximum_gas_coupling_iterations, int) or self.maximum_gas_coupling_iterations < 1:
+                    raise ValueError("Maximum gas coupling iterations must be positive.")
+            for compartment_id, pressure in self.trapped_gas_initial_pressures.items():
+                if not str(compartment_id).strip() or not isinstance(pressure, Quantity) or pressure.dimension != "pressure" or pressure.to("Pa").value <= 0:
+                    raise ValueError("Trapped gas initial pressures must be positive absolute pressure Quantities.")
         elif any(value is not None for value in (
                 self.gas_dynamic_viscosity, self.gas_temperature,
                 self.gas_specific_gas_constant, self.gas_outlet_absolute_pressure)):
-            raise ValueError("Gas properties cannot be supplied without a finite vent network.")
+            raise ValueError("Gas properties require finite venting or sealed gas compression.")
+        elif self.trapped_gas_initial_pressures:
+            raise ValueError("Initial trapped-gas pressures require sealed gas compression.")
 
     def to_dict(self):
         return {
@@ -234,6 +253,9 @@ class FeedNetworkFillingRequest:
                 self.shared_gas_vent_network.to_dict()
                 if self.shared_gas_vent_network else None),
             "front_gas_node_by_segment": dict(self.front_gas_node_by_segment),
+            "gas_compartment_compression": self.gas_compartment_compression,
+            "trapped_gas_initial_pressures": {
+                key: value.to_dict() for key, value in sorted(self.trapped_gas_initial_pressures.items())},
         }
 
     def to_json(self, indent=2):
@@ -289,6 +311,10 @@ class FeedNetworkFillingRequest:
                 GasVentNetwork.from_dict(data["shared_gas_vent_network"])
                 if data.get("shared_gas_vent_network") else None),
             front_gas_node_by_segment=dict(data.get("front_gas_node_by_segment", {})),
+            gas_compartment_compression=data.get("gas_compartment_compression", False),
+            trapped_gas_initial_pressures={
+                key: Quantity.from_dict(value) for key, value in
+                data.get("trapped_gas_initial_pressures", {}).items()},
         )
 
     @classmethod
@@ -331,4 +357,7 @@ class FeedNetworkFillingRequest:
             maximum_rheology_iterations=self.controls.maximum_rheology_iterations,
             rheology_tolerance=self.controls.rheology_tolerance,
             rheology_relaxation=self.controls.rheology_relaxation,
+            gas_compartment_compression=self.gas_compartment_compression,
+            trapped_gas_initial_pressures=self.trapped_gas_initial_pressures,
+            maximum_gas_volume_fraction_change=self.controls.maximum_gas_volume_fraction_change,
         )
