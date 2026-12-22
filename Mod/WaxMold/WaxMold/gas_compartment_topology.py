@@ -59,7 +59,8 @@ class GasCompartmentTopology:
 
 def analyze_gas_compartments(
         network, segment_fill_fractions, vent_node_ids,
-        active_front_segment_ids=(), fraction_tolerance=1e-12):
+        active_front_segment_ids=(), fraction_tolerance=1e-12,
+        wet_node_ids=()):
     """Partition remaining gas volumes using filled/unfilled feed segments.
 
     A partially filled segment contributes only its dry downstream remainder:
@@ -75,6 +76,9 @@ def analyze_gas_compartments(
     if not math.isfinite(tolerance) or not 0 <= tolerance < 0.01:
         raise ValueError("fraction_tolerance must be finite and in [0, 0.01).")
     vents = set(vent_node_ids)
+    wet_nodes = set(wet_node_ids)
+    if any(node not in network.nodes for node in wet_nodes):
+        raise ValueError("Wet-node topology references an unknown feed node.")
     if any(node not in network.nodes for node in vents):
         raise ValueError("Gas vent topology references an unknown feed node.")
     active = set(active_front_segment_ids)
@@ -101,17 +105,21 @@ def analyze_gas_compartments(
             continue
         if fraction <= tolerance and sid not in active:
             a = ("node", segment.start_node_id)
-            b = ("node", segment.end_node_id)
+            b = (("sealed", sid) if segment.end_node_id in wet_nodes
+                 else ("node", segment.end_node_id))
             vertex_nodes[a] = segment.start_node_id
-            vertex_nodes[b] = segment.end_node_id
+            if b[0] == "node":
+                vertex_nodes[b] = segment.end_node_id
             front_vertex = a
             dry_volume = segment.volume_m3
         else:
             # The wet-side start node must not connect gas pockets across a
             # liquid-filled junction. A front vertex represents the gas side.
             a = ("front", sid)
-            b = ("node", segment.end_node_id)
-            vertex_nodes[b] = segment.end_node_id
+            b = (("sealed", sid) if segment.end_node_id in wet_nodes
+                 else ("node", segment.end_node_id))
+            if b[0] == "node":
+                vertex_nodes[b] = segment.end_node_id
             front_vertex = a
             dry_volume = (1.0 - fraction) * segment.volume_m3
         adjacency.setdefault(a, set()).add(b)
@@ -151,7 +159,7 @@ def analyze_gas_compartments(
         node_ids = sorted(
             vertex_nodes[vertex] for vertex in vertices
             if vertex in vertex_nodes)
-        component_vents = sorted(set(node_ids) & vents)
+        component_vents = sorted((set(node_ids) & vents) - wet_nodes)
         volume = math.fsum(vertex_volumes[sid] for sid in segment_ids)
         identity = hashlib.sha256(
             "\n".join(sorted(repr(vertex) for vertex in vertices)).encode("utf-8")
@@ -176,6 +184,7 @@ def analyze_gas_compartments(
         (
             "Residual gas volume is estimated only from the supplied feed-network segment geometry.",
             "A partially filled segment contributes its dry downstream remainder; CAD cavity volume is not inferred.",
+            "Wet endpoint nodes are treated as liquid seals; a gas vent node already wetted by wax is no longer an open gas outlet.",
             "Gas compartments are topological components only; pressure, temperature, gas mass and dynamic pocket merging are not solved here.",
             "A compartment without a declared vent node is classified as trapped and requires a separate compression model.",
         ),
