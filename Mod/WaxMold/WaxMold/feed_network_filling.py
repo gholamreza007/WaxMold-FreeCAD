@@ -351,8 +351,7 @@ def simulate_feed_network_filling(
                 gas_result = solve_isothermal_vent_network(
                     tuple(vent_paths_by_front[sid]),
                     Quantity(q_front, "m3/s"), gas_dynamic_viscosity,
-                    gas_temperature, gas_r, gas_outlet_absolute_pressure,
-                    pressure_tolerance_Pa=gas_tol)
+                    gas_temperature, gas_r, gas_outlet_absolute_pressure)
                 target_pressures[sid] = ambient + gas_result.inlet_gauge_pressure_Pa
             gas_iterations += 1
             pressure_error = max(
@@ -369,8 +368,7 @@ def simulate_feed_network_filling(
                     gas_result = solve_isothermal_vent_network(
                         tuple(vent_paths_by_front[sid]),
                         Quantity(flows[sid], "m3/s"), gas_dynamic_viscosity,
-                        gas_temperature, gas_r, gas_outlet_absolute_pressure,
-                        pressure_tolerance_Pa=gas_tol)
+                        gas_temperature, gas_r, gas_outlet_absolute_pressure)
                     verification_error = max(
                         verification_error,
                         abs((ambient + gas_result.inlet_gauge_pressure_Pa) -
