@@ -274,6 +274,9 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         raise ValueError("Every non-empty interface face must belong to the repair shell.")
 
     source_field_datasets = read_msh_field_data(source_path)
+    conservation_specs = tuple(conservation_specs or ())
+    if conservation_specs and not source_field_datasets:
+        raise ValueError("Conservation specifications require source field datasets.")
     if source_field_datasets and field_data_provider is None:
         raise ValueError("Source mesh contains field data; explicit transfer provider required.")
     if field_data_provider is not None and not callable(field_data_provider):
