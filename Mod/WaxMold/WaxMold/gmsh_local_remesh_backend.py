@@ -141,6 +141,7 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 interface_faces, zone["oriented_surface"]["triangles"],
                 coordinate_tolerance=metadata.get(
                     "coordinate_tolerance", request.maximum_boundary_deviation),
+                coordinate_unit=preflight.coordinate_unit,
             )
         finally:
             if os.path.exists(replacement_uri):
@@ -169,7 +170,7 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 "source_mesh_stitching": stitched.to_dict(),
             },
             warnings=tuple(preflight.warnings) + tuple(generated.warnings) + tuple(stitched.warnings) + (
-                "The merged mesh remains REPAIRED_UNVALIDATED; element quality, orientation and CAD deviation are not validated.",
+                "The merged mesh remains REPAIRED_UNVALIDATED; replacement orientation, degeneracy and positive-volume overlap were checked, but application-specific quality thresholds and CAD deviation are not validated.",
             ),
             provenance={
                 "diagnostics_uri": metadata["diagnostics_uri"],
