@@ -134,7 +134,6 @@ class GasCompartmentStateTracker:
             item.compartment_id: item for item in topology.compartments}
         overlap = {}
         children_by_old = {key: [] for key in old_states}
-        parents_by_new = {key: [] for key in new_compartments}
         for old_id, old_state in old_states.items():
             for new_id, new_compartment in new_compartments.items():
                 shared = set(old_state.segment_gas_volumes_m3) & set(
@@ -146,7 +145,6 @@ class GasCompartmentStateTracker:
                 if common_volume > 0:
                     overlap[(old_id, new_id)] = common_volume
                     children_by_old[old_id].append(new_id)
-                    parents_by_new[new_id].append(old_id)
 
         inherited_mass = {new_id: 0.0 for new_id in new_compartments}
         vent_exchange = 0.0
@@ -239,3 +237,14 @@ class GasCompartmentStateTracker:
              "The split allocation assumes uniform pressure and temperature at the topology-change instant."))
         self.snapshot = snapshot
         return snapshot
+
+    def to_dict(self):
+        return {
+            "gas_temperature_K": self.gas_temperature_K,
+            "gas_specific_gas_constant_J_kg_K":
+                self.gas_specific_gas_constant,
+            "outlet_absolute_pressure_Pa":
+                self.outlet_absolute_pressure_Pa,
+            "snapshot": self.snapshot.to_dict() if self.snapshot else None,
+            "evidence": "feed_network_gas_compartment_mass_tracking_screening",
+        }
