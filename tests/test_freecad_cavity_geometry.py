@@ -72,7 +72,7 @@ class Document:
 def network():
     a = FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet")
     b = FeedNode("Gate", (0, 0, 100), node_id="B")
-    section = __import__("WaxMold.feed_network", fromlist=["FeedCrossSection"]).FeedCrossSection(
+    section = FeedCrossSection(
         "circular", {"diameter": Quantity(10, "mm")})
     segment = FeedSegment("Runner", "runner", "A", "B",
                           [(0, 0, 0), (0, 0, 100)], [section])
