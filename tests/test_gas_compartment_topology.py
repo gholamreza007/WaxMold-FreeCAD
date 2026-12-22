@@ -40,14 +40,15 @@ class GasCompartmentTopologyTests(unittest.TestCase):
     def test_initial_unfilled_network_is_one_vented_compartment(self):
         net = branch()
         fractions = {sid: 0.0 for sid in net.segments}
-        result = analyze_gas_compartments(net, fractions, {"C", "D"}, {"S"})
+        ids = list(net.segments)
+        result = analyze_gas_compartments(net, fractions, {"C", "D"}, {ids[0]})
         self.assertEqual(len(result.compartments), 1)
         comp = result.compartments[0]
         self.assertTrue(comp.is_vented)
         self.assertFalse(comp.is_trapped)
         self.assertEqual(set(comp.vent_node_ids), {"C", "D"})
         self.assertAlmostEqual(comp.gas_volume_m3, net.total_volume_m3)
-        self.assertEqual(result.component_by_front["S"], comp.compartment_id)
+        self.assertEqual(result.component_by_front[ids[0]], comp.compartment_id)
 
     def test_two_fronts_in_connected_branches_share_one_compartment(self):
         net = branch()
