@@ -159,8 +159,8 @@ class TransientThermalSolverTests(unittest.TestCase):
         cells={1:(1,2,3,4),2:(5,7,6,8)}
         initial={1:Quantity(500,"K"),2:Quantity(500,"K"),3:Quantity(500,"K"),4:Quantity(500,"K"),
                  5:Quantity(300,"K"),6:Quantity(300,"K"),7:Quantity(300,"K"),8:Quantity(300,"K")}
-        contacts=[{"face_a":(1,2,3),"face_b":(5,6,7),
-                   "conductance":Quantity(conductance,"W/(m2.K)")}]
+        contact_value = conductance if hasattr(conductance, "conductance_at") else Quantity(conductance,"W/(m2.K)")
+        contacts=[{"face_a":(1,2,3),"face_b":(5,6,7),"conductance":contact_value}]
         boundaries={(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC),
                     (5,6,8):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
         solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
