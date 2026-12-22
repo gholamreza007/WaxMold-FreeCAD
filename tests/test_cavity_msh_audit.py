@@ -35,7 +35,7 @@ class CavityMshAuditTests(unittest.TestCase):
 
     def test_msh2_end_to_end_physical_region_and_unit_conversion(self):
         path=self.write_mesh()
-        result=audit_cavity_regions_from_msh({"CavityA":1/6},path,{"CavityA":"CavityA"},"mm",1e-12)
+        result=audit_cavity_regions_from_msh({"CavityA":1e-9/6},path,{"CavityA":"CavityA"},"mm",1e-12)
         self.assertEqual(result.status,"all_regions_within_tolerance")
         self.assertAlmostEqual(result.total_mesh_volume_m3,1e-9/6)
         self.assertEqual(result.regions[0].element_count,1)
@@ -43,12 +43,12 @@ class CavityMshAuditTests(unittest.TestCase):
     def test_missing_physical_mapping_rejected(self):
         path=self.write_mesh()
         with self.assertRaisesRegex(ValueError,"mapping must cover"):
-            audit_cavity_regions_from_msh({"CavityA":1/6},path,{},"mm",1e-3)
+            audit_cavity_regions_from_msh({"CavityA":1e-9/6},path,{},"mm",1e-3)
 
     def test_multiple_or_unmapped_physical_names_rejected(self):
         path=self.write_mesh(MESH2.replace("3 7 \"CavityA\"","3 7 \"Other\""))
         with self.assertRaisesRegex(ValueError,"Unmapped"):
-            audit_cavity_regions_from_msh({"CavityA":1/6},path,{"CavityA":"CavityA"},"mm",1e-3)
+            audit_cavity_regions_from_msh({"CavityA":1e-9/6},path,{"CavityA":"CavityA"},"mm",1e-3)
 
     def test_node_reader_rejects_missing_file_and_unknown_unit(self):
         with self.assertRaises(ValueError): GmshMshNodeCoordinateReader("yard")
