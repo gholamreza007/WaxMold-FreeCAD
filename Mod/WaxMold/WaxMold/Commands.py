@@ -5110,6 +5110,7 @@ Gui.addCommand("WaxMold_AssessBoltedPlateLimitStates",
 
 
 from .freecad_mesh_defects import create_mesh_defect_visualization
+from .mesh_diagnostics_store import read_mesh_diagnostics
 
 
 class VisualizeMeshDefectsCommand:
@@ -5133,20 +5134,31 @@ class VisualizeMeshDefectsCommand:
             if len(selected) != 1:
                 raise ValueError("Select one mesh result object.")
             source = selected[0]
-            required = ("DefectReportJSON", "NodeCoordinatesJSON",
-                        "ElementConnectivityJSON")
-            missing = [name for name in required if not hasattr(source, name)]
-            if missing:
-                raise ValueError(
-                    "Selected object is missing mesh diagnostic data: " +
-                    ", ".join(missing))
-            report = json.loads(source.DefectReportJSON)
-            nodes_raw = json.loads(source.NodeCoordinatesJSON)
-            connectivity_raw = json.loads(source.ElementConnectivityJSON)
+            if hasattr(source, "DiagnosticsURI"):
+                payload = read_mesh_diagnostics(
+                    source.DiagnosticsURI,
+                    expected_checksum=getattr(source, "DiagnosticsChecksum", ""),
+                    expected_mesh_checksum=getattr(source, "MeshChecksum", ""),
+                )
+                report = payload["defect_report"]
+                nodes_raw = payload["node_coordinates"]
+                connectivity_raw = payload["element_connectivity"]
+                unit = payload["coordinate_unit"]
+            else:
+                required = ("DefectReportJSON", "NodeCoordinatesJSON",
+                            "ElementConnectivityJSON")
+                missing = [name for name in required if not hasattr(source, name)]
+                if missing:
+                    raise ValueError(
+                        "Selected object has neither a valid diagnostics sidecar "
+                        "reference nor legacy embedded data: " + ", ".join(missing))
+                report = json.loads(source.DefectReportJSON)
+                nodes_raw = json.loads(source.NodeCoordinatesJSON)
+                connectivity_raw = json.loads(source.ElementConnectivityJSON)
+                unit = getattr(source, "CoordinateUnit", "mm")
             nodes = {int(tag): tuple(values) for tag, values in nodes_raw.items()}
             connectivity = {int(tag): tuple(values)
                             for tag, values in connectivity_raw.items()}
-            unit = getattr(source, "CoordinateUnit", "mm")
             group, objects = create_mesh_defect_visualization(
                 App.ActiveDocument, source, report, nodes, connectivity, unit)
             Gui.activeDocument().activeView().fitAll()
