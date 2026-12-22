@@ -47,6 +47,10 @@ class GmshNativeStitchReport:
     field_data_manifest: tuple
     physical_groups_before: tuple
     physical_groups_after: tuple
+    non_volume_elements_before: tuple
+    non_volume_elements_after: tuple
+    physical_group_elements_before: tuple
+    physical_group_elements_after: tuple
     status: str
     warnings: tuple
 
@@ -75,6 +79,10 @@ class GmshNativeStitchReport:
             "field_data_manifest": [dict(x) for x in self.field_data_manifest],
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
+            "non_volume_elements_before": [list(x) for x in self.non_volume_elements_before],
+            "non_volume_elements_after": [list(x) for x in self.non_volume_elements_after],
+            "physical_group_elements_before": [list(x) for x in self.physical_group_elements_before],
+            "physical_group_elements_after": [list(x) for x in self.physical_group_elements_after],
             "status": self.status,
             "warnings": list(self.warnings),
         }
@@ -97,6 +105,33 @@ def _physical_group_manifest(gmsh):
         result.append((int(dim), int(tag), name, entities))
     return tuple(result)
 
+
+def _non_volume_element_manifest(gmsh):
+    records = []
+    for dim in (0, 1, 2):
+        for _, entity in sorted(gmsh.model.getEntities(dim)):
+            kinds, tag_blocks, node_blocks = gmsh.model.mesh.getElements(dim, entity)
+            if not (len(kinds) == len(tag_blocks) == len(node_blocks)):
+                raise ValueError('Inconsistent lower-dimensional element blocks.')
+            for kind, tags, flat_nodes in zip(kinds, tag_blocks, node_blocks):
+                tags = tuple(int(v) for v in tags)
+                flat_nodes = tuple(int(v) for v in flat_nodes)
+                if not tags: continue
+                if len(flat_nodes) % len(tags): raise ValueError('Malformed lower-dimensional connectivity.')
+                width = len(flat_nodes) // len(tags)
+                for index, tag in enumerate(tags):
+                    if tag <= 0: raise ValueError('Invalid lower-dimensional element tag.')
+                    records.append((int(dim), int(entity), int(kind), tag, flat_nodes[index * width:(index + 1) * width]))
+    return tuple(sorted(records))
+
+def _physical_element_manifest(gmsh):
+    records = []
+    for dim, tag in sorted(gmsh.model.getPhysicalGroups()):
+        kinds, tag_blocks, _ = gmsh.model.mesh.getElementsForPhysicalGroup(dim, tag)
+        if len(kinds) != len(tag_blocks): raise ValueError('Inconsistent physical-group element blocks.')
+        members = tuple(sorted((int(kind), int(etag)) for kind, block in zip(kinds, tag_blocks) for etag in block))
+        records.append((int(dim), int(tag), members))
+    return tuple(records)
 
 def _node_map(gmsh):
     tags, coordinates, _ = gmsh.model.mesh.getNodes()
@@ -261,6 +296,10 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     inserted_nodes = 0
     before_groups = ()
     after_groups = ()
+    before_non_volume = ()
+    after_non_volume = ()
+    before_group_elements = ()
+    after_group_elements = ()
     final_element_count = 0
     final_node_count = 0
     minimum_replacement_volume = 0.0
@@ -276,6 +315,8 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
             gmsh_module.open(source_path)
             before_groups = _physical_group_manifest(gmsh_module)
+            before_non_volume = _non_volume_element_manifest(gmsh_module)
+            before_group_elements = _physical_element_manifest(gmsh_module)
             source_nodes = _node_map(gmsh_module)
             by_entity, source_elements = _volume_elements(gmsh_module)
             source_count = len(source_elements)
@@ -359,8 +400,14 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
 
             gmsh_module.model.mesh.reclassifyNodes()
             after_groups = _physical_group_manifest(gmsh_module)
+            after_non_volume = _non_volume_element_manifest(gmsh_module)
+            after_group_elements = _physical_element_manifest(gmsh_module)
             if after_groups != before_groups:
                 raise ValueError("Physical group definitions changed during native mesh stitching.")
+            if after_non_volume != before_non_volume:
+                raise ValueError("Point, curve or surface mesh elements changed during volume repair.")
+            if after_group_elements != before_group_elements:
+                raise ValueError("Physical-group element membership changed during volume repair.")
 
             _, final_elements = _volume_elements(gmsh_module)
             final_element_count = len(final_elements)
@@ -513,8 +560,14 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         with session_factory(gmsh_module, name="WaxMoldStitchReadback") as _readback_session:
             gmsh_module.open(temporary_path)
             serialized_groups = _physical_group_manifest(gmsh_module)
+            serialized_non_volume = _non_volume_element_manifest(gmsh_module)
+            serialized_group_elements = _physical_element_manifest(gmsh_module)
             if serialized_groups != before_groups:
                 raise ValueError("Serialized MSH artifact did not preserve physical group definitions.")
+            if serialized_non_volume != before_non_volume:
+                raise ValueError("Serialized MSH artifact changed lower-dimensional mesh elements.")
+            if serialized_group_elements != before_group_elements:
+                raise ValueError("Serialized MSH artifact changed physical-group element membership.")
             _, serialized_elements = _volume_elements(gmsh_module)
             if len(serialized_elements) != final_element_count:
                 raise ValueError("Serialized Gmsh model has an unexpected tetrahedron count.")
@@ -537,7 +590,9 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         (cad_deviation.to_dict() if cad_deviation is not None else None),
         (maximum_cad_deviation if maximum_cad_deviation is not None else None),
         (whole_mesh_audit.to_dict() if whole_mesh_audit is not None else None),
-        field_data_manifest, before_groups, after_groups, "stitched_unvalidated",
+        field_data_manifest, before_groups, after_groups,
+        before_non_volume, after_non_volume,
+        before_group_elements, after_group_elements, "stitched_unvalidated",
         (
             "Gmsh native model editing preserved non-repair entities and physical group definitions.",
             "Selected tetrahedra were removed from their original volume entity; replacement tetrahedra were added to that entity.",
