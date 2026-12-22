@@ -18,6 +18,26 @@ from .gas_compartment_topology import analyze_gas_compartments
 from .gas_compartment_state import GasCompartmentStateTracker
 
 
+class SealedGasAirLockError(RuntimeError):
+    """Fail-closed air-lock with machine-readable partial-fill diagnostics."""
+
+    def __init__(self, front_ids, time_s, fill_fractions,
+                 front_pressures, gas_state_snapshot):
+        self.diagnostics = {
+            "time_s": float(time_s),
+            "front_ids": list(front_ids),
+            "fill_fractions": dict(fill_fractions),
+            "front_pressures_on_liquid_reference_Pa": dict(front_pressures),
+            "gas_state": (
+                gas_state_snapshot.to_dict() if gas_state_snapshot else None),
+            "evidence": "sealed_gas_air_lock_partial_fill_screening",
+        }
+        super().__init__(
+            "Sealed-gas air lock: compressed absolute gas pressure leaves no "
+            "positive wax pressure head at front(s): " +
+            ", ".join(front_ids))
+
+
 @dataclass(frozen=True)
 class FeedNetworkFillingResult:
     status: str
@@ -669,10 +689,10 @@ def simulate_feed_network_filling(
                 not compartments_by_id[
                     gas_topology.component_by_front[sid]].is_vented]
             if trapped_fronts:
-                raise RuntimeError(
-                    "Sealed-gas air lock: compressed absolute gas pressure "
-                    "leaves no positive wax pressure head at front(s): " +
-                    ", ".join(trapped_fronts))
+                raise SealedGasAirLockError(
+                    trapped_fronts, time_s, fractions,
+                    {sid: front_pressures[sid] for sid in trapped_fronts},
+                    last_gas_state_snapshot)
             raise RuntimeError(
                 "One or more active wax fronts have no positive advancing flow.")
         fraction_limited_dt = min(
