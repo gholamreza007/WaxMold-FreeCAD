@@ -13,7 +13,6 @@ import tempfile
 
 from .gmsh_model_session import GmshModelSession
 from .gmsh_msh_reader import GmshMshConnectivityReader
-from .mesh_boundary_conformity import validate_tetrahedral_boundary
 
 
 @dataclass(frozen=True)
@@ -88,11 +87,11 @@ def _volume_elements(gmsh):
         types, tag_blocks, node_blocks = gmsh.model.mesh.getElements(3, entity)
         for kind, tags, flat_nodes in zip(types, tag_blocks, node_blocks):
             kind = int(kind)
-            if kind not in (4, 11):
+            if kind != 4:
                 raise NotImplementedError(
-                    "Native local stitching currently accepts only linear or quadratic tetrahedra; "
+                    "Native local stitching currently requires linear tetrahedra; "
                     "found 3D element type {}.".format(kind))
-            width = 4 if kind == 4 else 10
+            width = 4
             if len(flat_nodes) != len(tags) * width:
                 raise ValueError("Gmsh returned inconsistent tetrahedral connectivity.")
             cells = {}
@@ -258,7 +257,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 tag: cell[:4] for tag, (_, _, cell) in source_elements.items()
             })
             max_node_tag = max(source_nodes)
-            max_element_tag = max(source_elements)
+            max_element_tag = int(gmsh_module.model.mesh.getMaxElementTag())
             replacement_node_map = {}
             new_tags = []
             new_coordinates = []
@@ -317,19 +316,19 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             if final_external_boundary != source_external_boundary:
                 raise ValueError("Global external tetrahedral boundary changed during local repair.")
 
-            gmsh_module.option.setNumber("Mesh.MshFileVersion", 4.1)
-            gmsh_module.option.setNumber("Mesh.Binary", 0)
-            gmsh_module.write(temporary_path)
+            previous_version = gmsh_module.option.getNumber("Mesh.MshFileVersion")
+            previous_binary = gmsh_module.option.getNumber("Mesh.Binary")
+            try:
+                gmsh_module.option.setNumber("Mesh.MshFileVersion", 4.1)
+                gmsh_module.option.setNumber("Mesh.Binary", 0)
+                gmsh_module.write(temporary_path)
+            finally:
+                gmsh_module.option.setNumber("Mesh.MshFileVersion", previous_version)
+                gmsh_module.option.setNumber("Mesh.Binary", previous_binary)
 
         written = connectivity_reader(temporary_path)
         if not isinstance(written, dict) or len(written) != final_element_count:
             raise ValueError("Written native MSH artifact failed independent tetrahedron read-back.")
-        report = validate_tetrahedral_boundary(written, shell_triangles)
-        # The complete merged mesh is not bounded by the local shell; therefore
-        # only interface/global-boundary checks above are authoritative here.
-        if not report.passed and report.actual_boundary_face_count == len(shell):
-            raise ValueError("Unexpected local boundary validation failure: " +
-                             ", ".join(report.warnings))
         os.replace(temporary_path, output_path)
     except Exception:
         if os.path.exists(temporary_path):
