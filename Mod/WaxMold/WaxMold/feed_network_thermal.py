@@ -228,9 +228,10 @@ def solve_feed_network_thermal_transport(
         elif incoming[node]:
             incoming_mass = math.fsum(mass_flows[sid] for sid, _ in incoming[node])
             outgoing_mass = math.fsum(mass_flows[sid] for sid, _ in outgoing[node])
-            scale = max(incoming_mass, outgoing_mass, 1e-30)
-            if abs(incoming_mass - outgoing_mass) > continuity_tol * scale:
-                raise ValueError("Mass flow is not conserved at internal junction " + node)
+            if outgoing[node]:
+                scale = max(incoming_mass, outgoing_mass, 1e-30)
+                if abs(incoming_mass - outgoing_mass) > continuity_tol * scale:
+                    raise ValueError("Mass flow is not conserved at internal junction " + node)
             h_node = math.fsum(
                 mass_flows[sid] * segment_h_out[sid]
                 for sid, _ in incoming[node]) / incoming_mass
