@@ -59,6 +59,21 @@ _UNITS = (
     UnitDefinition("mm/s", "velocity", 1e-3),
     UnitDefinition("rad", "angle", 1.0),
     UnitDefinition("deg", "angle", math.pi / 180.0),
+    UnitDefinition("N", "force", 1.0),
+    UnitDefinition("kN", "force", 1e3),
+    UnitDefinition("N.m", "torque", 1.0),
+    UnitDefinition("kg/s", "mass_flow", 1.0),
+    UnitDefinition("g/s", "mass_flow", 1e-3),
+    UnitDefinition("m3/s", "volumetric_flow", 1.0),
+    UnitDefinition("L/min", "volumetric_flow", 1e-3 / 60.0),
+    UnitDefinition("W/(m.K)", "thermal_conductivity", 1.0),
+    UnitDefinition("W/(m2.K)", "heat_transfer_coefficient", 1.0),
+    UnitDefinition("W/m2", "heat_flux", 1.0),
+    UnitDefinition("J/(kg.K)", "specific_heat_capacity", 1.0),
+    UnitDefinition("J/kg", "specific_energy", 1.0),
+    UnitDefinition("m2/s", "thermal_diffusivity", 1.0),
+    UnitDefinition("1/K", "thermal_expansion_coefficient", 1.0),
+    UnitDefinition("1/degC", "thermal_expansion_coefficient", 1.0),
 )
 
 UNIT_REGISTRY = {unit.symbol: unit for unit in _UNITS}
