@@ -71,6 +71,11 @@ class WholeMeshAuditTests(unittest.TestCase):
         self.assertFalse(report.passed)
         self.assertIn(20, report.introduced_degenerate_element_tags)
 
+    def test_new_isolated_node_fails(self):
+        self.merged_nodes[99] = (5,5,5)
+        report = self.audit()
+        self.assertFalse(report.passed)
+        self.assertEqual(report.introduced_isolated_node_tags, (99,))
     def test_rejects_high_order_until_curved_geometry_is_supported(self):
         self.elements[10] = (1,2,3,4,5,6,1,2,3,4)
         with self.assertRaisesRegex(NotImplementedError, "linear tetrahedra"): self.audit()
