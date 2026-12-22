@@ -67,7 +67,7 @@ class ConservativeTetraRemapTests(unittest.TestCase):
                                report.component_replacement_integrals[0], places=12)
         self.assertEqual(set(report.inserted_element_values), {10, 11, 12, 13})
         self.assertTrue(all(2.0 <= value[0] <= 8.0
-                            for value in report.inserted_element_values.values()))
+                            for value in report.inserted_element_values.values()), repr(report.to_dict()))
 
     def test_incomplete_replacement_coverage_is_rejected(self):
         nodes, old_elements, _, dataset = self._partition()
