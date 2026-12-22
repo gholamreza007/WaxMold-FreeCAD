@@ -41,8 +41,10 @@ class ThermalSpatialErrorTests(unittest.TestCase):
                                for tag in report.marked_element_tags),0.0)
 
     def test_boundary_residual_is_included_when_requested(self):
-        report = estimate_thermal_spatial_error(self.coordinates,{10:self.cells[10]},
-            self.temperatures,{10:10.0},"m",include_adiabatic_boundary_residual=True)
+        coordinates = {tag:self.coordinates[tag] for tag in (1,2,3,4)}
+        temperatures = {tag:self.temperatures[tag] for tag in (1,2,3,4)}
+        report = estimate_thermal_spatial_error(coordinates,{10:self.cells[10]},
+            temperatures,{10:10.0},"m",include_adiabatic_boundary_residual=True)
         self.assertGreater(report.total_estimator,0.0)
         self.assertEqual(report.boundary_face_count,4)
 
