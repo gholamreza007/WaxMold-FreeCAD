@@ -529,10 +529,51 @@ def simulate_feed_network_filling(
                         "Distinct gas compartments cannot share one gas network source node.")
                 compartment_to_node[compartment_id] = gas_node
                 node_to_compartment[gas_node] = compartment_id
-        (pressures, flows, front_pressures, gas_iterations,
-         last_front_gas_path_flows, last_shared_gas_diagnostics) = solve_pressure_state(active)
-        maximum_observed_gas_iterations = max(
-            maximum_observed_gas_iterations, gas_iterations)
+        rheology_iterations = 0
+        rheology_relative_change = 0.0
+        rheology_converged = False
+        for rheology_iterations in range(1, maximum_rheology_iterations + 1):
+            (pressures, flows, front_pressures, gas_iterations,
+             last_front_gas_path_flows, last_shared_gas_diagnostics) = solve_pressure_state(active)
+            maximum_observed_gas_iterations = max(
+                maximum_observed_gas_iterations, gas_iterations)
+            if rheology_type == RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE:
+                rheology_converged = True
+                break
+            target_viscosities = {}
+            rheology_relative_change = 0.0
+            for sid, flow in flows.items():
+                if abs(flow) <= 1e-30:
+                    target_viscosities[sid] = viscosities[sid]
+                    continue
+                velocity = abs(flow) / areas[sid]
+                shear_rate = 8.0 * velocity / hydraulic_diameters[sid]
+                target = viscosity_model.viscosity_at(
+                    segment_temperatures[sid],
+                    Quantity(shear_rate, "1/s")).to("Pa.s").value
+                if not math.isfinite(target) or target <= 0:
+                    raise ValueError("Apparent wax viscosity must be finite and positive.")
+                target_viscosities[sid] = target
+                relative_change = abs(target - viscosities[sid]) / max(
+                    target, viscosities[sid], 1e-30)
+                rheology_relative_change = max(
+                    rheology_relative_change, relative_change)
+            if rheology_relative_change <= rheology_tol:
+                rheology_converged = True
+                break
+            for sid, target in target_viscosities.items():
+                old_viscosity = viscosities[sid]
+                viscosities[sid] = math.exp(
+                    math.log(old_viscosity) + rheology_relax *
+                    (math.log(target) - math.log(old_viscosity)))
+            for sid in network.segments:
+                resistances[sid] = viscosities[sid] * resistance_factors[sid]
+                reynolds_factors[sid] = (
+                    density.to("kg/m3").base_value * hydraulic_diameters[sid] /
+                    (viscosities[sid] * areas[sid]))
+        if not rheology_converged:
+            raise RuntimeError(
+                "Transient apparent-viscosity/rheology coupling did not converge.")
         last_front_gas_pressures = dict(front_pressures)
         for sid in filled:
             if flows[sid] < -tolerance:
