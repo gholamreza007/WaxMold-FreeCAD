@@ -223,6 +223,8 @@ class GmshMeshGenerator:
                     "unapplied_controls": ["growth_rate"],
                     "quality_method": "Gmsh minSICN",
                     "quality_sample_count": len(quality_values),
+                    "mesh_validation": validation.to_dict(),
+                    "validation_scope": "tetrahedral_connectivity_and_gmsh_sicn_screening",
                 },
             )
             return GmshGenerationReport(
