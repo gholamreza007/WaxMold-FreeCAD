@@ -329,6 +329,19 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         written = connectivity_reader(temporary_path)
         if not isinstance(written, dict) or len(written) != final_element_count:
             raise ValueError("Written native MSH artifact failed independent tetrahedron read-back.")
+        written_incidence = _face_incidence(written)
+        if any(len(written_incidence.get(face, [])) != 2 for face in interfaces):
+            raise ValueError("Serialized MSH artifact lost a protected interface.")
+        if _boundary_faces({tag: cell[:4] for tag, cell in written.items()}) != source_external_boundary:
+            raise ValueError("Serialized MSH artifact changed the global external boundary.")
+        with session_factory(gmsh_module, name="WaxMoldStitchReadback") as _readback_session:
+            gmsh_module.open(temporary_path)
+            serialized_groups = _physical_group_manifest(gmsh_module)
+            if serialized_groups != before_groups:
+                raise ValueError("Serialized MSH artifact did not preserve physical group definitions.")
+            _, serialized_elements = _volume_elements(gmsh_module)
+            if len(serialized_elements) != final_element_count:
+                raise ValueError("Serialized Gmsh model has an unexpected tetrahedron count.")
         os.replace(temporary_path, output_path)
     except Exception:
         if os.path.exists(temporary_path):
