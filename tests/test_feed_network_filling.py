@@ -137,6 +137,9 @@ class FeedNetworkFillingTests(unittest.TestCase):
         )
         self.assertGreater(result.front_gas_pressures_Pa[sid], 0.0)
         self.assertGreater(result.gas_coupling_iterations, 0)
+        self.assertIn(sid, result.front_gas_path_flows_m3_s)
+        self.assertGreater(
+            result.front_gas_path_flows_m3_s[sid]["vent-" + sid], 0.0)
         self.assertGreater(result.total_fill_time_s, 0.0)
         self.assertEqual(
             result.provenance["gas_outlet_absolute_pressure"]["value"], 101325)
