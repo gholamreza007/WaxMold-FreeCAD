@@ -70,7 +70,7 @@ class RequestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"checksum"): execute_cavity_mesh_geometry_request(request,D())
     def test_rejects_incomplete_region_mapping(self):
         path=self.fixture(); request=self.request(path).to_dict()
-        request["physical_surface_to_cad_region"]={"OnlyOne":"cavity-1"}
+        request["physical_surface_to_cad_region"]={"OnlyOne":"other-region"}
         with self.assertRaisesRegex(ValueError,"cover the same region set"): CavityMeshGeometryAuditRequest.from_dict(request)
     def test_rejects_invalid_tolerances_and_checksum(self):
         path=self.fixture(); data=self.request(path).to_dict()
