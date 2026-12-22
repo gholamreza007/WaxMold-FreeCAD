@@ -20,6 +20,7 @@ from .mesh_whole_audit import audit_whole_mesh_repair
 from .msh_field_data import (read_msh_field_data, merge_msh_field_data,
                              replace_msh_field_sections,
                              validate_element_node_data_connectivity)
+from .field_conservation import audit_field_conservation
 from .gmsh_mesh_artifact import read_tetra_mesh
 
 
@@ -46,6 +47,7 @@ class GmshNativeStitchReport:
     cad_deviation_limit: float
     whole_mesh_audit: dict
     field_data_manifest: tuple
+    field_conservation_audit: tuple
     physical_groups_before: tuple
     physical_groups_after: tuple
     non_volume_elements_before: tuple
@@ -78,6 +80,7 @@ class GmshNativeStitchReport:
             "cad_deviation_limit": self.cad_deviation_limit,
             "whole_mesh_audit": self.whole_mesh_audit,
             "field_data_manifest": [dict(x) for x in self.field_data_manifest],
+            "field_conservation_audit": [dict(x) for x in self.field_conservation_audit],
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
             "non_volume_elements_before": [list(x) for x in self.non_volume_elements_before],
@@ -313,6 +316,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     cad_deviation = None
     whole_mesh_audit = None
     field_data_manifest = ()
+    field_conservation_audit = ()
     new_element_tags = []
     try:
         with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
@@ -556,6 +560,16 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 inserted_element_node_values=transfer.get("inserted_element_node_values"),
                 required_inserted_element_node_tags=inserted_element_tag_set)
             validate_element_node_data_connectivity(merged_fields, merged_artifact.elements)
+            if conservation_specs:
+                dataset_keys = {item.dataset_key for item in source_field_datasets}
+                unknown = {item.dataset_key for item in conservation_specs} - dataset_keys
+                if unknown:
+                    raise ValueError("Conservation specification references an unknown source field dataset.")
+                field_conservation_audit = audit_field_conservation(
+                    conservation_specs, affected, inserted_element_tag_set,
+                    transfer.get("conservation_integrals"))
+            elif transfer.get("conservation_integrals"):
+                raise ValueError("Provider returned conservation integrals without declared conservation specifications.")
             replace_msh_field_sections(temporary_path, merged_fields)
             field_data_manifest = tuple(dataset.to_dict() for dataset in merged_fields)
         written = connectivity_reader(temporary_path)
