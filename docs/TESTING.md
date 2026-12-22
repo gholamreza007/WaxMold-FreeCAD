@@ -285,3 +285,6 @@ FreeCAD mesh-export tests use a Part exporter test double to verify unique-objec
 A live integration macro is provided at `tests/test_gmsh_live.FCMacro`. Run it inside FreeCAD with the Gmsh Python module installed in the same interpreter. It creates a temporary 10 mm cube, exports the referenced geometry to STEP, resolves six boundary faces and the volume against imported Gmsh OCC entities, generates a tetrahedral MSH file, and checks node/element counts and physical groups. The macro is syntax-checked by CI but is not executed on GitHub runners because they do not provide the target FreeCAD+Gmsh runtime. It leaves its temporary STEP and MSH files in a temporary directory for inspection.
 
 The Gmsh artifact test also verifies that controls not yet mapped to a Gmsh option (currently size growth rate) are explicitly listed as unapplied metadata rather than silently treated as enforced.
+
+
+Mesh specification tests cover local-refinement paired-input requirements, size bounds and JSON round-trip. Gmsh backend tests verify that the Distance/Threshold field chain is created from resolved inlet/outlet surfaces with the requested local size and transition distance, and that the artifact reports the applied field. The fake API verifies configuration only; real mesh gradation and resulting element distribution must be inspected in a live Gmsh run.
