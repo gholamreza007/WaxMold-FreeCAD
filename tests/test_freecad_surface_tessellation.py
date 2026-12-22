@@ -2,7 +2,7 @@
 import os, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "WaxMold"))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
-from WaxMold.freecad_surface_tessellation import (\n    tessellate_freecad_shape, make_freecad_cad_surface_provider)
+from WaxMold.freecad_surface_tessellation import tessellate_freecad_shape, make_freecad_cad_surface_provider
 
 class Vector:
     def __init__(self, x, y, z): self.values = (x, y, z)
