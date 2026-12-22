@@ -13,6 +13,7 @@ from .units import Quantity
 from .wax_rheology import RheologyModelType
 from .gas_venting import VentPath, solve_isothermal_vent_network
 from .gas_vent_network import GasVentNetwork, solve_shared_gas_vent_network
+from .gas_compartment_topology import analyze_gas_compartments
 
 
 @dataclass(frozen=True)
@@ -347,12 +348,45 @@ def simulate_feed_network_filling(
             raise RuntimeError(
                 "Filling stalled with unreachable/unfilled segments: " +
                 ", ".join(remaining))
+        gas_topology = analyze_gas_compartments(
+            network, fractions, set(vents), active)
+        compartments_by_id = {
+            item.compartment_id: item for item in gas_topology.compartments}
         for sid in active:
-            end_node = network.segments[sid].end_node_id
-            if not _dry_path_to_vent(network, end_node, filled, set(vents), sid):
+            compartment_id = gas_topology.component_by_front[sid]
+            if compartments_by_id[compartment_id].is_trapped:
                 raise ValueError(
-                    "Air ahead of front in segment {!r} has no declared vent path in the feed graph.".format(
-                        network.segments[sid].name))
+                    "Moving wax front {!r} is in a trapped gas compartment {!r}; "
+                    "a sealed-gas compression model is required.".format(
+                        network.segments[sid].name, compartment_id))
+        if finite_venting:
+            fronts_by_compartment = {}
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                fronts_by_compartment.setdefault(compartment_id, []).append(sid)
+            shared_fronts = {
+                key: value for key, value in fronts_by_compartment.items()
+                if len(value) > 1}
+            if shared_fronts:
+                raise ValueError(
+                    "Multiple wax fronts share a gas compartment; use the shared "
+                    "gas network mode instead of independent vent paths.")
+        if shared_venting:
+            compartment_to_node = {}
+            node_to_compartment = {}
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                gas_node = front_gas_node_by_segment[sid]
+                if (compartment_id in compartment_to_node and
+                        compartment_to_node[compartment_id] != gas_node):
+                    raise ValueError(
+                        "Fronts in one gas compartment must map to the same shared gas node.")
+                if (gas_node in node_to_compartment and
+                        node_to_compartment[gas_node] != compartment_id):
+                    raise ValueError(
+                        "Distinct gas compartments cannot share one gas network source node.")
+                compartment_to_node[compartment_id] = gas_node
+                node_to_compartment[gas_node] = compartment_id
         front_pressures = {sid: ambient for sid in active}
         gas_iterations = 0
         while True:
@@ -562,6 +596,7 @@ def simulate_feed_network_filling(
                 sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
             "gas_coupling_iterations": gas_iterations,
             "shared_gas_network_diagnostics": dict(last_shared_gas_diagnostics),
+            "gas_compartment_topology": gas_topology.to_dict(),
             "newly_filled_segments": list(newly_filled),
         })
 
