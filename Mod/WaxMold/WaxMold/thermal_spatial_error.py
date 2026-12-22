@@ -256,6 +256,15 @@ def estimate_thermal_spatial_error_from_solver(solver, solver_result,
         raise TypeError("solver does not expose the required TransientThermalSolver interface.")
     if not isinstance(solver_result, dict) or "final_temperatures_K" not in solver_result:
         raise TypeError("solver_result must contain final_temperatures_K.")
+    if include_adiabatic_boundary_residual:
+        non_adiabatic = [
+            condition for _, _, condition in solver.boundaries
+            if getattr(getattr(condition, "kind", None), "value", None) != "adiabatic"
+        ]
+        if non_adiabatic or solver.contact_interfaces:
+            raise ValueError(
+                "Adiabatic boundary residual screening is incompatible with non-adiabatic or contact interfaces."
+            )
     temperatures = solver_result["final_temperatures_K"]
     if not isinstance(temperatures, dict):
         raise TypeError("final_temperatures_K must be a node-tag mapping.")
@@ -285,9 +294,6 @@ def estimate_thermal_spatial_error_from_solver(solver, solver_result,
     ]
     if solver.contact_interfaces:
         extra.append("Duplicated-node thermal contact interfaces are not included in the face-jump estimator.")
-    if any(getattr(condition, "kind", None).value != "adiabatic"
-           for _, _, condition in solver.boundaries):
-        extra.append("Non-adiabatic boundary residuals are omitted; boundary residual screening should remain disabled.")
     return ThermalSpatialErrorReport(
         report.element_indicators, report.marked_element_tags,
         report.total_estimator, report.face_count,
