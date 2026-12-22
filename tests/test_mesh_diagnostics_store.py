@@ -60,6 +60,13 @@ class MeshDiagnosticsStoreTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksum mismatch"):
                 read_mesh_diagnostics(path, "0" * 64)
 
+    def test_expected_sidecar_checksum_is_mandatory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "mesh.gz")
+            write_mesh_diagnostics(fake_report(), path)
+            with self.assertRaisesRegex(ValueError, "checksum is required"):
+                read_mesh_diagnostics(path)
+
     def test_mesh_artifact_checksum_mismatch_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "mesh.gz")
