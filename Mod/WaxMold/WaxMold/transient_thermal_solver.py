@@ -320,7 +320,10 @@ class TransientThermalSolver:
         residual = []
         for i in range(len(self.node_tags)):
             spatial = math.fsum(value * new[column] for column, value in boundary_matrix[i].items())
-            residual.append(self.node_mass[i] * (new_h[i] - old_h[i]) / dt
+            # _nodal_enthalpy already includes each incident element's
+            # rho*V/4 contribution; multiplying by node_mass again would
+            # double-count density and volume.
+            residual.append((new_h[i] - old_h[i]) / dt
                             + spatial - boundary_rhs[i])
         flux_power = 0.0
         convection_power = 0.0
@@ -341,7 +344,7 @@ class TransientThermalSolver:
         # Free-node residuals should be solver-level zero.
         dirichlet_power = math.fsum(residual[i] for i in fixed)
         external_power = flux_power + convection_power + radiation_power + dirichlet_power
-        stored_change = math.fsum(self.node_mass[i] * (new_h[i] - old_h[i])
+        stored_change = math.fsum(new_h[i] - old_h[i]
                                   for i in range(len(self.node_tags)))
         balance_error = stored_change - external_power * dt
         free_residual = max((abs(residual[i]) for i in range(len(residual)) if i not in fixed), default=0.0)
