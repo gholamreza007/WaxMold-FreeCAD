@@ -177,8 +177,16 @@ class _BVH:
 
 def _directed_deviation(source, target):
     bvh = _BVH(target)
-    distances = [sqrt(max(0.0, bvh.nearest_squared(point)))
-                 for point in _samples(source)]
+    target_points = [point for triangle in target for point in triangle]
+    scale = max(1.0, max(
+        max(point[axis] for point in target_points) -
+        min(point[axis] for point in target_points)
+        for axis in range(3)))
+    zero_squared = (1e-14 * scale) ** 2
+    distances = []
+    for point in _samples(source):
+        distance_squared = bvh.nearest_squared(point)
+        distances.append(0.0 if distance_squared <= zero_squared else sqrt(distance_squared))
     return DirectedDeviation(
         len(distances), max(distances), sum(distances) / len(distances),
         sqrt(sum(value*value for value in distances) / len(distances)))
