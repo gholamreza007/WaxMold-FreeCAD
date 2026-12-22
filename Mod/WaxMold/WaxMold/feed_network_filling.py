@@ -536,13 +536,33 @@ def simulate_feed_network_filling(
             network, fractions, set(vents), active, wet_node_ids=wet_nodes)
         compartments_by_id = {
             item.compartment_id: item for item in gas_topology.compartments}
-        for sid in active:
-            compartment_id = gas_topology.component_by_front[sid]
-            if compartments_by_id[compartment_id].is_trapped:
-                raise ValueError(
-                    "Moving wax front {!r} is in a trapped gas compartment {!r}; "
-                    "a sealed-gas compression model is required.".format(
-                        network.segments[sid].name, compartment_id))
+        compartment_front_pressures = {}
+        if gas_compartment_compression:
+            if gas_state_tracker is None:
+                gas_state_tracker = GasCompartmentStateTracker.initialize(
+                    gas_topology, gas_temperature, gas_r,
+                    gas_outlet_absolute_pressure, trapped_gas_initial_pressures)
+            else:
+                gas_state_tracker.update(gas_topology)
+            last_gas_state_snapshot = gas_state_tracker.snapshot
+            states_by_id = last_gas_state_snapshot.states
+            outlet_absolute = gas_outlet_absolute_pressure.to("Pa").value
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                gas_state = states_by_id.get(compartment_id)
+                if gas_state is None:
+                    raise RuntimeError(
+                        "Active wax front has no corresponding gas mass state.")
+                compartment_front_pressures[sid] = (
+                    ambient + gas_state.absolute_pressure_Pa - outlet_absolute)
+        else:
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                if compartments_by_id[compartment_id].is_trapped:
+                    raise ValueError(
+                        "Moving wax front {!r} is in a trapped gas compartment {!r}; "
+                        "enable explicit sealed-gas compression or provide a vent path.".format(
+                            network.segments[sid].name, compartment_id))
         if finite_venting:
             fronts_by_compartment = {}
             for sid in active:
@@ -576,7 +596,8 @@ def simulate_feed_network_filling(
         rheology_converged = False
         for rheology_iterations in range(1, maximum_rheology_iterations + 1):
             (pressures, flows, front_pressures, gas_iterations,
-             last_front_gas_path_flows, last_shared_gas_diagnostics) = solve_pressure_state(active)
+             last_front_gas_path_flows, last_shared_gas_diagnostics) = solve_pressure_state(
+                active, compartment_front_pressures if gas_compartment_compression else None)
             maximum_observed_gas_iterations = max(
                 maximum_observed_gas_iterations, gas_iterations)
             if rheology_type == RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE:
