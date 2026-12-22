@@ -3,6 +3,7 @@
 This is a transparent limit-state screening calculator, not a code-compliance
 module or a substitute for detailed contact/FEA analysis.
 """
+import json
 import math
 
 
