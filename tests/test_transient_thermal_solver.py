@@ -197,6 +197,20 @@ class TransientThermalSolverTests(unittest.TestCase):
         high_gain=high["final_temperatures_K"][5]-300.0
         self.assertGreater(high_gain,low_gain)
 
+    def test_contact_interface_uses_its_own_coordinate_tolerance(self):
+        h,k=material()
+        coords={1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1),
+                5:(0,0,0),6:(1,0,0),7:(0,1,0.01),8:(0,0,-1)}
+        cells={1:(1,2,3,4),2:(5,7,6,8)}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(300,"K") for n in coords},
+            {(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)},
+            contact_interfaces=[{"face_a":(1,2,3),"face_b":(5,6,7),
+                "conductance":Quantity(1000,"W/(m2.K)"),
+                "coordinate_tolerance_m":0.02}])
+        self.assertEqual(len(solver.contact_interfaces),1)
+        self.assertAlmostEqual(solver.contact_interfaces[0]["coordinate_tolerance_m"],0.02)
+
     def test_contact_interface_rejects_noncoincident_faces(self):
         h,k=material()
         coords={1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1),
