@@ -671,8 +671,14 @@ class TransientThermalSolver:
                                       "temperatures_K": dict(zip(self.node_tags, temperatures))})
                 else:
                     while next_output <= time + eps_time:
-                        fraction = min(1.0, max(0.0, (next_output - old_time) / dt))
-                        interpolated = [old[i] + fraction * (temperatures[i] - old[i])
+                        midpoint = old_time + 0.5 * dt
+                        if next_output <= midpoint + eps_time:
+                            fraction = min(1.0, max(0.0, (next_output - old_time) / (0.5 * dt)))
+                            left_state, right_state = old, half
+                        else:
+                            fraction = min(1.0, max(0.0, (next_output - midpoint) / (0.5 * dt)))
+                            left_state, right_state = half, temperatures
+                        interpolated = [left_state[i] + fraction * (right_state[i] - left_state[i])
                                         for i in range(len(old))]
                         snapshots.append({"time_s": next_output,
                                           "temperatures_K": dict(zip(self.node_tags, interpolated)),
