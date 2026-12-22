@@ -89,6 +89,7 @@ def _segment_geometry(segment):
     resistance_factor = 0.0
     total_length = 0.0
     weighted_area = 0.0
+    weighted_perimeter = 0.0
     for raw_length, left, right in intervals:
         length = Quantity(raw_length, segment.coordinate_unit).to("m").value
         if length <= 0.0:
@@ -101,7 +102,11 @@ def _segment_geometry(segment):
         resistance_factor += 32.0 * length / (area * hydraulic_diameter**2)
         total_length += length
         weighted_area += area * length
-    return resistance_factor, weighted_area / total_length, total_length
+        perimeter = 0.5 * (left.wetted_perimeter_m + right.wetted_perimeter_m)
+        weighted_perimeter += perimeter * length
+    mean_area = weighted_area / total_length
+    mean_perimeter = weighted_perimeter / total_length
+    return resistance_factor, mean_area, 4.0 * mean_area / mean_perimeter, total_length
 
 
 def solve_feed_network_flow(network, viscosity_model, segment_temperatures,
@@ -141,11 +146,10 @@ def solve_feed_network_flow(network, viscosity_model, segment_temperatures,
     network.validate()
     if len(network.connected_components()) != 1:
         raise ValueError("Hydraulic solve requires one connected feed-network component.")
-    if set(fixed) == set(network.nodes):
-        raise ValueError("At least one internal junction node is required for a network solve.")
 
     resistances = {}
     areas = {}
+    hydraulic_diameters = {}
     lengths = {}
     viscosities = {}
     warnings = [
@@ -164,12 +168,13 @@ def solve_feed_network_flow(network, viscosity_model, segment_temperatures,
         mu = viscosity.to("Pa.s").base_value
         if not math.isfinite(mu) or mu <= 0.0:
             raise ValueError("Wax viscosity must be finite and positive.")
-        factor, area, length = _segment_geometry(segment)
+        factor, area, hydraulic_diameter, length = _segment_geometry(segment)
         resistance = mu * factor
         if not math.isfinite(resistance) or resistance <= 0.0:
             raise ValueError("Segment hydraulic resistance is invalid.")
         resistances[segment_id] = resistance
         areas[segment_id] = area
+        hydraulic_diameters[segment_id] = hydraulic_diameter
         lengths[segment_id] = length
         viscosities[segment_id] = mu
 
@@ -195,7 +200,7 @@ def solve_feed_network_flow(network, viscosity_model, segment_temperatures,
             else:
                 rhs[ib] += conductance * fixed[a]
 
-    solved = _solve_dense(matrix, rhs)
+    solved = _solve_dense(matrix, rhs) if unknown else []
     pressures = dict(fixed)
     pressures.update({node_id: solved[index[node_id]] for node_id in unknown})
     flows = {}
@@ -205,15 +210,8 @@ def solve_feed_network_flow(network, viscosity_model, segment_temperatures,
         flow = (pressures[segment.start_node_id] -
                 pressures[segment.end_node_id]) / resistances[segment_id]
         velocity = flow / areas[segment_id]
-        re = density.to("kg/m3").base_value * abs(velocity) * (
-            4.0 * areas[segment_id] /
-            (2.0 * math.pi * math.sqrt(areas[segment_id] / math.pi))
-            if all(section.section_type == CrossSectionType.CIRCULAR
-                   for section in segment.sections)
-            else 4.0 * areas[segment_id] /
-                 (sum(section.wetted_perimeter_m for section in segment.sections) /
-                  len(segment.sections))
-        ) / viscosities[segment_id]
+        re = (density.to("kg/m3").base_value * abs(velocity) *
+              hydraulic_diameters[segment_id] / viscosities[segment_id])
         flows[segment_id] = flow
         velocities[segment_id] = velocity
         reynolds[segment_id] = re
