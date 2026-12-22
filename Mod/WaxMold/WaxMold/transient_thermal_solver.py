@@ -601,9 +601,9 @@ class TransientThermalSolver:
                               for i in range(len(old))]
                     if any(scale <= 0.0 for scale in scales):
                         raise ValueError("Adaptive error scale is zero.")
-                    error_norm = math.sqrt(math.fsum(
-                        ((two_half[i] - full[i]) / scales[i]) ** 2
-                        for i in range(len(old))) / max(1, len(old)))
+                    error_norm = max(
+                        abs(two_half[i] - full[i]) / scales[i]
+                        for i in range(len(old)))
                 except RuntimeError as exc:
                     trial_failure = str(exc)
                     error_norm = float("inf")
@@ -698,7 +698,7 @@ class TransientThermalSolver:
                 "final_temperatures_K": dict(zip(self.node_tags, temperatures)),
                 "warnings": ["Linear 4-node tetrahedra only.", "Isotropic scalar conductivity only.",
                              "Lumped thermal capacity and backward Euler time integration.",
-                             "Adaptive stepping uses backward-Euler step doubling (one full step versus two half steps); output snapshots at requested intervals are linearly interpolated between accepted states.",
+                             "Adaptive stepping uses the maximum scaled nodal temperature difference between one full step and two half steps; requested output times are linearly interpolated between accepted states.",
                              "Radiation uses a surface-mean Newton tangent; view factors and participating media are not modeled.",
                              "Finite contact resistance supports constant or provenance-aware temperature-dependent conductance on explicitly paired coincident triangular faces with duplicated nodes; nonconforming contact meshes are unsupported.",
                              "No latent phase kinetics.",
