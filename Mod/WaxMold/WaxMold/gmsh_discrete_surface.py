@@ -93,10 +93,25 @@ class GmshDiscreteSurfaceAdapter:
         if seen != set(range(len(faces))):
             raise ValueError("Connected components do not cover every surface triangle.")
 
-        # Do not trust the serialized status string alone: independently
-        # verify each component is a closed, consistently oriented shell.
+        # Do not trust the serialized component manifest: independently
+        # verify both closure and edge-connected component membership.
+        face_component = {}
+        for component_index, component in enumerate(component_faces):
+            for face_index in component:
+                face_component[face_index] = component_index
+        edge_face_owners = {}
+        for face_index, (a, b, c) in enumerate(faces):
+            for start, end in ((a, b), (b, c), (c, a)):
+                edge_face_owners.setdefault(tuple(sorted((start, end))), []).append(
+                    (face_index, start, end))
+        for edge, owners in edge_face_owners.items():
+            if len(owners) != 2:
+                raise ValueError("Surface is not a closed 2-manifold.")
+            if face_component[owners[0][0]] != face_component[owners[1][0]]:
+                raise ValueError("Connected-component manifest splits adjacent faces.")
         for component in component_faces:
             edge_owners = {}
+            adjacency = {face_index: set() for face_index in component}
             signed_volume = 0.0
             for face_index in component:
                 a, b, c = faces[face_index]
@@ -120,6 +135,30 @@ class GmshDiscreteSurfaceAdapter:
                 for start, end in ((a, b), (b, c), (c, a)):
                     edge_owners.setdefault(tuple(sorted((start, end))), []).append(
                         (start, end))
+            for owners in edge_owners.values():
+                first, second = owners
+                adjacency_face_a = next(
+                    index for index in component
+                    if set(faces[index]).issuperset(set(first)) and
+                    set(first).issubset(set(faces[index]))
+                )
+                adjacency_face_b = next(
+                    index for index in component
+                    if set(faces[index]).issuperset(set(second)) and
+                    set(second).issubset(set(faces[index]))
+                )
+                adjacency[adjacency_face_a].add(adjacency_face_b)
+                adjacency[adjacency_face_b].add(adjacency_face_a)
+            reached = set()
+            pending = [component[0]]
+            while pending:
+                current = pending.pop()
+                if current in reached:
+                    continue
+                reached.add(current)
+                pending.extend(adjacency[current] - reached)
+            if reached != set(component):
+                raise ValueError("Declared connected component is not edge-connected.")
             invalid_edges = [
                 edge for edge, owners in edge_owners.items()
                 if len(owners) != 2 or owners[0] != owners[1][::-1]
