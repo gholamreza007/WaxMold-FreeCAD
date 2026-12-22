@@ -151,7 +151,8 @@ class FeedNetworkFillingRequest:
             sid: tuple(paths) for sid, paths in self.vent_paths_by_front.items()}
         self.front_gas_node_by_segment = dict(self.front_gas_node_by_segment)
         self.trapped_gas_initial_pressures = dict(self.trapped_gas_initial_pressures)
-        self.gas_compartment_compression = bool(self.gas_compartment_compression)
+        if not isinstance(self.gas_compartment_compression, bool):
+            raise TypeError("gas_compartment_compression must be a boolean.")
         if not self.segment_temperatures:
             raise ValueError("At least one segment temperature is required.")
         if not self.inlet_pressures or not self.vent_pressures:
@@ -189,6 +190,8 @@ class FeedNetworkFillingRequest:
         gas_coupling = bool(self.vent_paths_by_front) or shared_venting
         if gas_coupling and self.gas_compartment_compression:
             raise ValueError("Choose finite venting or sealed gas-compartment compression, not both.")
+        if self.gas_compartment_compression and self.gas_dynamic_viscosity is not None:
+            raise ValueError("Gas dynamic viscosity is only used by finite vent-path coupling.")
         if gas_coupling or self.gas_compartment_compression:
             if not isinstance(self.gas_temperature, Quantity) or self.gas_temperature.dimension != "temperature" or self.gas_temperature.base_value <= 0:
                 raise ValueError("Gas analysis requires positive absolute gas temperature.")
