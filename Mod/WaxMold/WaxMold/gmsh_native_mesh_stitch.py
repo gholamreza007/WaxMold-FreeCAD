@@ -205,7 +205,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                      coordinate_unit="mm", minimum_replacement_volume=0.0,
                      maximum_replacement_aspect_ratio=None,
                      cad_surface_triangles=None, maximum_cad_deviation=None,
-                     field_data_provider=None,
+                     field_data_provider=None, conservation_specs=(),
                      session_factory=GmshModelSession,
                      connectivity_reader=None):
     """Replace one internal repair zone while preserving source model entities.
