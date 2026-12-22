@@ -143,6 +143,18 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
             connection_points_mm_by_object=connection_points,
             connection_tolerance=connection_tolerance)
 
+    def test_manifest_normalizes_region_collection_and_rejects_noninteger_revisions(self):
+        manifest = self.extract()
+        normalized = CavityGeometryManifest(
+            manifest.manifest_id, 1, manifest.geometry_document_ref,
+            manifest.feed_network_id, manifest.feed_network_revision,
+            list(manifest.regions))
+        self.assertIsInstance(normalized.regions, tuple)
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            CavityGeometryManifest(
+                "bad", 1.5, "project.FCStd", manifest.feed_network_id,
+                manifest.feed_network_revision, manifest.regions)
+
     def test_manifest_persists_and_reloads_through_native_project_records(self):
         from WaxMold.freecad_project import create_project, validate_document
         net = network()
