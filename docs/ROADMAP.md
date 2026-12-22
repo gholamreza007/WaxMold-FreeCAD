@@ -90,3 +90,10 @@ CAM output must remain disabled or clearly marked as non-production until machin
 ## Current baseline
 
 The existing workbench is an early-development geometry and planning baseline. Existing modules such as pattern analysis, draft/undercut screening, parting proposals, core and slider geometry, compensation helpers and experimental CAM planning must retain their documented limitations. This roadmap does not imply that the planned process engines or CAE solvers already exist.
+
+
+## Implementation status snapshot
+
+The roadmap phases remain the complete product scope; the table above is not a claim that every phase is complete. Existing implementation includes substantial shared core/data contracts, early mold geometry tools, experimental wax-feed/rheology foundations, and research-grade thermal/mesh infrastructure. The thermal branch now includes transient conduction, adaptive time stepping, spatial error screening, and a bounded callback-driven spatial-adaptation controller. That controller still requires a concrete, validated remesh/solve integration and is not an automatic end-to-end adaptive CAE workflow.
+
+The remaining product work is dominated by completing mold CAD and assembly, wax injection/cooling/ejection physics, tree and ceramic-shell engineering, dewax/burnout cycles, alloy-specific casting and solidification CAE, post-casting, metrology/quality, machine-aware CAM, and physical validation. Percent-complete estimates are planning estimates only and must be recalculated from implemented acceptance evidence, not file counts.
