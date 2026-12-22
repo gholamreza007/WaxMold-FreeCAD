@@ -288,3 +288,6 @@ The Gmsh artifact test also verifies that controls not yet mapped to a Gmsh opti
 
 
 Mesh specification tests cover local-refinement paired-input requirements, size bounds and JSON round-trip. Gmsh backend tests verify that the Distance/Threshold field chain is created from resolved inlet/outlet surfaces with the requested local size and transition distance, and that the artifact reports the applied field. The fake API verifies configuration only; real mesh gradation and resulting element distribution must be inspected in a live Gmsh run.
+
+
+`test_mesh_validation.py` covers valid tetrahedra, shared/boundary faces, non-manifold faces, duplicate elements, isolated nodes, repeated-node degeneracy and low SICN. Gmsh backend tests exercise connectivity extraction and artifact status. These unit tests use deterministic API doubles; actual STEP/Gmsh output still requires the live integration macro and inspection of a representative production geometry.
