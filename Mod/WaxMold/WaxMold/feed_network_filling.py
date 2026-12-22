@@ -349,7 +349,7 @@ def simulate_feed_network_filling(
                 "Filling stalled with unreachable/unfilled segments: " +
                 ", ".join(remaining))
         gas_topology = analyze_gas_compartments(
-            network, fractions, set(vents), active)
+            network, fractions, set(vents), active, wet_node_ids=wet_nodes)
         compartments_by_id = {
             item.compartment_id: item for item in gas_topology.compartments}
         for sid in active:
