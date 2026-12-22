@@ -139,6 +139,30 @@ def add_project_object(doc, object_type, data, label=None,
     return obj
 
 
+def add_material_to_project(doc, entry, links=None):
+    """Persist a MaterialLibraryEntry as a project object using its stable ID."""
+    from .material_library import MaterialLibraryEntry
+    if not isinstance(entry, MaterialLibraryEntry):
+        raise TypeError("Expected MaterialLibraryEntry.")
+    return add_project_object(
+        doc, "material", entry.to_dict(), label=entry.record.name,
+        links=links, object_id=entry.material_id, revision=entry.revision,
+    )
+
+
+def read_material_from_project(doc, material_id):
+    """Reconstruct a MaterialLibraryEntry from a persisted project material."""
+    from .material_library import MaterialLibraryEntry
+    model = read_project(doc)
+    try:
+        obj = model.objects[material_id]
+    except KeyError:
+        raise KeyError("Unknown project material ID: " + str(material_id))
+    if obj.object_type != "material":
+        raise ValueError("Project object is not a material record.")
+    return MaterialLibraryEntry.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
