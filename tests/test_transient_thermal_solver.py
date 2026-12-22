@@ -55,9 +55,17 @@ class TransientThermalSolverTests(unittest.TestCase):
 
     def test_rejects_internal_boundary_and_isolated_node(self):
         h,k=material(); coords,cells=mesh()
-        with self.assertRaises(ValueError): TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},{(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
-        bad=dict(coords); bad[5]=(2,2,2)
-        with self.assertRaises(ValueError): TransientThermalSolver(bad,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in bad},{(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+        coords[5]=(0,0,-1)
+        shared_cells={1:(1,2,3,4),2:(1,3,2,5)}
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,shared_cells,"m",Quantity(1000,"kg/m3"),h,k,
+                {n:Quantity(300,"K") for n in coords},
+                {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+        bad=dict(coords); bad[6]=(2,2,2)
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(bad,cells,"m",Quantity(1000,"kg/m3"),h,k,
+                {n:Quantity(300,"K") for n in bad},
+                {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
 
     def test_unit_conversion_and_end_time_remainder(self):
         h,k=material(); coords,cells=mesh()
