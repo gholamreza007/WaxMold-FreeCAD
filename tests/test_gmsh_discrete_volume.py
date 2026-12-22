@@ -17,8 +17,12 @@ class FakeModel:
         self.entities = [(2, 17)]
         self.calls = []
         self.fail_postcondition = False
+        self.entity_queries = 0
 
     def getEntities(self, dim=-1):
+        self.entity_queries += 1
+        if self.fail_postcondition and dim == 3 and self.entity_queries >= 3:
+            return []
         return [(d, tag) for d, tag in self.entities if dim < 0 or d == dim]
 
     def addDiscreteEntity(self, dim, tag=-1, boundary=()):
@@ -30,11 +34,6 @@ class FakeModel:
 
     def removeEntities(self, entities, recursive=False):
         self.entities = [item for item in self.entities if item not in entities]
-
-    def getEntitiesForPostcondition(self, dim):
-        if self.fail_postcondition:
-            return []
-        return self.getEntities(dim)
 
 
 class GmshDiscreteVolumeTests(unittest.TestCase):
@@ -87,6 +86,11 @@ class GmshDiscreteVolumeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must be positive"):
             self.adapter.create_volume_boundary(self.surface, volume_tag=0)
 
+    def test_rolls_back_volume_entity_when_postcondition_fails(self):
+        self.model.fail_postcondition = True
+        with self.assertRaisesRegex(RuntimeError, "did not register"):
+            self.adapter.create_volume_boundary(self.surface, volume_tag=44)
+        self.assertNotIn((3, 44), self.model.entities)
     def test_rejects_empty_component(self):
         surface = dict(self.surface, connected_components=[[]])
         with self.assertRaisesRegex(ValueError, "cannot be empty"):
