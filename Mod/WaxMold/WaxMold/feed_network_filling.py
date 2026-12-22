@@ -401,10 +401,12 @@ def simulate_feed_network_filling(
     last_gas_state_snapshot = None
     steps = 0
 
-    def solve_pressure_state(active):
+    def solve_pressure_state(active, initial_front_pressures=None):
         last_front_gas_path_flows = {}
         last_shared_gas_diagnostics = {}
         front_pressures = {sid: ambient for sid in active}
+        if initial_front_pressures:
+            front_pressures.update(initial_front_pressures)
         gas_iterations = 0
         while True:
             pressures, flows = _solve_front_pressures(
