@@ -17,6 +17,9 @@ class WaxMoldWorkbench(Gui.Workbench):
         from WaxMold import Commands  # noqa: F401
 
         menus = {
+            "Mesh Quality": [
+                "WaxMold_VisualizeMeshDefects",
+            ],
             "Pattern & Geometry": [
                 "WaxMold_AnalyzePattern",
                 "WaxMold_ValidateShape",
@@ -103,6 +106,7 @@ class WaxMoldWorkbench(Gui.Workbench):
         # Keep the primary toolbar short; specialist commands remain available
         # in dedicated toolbars and their matching menus.
         toolbars = {
+            "WaxMold — Mesh Quality": menus["Mesh Quality"],
             "WaxMold — Core": [
                 "WaxMold_AnalyzePattern",
                 "WaxMold_ValidateShape",
