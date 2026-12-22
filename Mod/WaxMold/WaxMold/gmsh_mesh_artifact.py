@@ -111,7 +111,7 @@ def read_tetra_mesh(path):
             raise ValueError("Missing MSH 4.x Elements.")
         header = rows[0].split()
         blocks, total_elements = int(header[0]), int(header[1])
-        cursor = 0
+        cursor = 1
         elements = {}
         parsed_elements = 0
         for _ in range(blocks):
