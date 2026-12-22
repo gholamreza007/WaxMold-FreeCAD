@@ -145,11 +145,11 @@ class GmshSurfaceRegionTests(unittest.TestCase):
 
     def test_rejects_duplicate_surface_triangle(self):
         payload=MSH22.replace(
-            "$Elements\\n4\\n101 2 2 11 31 1 2 3",
-            "$Elements\\n5\\n101 2 2 11 31 1 2 3")
+            "$Elements\n4\n101 2 2 11 31 1 2 3",
+            "$Elements\n5\n101 2 2 11 31 1 2 3")
         payload=payload.replace(
             "102 2 2 12 32 5 6 7",
-            "103 2 2 11 31 1 2 3\\n102 2 2 12 32 5 6 7")
+            "103 2 2 11 31 1 2 3\n102 2 2 12 32 5 6 7")
         with self.assertRaisesRegex(ValueError,"duplicate or invalid triangles"):
             self.load(payload)
 
