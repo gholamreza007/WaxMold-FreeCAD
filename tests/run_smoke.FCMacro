@@ -72,7 +72,8 @@ from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,
                                              analyze_nonlinear_preloaded_bolt_joint)
 from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
-from WaxMold.slider_plate_limit_states import assess_bolted_plate_limit_states
+from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
+                                                  assess_bolted_plate_complete_limit_states)
 
 
 def face_normal_z(face):
@@ -1440,6 +1441,22 @@ try:
           "Plate limit-state assessment should expose all screening checks")
     check("not" not in plate_limit_result["overall_status"].lower(),
           "Plate limit-state screening should return an explicit status")
+
+    complete_plate_result = assess_bolted_plate_complete_limit_states(
+        combined_result["per_bolt_combined"],
+        120.0, 12.0, 10.5, 2, 25.0, 250.0, 400.0,
+        4000.0, 3000.0, 1200.0, 58.0, 78.5, 640.0, 800.0, 1.5)
+    check(complete_plate_result["block_shear"]["design_screen_capacity_n"] > 0.0 and
+          complete_plate_result["block_shear"]["utilization"] >= 0.0,
+          "Complete plate assessment should calculate block-shear capacity and demand")
+    check(2.0 < complete_plate_result["finite_width_hole_stress_concentration"]["elastic_stress_concentration_factor"] < 3.0,
+          "Finite-width isolated-hole Kt should be within expected physical range")
+    check(len(complete_plate_result["bolt_strength"]) == 4 and
+          "bolt_tension_shear_interaction_screen" in complete_plate_result["checks"] and
+          "bolt_tensile_rupture_screen" in complete_plate_result["checks"],
+          "Complete plate assessment should check every bolt for tension/shear interaction and rupture")
+    check(len(complete_plate_result["checks"]) == 7,
+          "Complete plate assessment should expose seven distinct screening checks")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
