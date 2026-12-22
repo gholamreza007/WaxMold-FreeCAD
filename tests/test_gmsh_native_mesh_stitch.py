@@ -188,7 +188,7 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
             stream.write("1 100\n2 110\n3 120\n4 130\n6 90\n$EndNodeData\n")
             stream.write("$ElementData\n1\n\"Pressure\"\n1\n0.0\n3\n0\n1\n2\n")
             stream.write("100 5.0\n101 6.0\n$EndElementData\n")
-            stream.write("$ElementNodeData\n1\n\\\"Stress\\\"\n1\n0.0\n3\n0\n3\n2\n")
+            stream.write("$ElementNodeData\n1\n\"Stress\"\n1\n0.0\n3\n0\n3\n2\n")
             stream.write("100 4 1 0 0 0 1 0 0 0 1 1 1 1\n")
             stream.write("101 4 2 0 0 0 2 0 0 0 2 2 2 2\n$EndElementNodeData\n")
 
