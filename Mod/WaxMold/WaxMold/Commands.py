@@ -4672,20 +4672,79 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 if not ok:
                     return
                 values.append(value)
-            columns, ok = QtGui.QInputDialog.getInt(
-                None, "WaxMold — Flexible joint", "Bolt columns:", 2, 1, 2147483647, 1)
+            source, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Flexible joint",
+                "Bolt positions:", ["Extract cylindrical holes from CAD",
+                                    "Generate rectangular bolt pattern"], 0, False)
             if not ok:
                 return
-            rows, ok = QtGui.QInputDialog.getInt(
-                None, "WaxMold — Flexible joint", "Bolt rows:", 2, 1, 2147483647, 1)
-            if not ok:
-                return
-            if columns*rows < 1 or values[10] >= values[0] or values[11] >= values[1]:
-                raise ValueError("Bolt pattern dimensions must be smaller than plate dimensions.")
-            bolt_positions = [
-                (values[0]*0.5+(col/float(max(columns-1, 1))-0.5)*values[10],
-                 values[1]*0.5+(row/float(max(rows-1, 1))-0.5)*values[11])
-                for row in range(rows) for col in range(columns)]
+            bolt_positions = []
+            bolt_source_description = ""
+            if source == "Extract cylindrical holes from CAD":
+                rmin, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Hole extraction",
+                    "Minimum hole radius (mm):", 2.0, 0.001, 1e6, 3)
+                if not ok:
+                    return
+                rmax, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Hole extraction",
+                    "Maximum hole radius (mm):", 25.0, rmin, 1e6, 3)
+                if not ok:
+                    return
+                raw_holes = extract_bolt_hole_pattern(
+                    plate.Shape, center, axis_u, axis_v, normal,
+                    rmin, rmax, plate_thickness_mm=thickness)
+                hole_axes = group_bolt_hole_radius_bands(raw_holes)
+                valid_axes = [
+                    item for item in hole_axes
+                    if -lx*0.5 < item["x_mm"] < lx*0.5 and
+                       -ly*0.5 < item["y_mm"] < ly*0.5]
+                if not valid_axes:
+                    raise ValueError(
+                        "No cylindrical hole axes were detected inside the plate. "
+                        "Check radius limits and plate orientation, or use a rectangular pattern.")
+                lines = ["Detected fastener axes (coordinates relative to plate center):"]
+                for index, item in enumerate(valid_axes):
+                    through = item["selected_through_candidate"]
+                    lines.append(
+                        "{}: X={:.3f}, Y={:.3f} mm; selected radius={:.3f} mm; through={}".format(
+                            index+1, item["x_mm"], item["y_mm"],
+                            item["selected_radius_mm"],
+                            "yes" if through is True else
+                            "no" if through is False else "not determined"))
+                lines.append(
+                    "Geometric through classification is only a screening result; "
+                    "verify every axis and fastener passage in CAD.")
+                QtGui.QMessageBox.information(
+                    None, "WaxMold — Extracted bolt holes", "\n".join(lines))
+                answer = QtGui.QMessageBox.question(
+                    None, "WaxMold — Confirm bolt positions",
+                    "Use all {} detected hole axes for this analysis?".format(len(valid_axes)),
+                    QtGui.QMessageBox.Yes | QtGui.QMessageBox.No,
+                    QtGui.QMessageBox.Yes)
+                if answer != QtGui.QMessageBox.Yes:
+                    return
+                bolt_positions = [
+                    (item["x_mm"]+lx*0.5, item["y_mm"]+ly*0.5)
+                    for item in valid_axes]
+                bolt_source_description = "CAD-extracted cylindrical hole axes; user-confirmed"
+            else:
+                columns, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Flexible joint", "Bolt columns:", 2, 1, 2147483647, 1)
+                if not ok:
+                    return
+                rows, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Flexible joint", "Bolt rows:", 2, 1, 2147483647, 1)
+                if not ok:
+                    return
+                if columns*rows < 1 or values[10] >= values[0] or values[11] >= values[1]:
+                    raise ValueError("Bolt pattern dimensions must be smaller than plate dimensions.")
+                bolt_positions = [
+                    (values[0]*0.5+(col/float(max(columns-1, 1))-0.5)*values[10],
+                     values[1]*0.5+(row/float(max(rows-1, 1))-0.5)*values[11])
+                    for row in range(rows) for col in range(columns)]
+                bolt_source_description = "Generated rectangular pattern: {} columns × {} rows".format(
+                    columns, rows)
             terms_x, ok = QtGui.QInputDialog.getInt(
                 None, "WaxMold — Flexible joint", "Navier modes along X:", 12, 1, 2147483647, 1)
             if not ok:
@@ -4709,14 +4768,23 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 "NONLINEAR FLEXIBLE PLATE + PRELOADED JOINT CONTACT",
                 "Plate: {}; effective X/Y/thickness: {:.3f}/{:.3f}/{:.3f} mm".format(
                     plate.Label, values[0], values[1], values[2]),
-                "Load: {:.3f} N; bolts: {}; pattern: {} × {}".format(
-                    values[5], len(bolt_positions), columns, rows),
+                "Load: {:.3f} N; bolt axes: {}".format(
+                    values[5], len(bolt_positions)),
+                "Bolt position source: {}".format(bolt_source_description),
                 "Preload/bolt stiffness/member stiffness: {:.2f}/{:.2f}/{:.2f}".format(
                     values[12], values[13], values[14]),
                 "Navier modes: {} × {}; grid: {} × {}".format(terms_x, terms_y, grid, grid),
                 "",
-                "Maximum absolute plate deflection: {:.6f} mm".format(
-                    result["maximum_absolute_deflection_mm"]),
+                "Maximum absolute plate deflection: {:.6f} mm at {}".format(
+                    result["maximum_absolute_deflection_mm"],
+                    result["maximum_deflection_location_mm"]),
+                "Peak surface von Mises bending stress: {:.3f} MPa at {}".format(
+                    result["maximum_surface_von_mises_mpa"],
+                    result["maximum_surface_von_mises_location_mm"]),
+                "Peak |Mx| / |My| / |Mxy|: {:.3f} / {:.3f} / {:.3f} N/m".format(
+                    result["maximum_absolute_bending_moments_n_per_m"]["Mx"],
+                    result["maximum_absolute_bending_moments_n_per_m"]["My"],
+                    result["maximum_absolute_bending_moments_n_per_m"]["Mxy"]),
                 "Separated contact indices: {}".format(
                     result["separated_bolt_indices"] or "None"),
                 "First separation load factor: {}".format(
