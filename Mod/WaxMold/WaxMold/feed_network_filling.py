@@ -25,6 +25,7 @@ class FeedNetworkFillingResult:
     segment_flows_m3_s: dict
     node_pressures_Pa: dict
     inlet_volume_m3: float
+    vented_volume_m3: float
     filled_volume_m3: float
     volume_balance_residual_m3: float
     time_history: tuple
@@ -41,6 +42,7 @@ class FeedNetworkFillingResult:
             "segment_flows_m3_s": dict(self.segment_flows_m3_s),
             "node_pressures_Pa": dict(self.node_pressures_Pa),
             "inlet_volume_m3": self.inlet_volume_m3,
+            "vented_volume_m3": self.vented_volume_m3,
             "filled_volume_m3": self.filled_volume_m3,
             "volume_balance_residual_m3": self.volume_balance_residual_m3,
             "time_history": [dict(item) for item in self.time_history],
@@ -104,8 +106,9 @@ def _dry_path_to_vent(network, start_node, filled, vent_nodes):
 
 
 def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
-                           ambient_pressure, resistances):
+                           vent_nodes, ambient_pressure, resistances):
     fixed = dict(inlet_pressures)
+    fixed.update({node: ambient_pressure for node in vent_nodes if node in wet_nodes})
     unknown = sorted(node for node in wet_nodes if node not in fixed)
     index = {node: i for i, node in enumerate(unknown)}
     matrix = [[0.0 for _ in unknown] for _ in unknown]
@@ -253,7 +256,8 @@ def simulate_feed_network_filling(
     arrival = {}
     filled = set()
     time_s = 0.0
-    injected_volume = 0.0
+    inlet_volume = 0.0
+    vented_volume = 0.0
     history = []
     last_pressures = dict(inlets)
     last_flows = {}
@@ -280,7 +284,7 @@ def simulate_feed_network_filling(
                         network.segments[sid].name))
         _solve_front_pressures.fractions = fractions
         pressures, flows = _solve_front_pressures(
-            network, filled, active, wet_nodes, inlets, ambient, resistances)
+            network, filled, active, wet_nodes, inlets, set(vents), ambient, resistances)
         for sid in filled:
             if flows[sid] < -tolerance:
                 raise ValueError(
@@ -306,14 +310,15 @@ def simulate_feed_network_filling(
         for sid in active:
             node_residual[network.segments[sid].start_node_id] += flows[sid]
         internal_error = max(
-            (abs(node_residual[node]) for node in wet_nodes if node not in inlets),
-            default=0.0)
-        inlet_flow = math.fsum(
-            node_residual[node] for node in inlets)
+            (abs(node_residual[node]) for node in wet_nodes
+             if node not in inlets and node not in vents), default=0.0)
+        inlet_flow = math.fsum(node_residual[node] for node in inlets)
+        vent_outflow = -math.fsum(
+            node_residual[node] for node in vents if node in wet_nodes)
         front_flow = math.fsum(front_flows.values())
-        flow_scale = max(abs(inlet_flow), abs(front_flow), 1e-30)
-        if abs(inlet_flow - front_flow) > tolerance * flow_scale:
-            raise RuntimeError("Instantaneous inlet/front flow balance failed.")
+        flow_scale = max(abs(inlet_flow), abs(front_flow + vent_outflow), 1e-30)
+        if abs(inlet_flow - front_flow - vent_outflow) > tolerance * flow_scale:
+            raise RuntimeError("Instantaneous inlet/front/vent flow balance failed.")
         if internal_error > tolerance * flow_scale:
             raise RuntimeError("Instantaneous internal-node continuity failed.")
 
@@ -327,15 +332,15 @@ def simulate_feed_network_filling(
                 filled.add(sid)
                 arrival[sid] = time_s + dt
                 newly_filled.append(sid)
-        step_volume = inlet_flow * dt
-        injected_volume += step_volume
+        inlet_volume += inlet_flow * dt
+        vented_volume += vent_outflow * dt
         time_s += dt
         for sid in newly_filled:
             wet_nodes.add(network.segments[sid].end_node_id)
         current_filled_volume = math.fsum(
             fractions[sid] * volumes[sid] for sid in fractions)
-        residual = injected_volume - current_filled_volume
-        balance_scale = max(injected_volume, current_filled_volume, 1e-30)
+        residual = inlet_volume - current_filled_volume - vented_volume
+        balance_scale = max(inlet_volume, current_filled_volume + vented_volume, 1e-30)
         if abs(residual) > max(1e-15, 1e-8 * balance_scale):
             raise RuntimeError("Cumulative wax-volume conservation failed.")
         last_pressures = pressures
@@ -345,7 +350,8 @@ def simulate_feed_network_filling(
             "time_step_s": dt,
             "inlet_flow_m3_s": inlet_flow,
             "front_flow_m3_s": front_flow,
-            "inlet_volume_m3": injected_volume,
+            "inlet_volume_m3": inlet_volume,
+            "vented_volume_m3": vented_volume,
             "filled_volume_m3": current_filled_volume,
             "volume_balance_residual_m3": residual,
             "fill_fractions": dict(fractions),
@@ -358,7 +364,7 @@ def simulate_feed_network_filling(
         })
 
     final_volume = math.fsum(volumes.values())
-    final_residual = injected_volume - final_volume
+    final_residual = inlet_volume - final_volume - vented_volume
     final_flows = {
         sid: last_flows.get(sid, 0.0) for sid in network.segments}
     warnings.append(
@@ -369,8 +375,8 @@ def simulate_feed_network_filling(
         "screening_estimate", time_s, dict(fractions), dict(arrival),
         {sid: fractions[sid] * network.segments[sid].length_m
          for sid in fractions},
-        final_flows, dict(last_pressures), injected_volume, final_volume,
-        final_residual, tuple(history), tuple(warnings),
+        final_flows, dict(last_pressures), inlet_volume, vented_volume,
+        final_volume, final_residual, tuple(history), tuple(warnings),
         ("Directed acyclic feed network with prescribed inlet and vent pressures.",
          "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation.",
          "Every moving front is assumed gas-vented at uniform declared vent pressure.",
