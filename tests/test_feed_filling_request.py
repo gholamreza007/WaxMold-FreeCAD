@@ -135,6 +135,31 @@ class FeedFillingRequestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "disjoint"):
             request.__post_init__()
 
+    def test_sealed_gas_compression_request_round_trip_and_execution(self):
+        network, rheology, segment, request = fixtures()
+        request.gas_compartment_compression = True
+        request.gas_temperature = Quantity(293.15, "K")
+        request.gas_specific_gas_constant = 287.05
+        request.gas_outlet_absolute_pressure = Quantity(101325, "Pa")
+        request.controls = FeedFillingControls(
+            maximum_gas_volume_fraction_change=0.025)
+        restored = FeedNetworkFillingRequest.from_json(request.to_json())
+        self.assertTrue(restored.gas_compartment_compression)
+        self.assertAlmostEqual(
+            restored.controls.maximum_gas_volume_fraction_change, 0.025)
+        result = restored.execute(network, rheology)
+        self.assertEqual(result.segment_fill_fractions[segment.segment_id], 1.0)
+        self.assertEqual(result.gas_compartment_state["step_index"], 2)
+        self.assertAlmostEqual(result.gas_compartment_state["total_gas_mass_kg"], 0.0,
+                               delta=1e-15)
+
+    def test_initial_trapped_pressures_require_compression_mode(self):
+        network, rheology, segment, request = fixtures()
+        request.trapped_gas_initial_pressures = {
+            "pocket-1": Quantity(120000, "Pa")}
+        with self.assertRaisesRegex(ValueError, "require sealed gas compression"):
+            request.__post_init__()
+
     def test_schema_and_apparent_viscosity_model_supported(self):
         with self.assertRaisesRegex(ValueError, "schema version"):
             FeedNetworkFillingRequest.from_dict({"schema_version": 9})
