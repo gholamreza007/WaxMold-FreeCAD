@@ -131,14 +131,17 @@ class FakeProjectDocument:
 
 
 class FreeCADDavityGeometryTests(unittest.TestCase):
-    def extract(self, document=None, mapping=None, net=None):
+    def extract(self, document=None, mapping=None, net=None,
+                connection_points=None, connection_tolerance=None):
         selected_network = net if net is not None else network()
         selected_document = (document if document is not None else
                              Document({"Cavity": Object(Shape())}))
         selected_mapping = (mapping if mapping is not None else {"Cavity": "B"})
         return extract_freecad_cavity_geometry(
             selected_document, "project.FCStd", selected_network,
-            selected_mapping, "cavity-manifest-1")
+            selected_mapping, "cavity-manifest-1",
+            connection_points_mm_by_object=connection_points,
+            connection_tolerance=connection_tolerance)
 
     def test_manifest_persists_and_reloads_through_native_project_records(self):
         from WaxMold.freecad_project import create_project, validate_document
@@ -173,6 +176,27 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
         payload["total_volume_m3"] *= 2
         with self.assertRaisesRegex(ValueError, "total volume"):
             CavityGeometryManifest.from_dict(payload)
+
+    def test_explicit_cavity_gate_point_is_checked_against_feed_node(self):
+        net = network()
+        manifest = self.extract(
+            net=net, connection_points={"Cavity": (0, 0, 100)},
+            connection_tolerance=Quantity(0.1, "mm"))
+        audit = manifest.validate_against_feed_network(net)
+        self.assertEqual(audit["spatially_verified_region_count"], 1)
+        self.assertEqual(manifest.regions[0].connection_distance_m, 0.0)
+        with self.assertRaisesRegex(ValueError, "does not match its feed node"):
+            self.extract(
+                net=net, connection_points={"Cavity": (0, 0, 101)},
+                connection_tolerance=Quantity(0.1, "mm"))
+
+    def test_connection_point_and_tolerance_must_be_supplied_together(self):
+        with self.assertRaisesRegex(ValueError, "must be supplied together"):
+            self.extract(connection_points={"Cavity": (0, 0, 100)})
+        with self.assertRaisesRegex(ValueError, "must cover every cavity object"):
+            self.extract(
+                connection_points={"Other": (0, 0, 100)},
+                connection_tolerance=Quantity(1, "mm"))
 
     def test_multiple_solids_are_separate_regions(self):
         doc = Document({"Cavity": Object(Shape([Solid(), Solid()]))})
