@@ -18,6 +18,6 @@ jobs:
       - name: Compile workbench Python files
         run: python -m compileall -q Mod/WaxMold
       - name: Compile FreeCAD smoke macro syntax
-        run: python -m py_compile tests/run_smoke.FCMacro
+        run: python -m py_compile tests/run_smoke.FCMacro tests/test_freecad_project.FCMacro
       - name: Run pure-Python engineering core tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
