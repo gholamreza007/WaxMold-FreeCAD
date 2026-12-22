@@ -281,14 +281,23 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
                 raise ValueError("Contact triangle must have exactly one coincident counterpart.")
             triangle_b, nodes_b = candidates[0]
             unmatched.remove(triangle_b)
-            conductance = interface.conductance
+            same_node_face = set(nodes_a) == set(nodes_b)
+            if interface.contact_mode == "perfect_bonded" and not same_node_face:
+                raise ValueError("Perfect-bonded contact requires a conformal shared-node interface.")
+            if interface.contact_mode == "finite_resistance" and same_node_face:
+                raise ValueError("Finite-resistance contact requires duplicated interface node tags.")
+            if interface.contact_mode == "undefined":
+                conductance = None
+            else:
+                conductance = interface.conductance
             if interface.conductance_model_id:
                 if interface.conductance_model_id not in models:
                     raise KeyError("Missing contact conductance model: " + interface.conductance_model_id)
                 conductance = models[interface.conductance_model_id]
-            if conductance is None:
-                raise ValueError("Resolved contact requires a conductance value or model.")
-            resolved.append({"name": interface.name, "face_a": nodes_a, "face_b": nodes_b,
+            if interface.contact_mode == "finite_resistance" and conductance is None:
+                raise ValueError("Finite-resistance contact requires a conductance value or model.")
+            resolved.append({"name": interface.name, "contact_mode": interface.contact_mode,
+                             "face_a": nodes_a, "face_b": nodes_b,
                              "conductance": conductance,
                              "coordinate_tolerance_m": tolerance,
                              "surface_group_a": name_a, "surface_group_b": name_b,
@@ -395,10 +404,17 @@ def resolve_contact_surface_pairs_from_msh(
             for triangle in surface_data["groups"][group_name]:
                 face = tuple(sorted(triangle["nodes"]))
                 owners = face_owners.get(face, ())
-                if len(owners) != 1 or owners[0][1] != expected_region:
+                if interface.contact_mode == "perfect_bonded":
+                    owner_regions = [owner[1] for owner in owners]
+                    if (len(owners) != 2 or owner_regions.count(interface.side_a_geometry_tag) != 1
+                            or owner_regions.count(interface.side_b_geometry_tag) != 1):
+                        raise ValueError(
+                            "Perfect-bonded contact face must be shared by exactly one tetrahedron "
+                            "from each declared geometry region.")
+                elif len(owners) != 1 or owners[0][1] != expected_region:
                     raise ValueError(
                         "Contact surface triangle is not an external face of exactly one tetrahedron "
-                        "in its declared volume region.")
+                        "in its declared geometry region.")
     return {"contacts": resolved,
             "audit": {"mesh_checksum_sha256": actual_checksum,
                       "tetrahedron_count": len(connectivity),
