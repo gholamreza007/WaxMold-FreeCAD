@@ -1,4 +1,6 @@
 """Read named linear triangular surface groups and node coordinates from ASCII MSH."""
+import hashlib
+import itertools
 import math
 import os
 from .gmsh_msh_reader import _sections, _required, _read_format
@@ -283,3 +285,108 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
         if unmatched:
             raise ValueError("Unmatched triangles remain on the second contact surface.")
     return resolved
+
+
+
+def resolve_contact_surface_pairs_from_msh(
+        msh_path, contact_interfaces, surface_region_map, volume_region_map,
+        coordinate_unit, contact_conductance_models=None,
+        expected_mesh_checksum_sha256=None, contact_surface_group_map=None):
+    """Resolve contacts and prove each selected surface triangle is a boundary face
+    of exactly one tetrahedron belonging to its declared volume region.
+
+    Surface and volume physical-name maps are explicit. This closes the gap where
+    two coincident named surface groups could otherwise be paired even if neither
+    surface belonged to the declared material volumes.
+    """
+    from .gmsh_msh_reader import GmshMshConnectivityReader
+    from .gmsh_msh_regions import GmshMshRegionReader
+
+    path = os.path.abspath(os.fspath(msh_path))
+    if not os.path.isfile(path):
+        raise FileNotFoundError(path)
+    if expected_mesh_checksum_sha256 is not None:
+        if (len(expected_mesh_checksum_sha256) != 64
+                or any(c not in "0123456789abcdefABCDEF"
+                       for c in expected_mesh_checksum_sha256)):
+            raise ValueError("Expected mesh checksum must be a SHA-256 digest.")
+        digest = hashlib.sha256()
+        with open(path, "rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest().lower() != expected_mesh_checksum_sha256.lower():
+            raise ValueError("MSH artifact checksum does not match the thermal request.")
+
+    surface_data = GmshMshSurfaceRegionReader()(path)
+    connectivity = GmshMshConnectivityReader()(path)
+    region_metadata = GmshMshRegionReader()(path)
+    if set(connectivity) != set(region_metadata):
+        raise ValueError("MSH tetrahedron connectivity and region metadata disagree.")
+    if not isinstance(volume_region_map, dict) or not volume_region_map:
+        raise ValueError("Explicit volume physical-name to geometry-region mapping is required.")
+    normalized_volume_map = {str(name): str(region)
+                             for name, region in volume_region_map.items()}
+    if any(not name.strip() or not region.strip()
+           for name, region in normalized_volume_map.items()):
+        raise ValueError("Volume physical names and geometry-region IDs must be non-empty.")
+
+    element_regions = {}
+    for element_tag, metadata in region_metadata.items():
+        names = tuple(metadata.get("physical_names", ()))
+        mapped = {normalized_volume_map[name] for name in names
+                  if name in normalized_volume_map}
+        if len(mapped) > 1:
+            raise ValueError("A tetrahedron belongs to multiple mapped thermal volume regions.")
+        element_regions[element_tag] = next(iter(mapped)) if mapped else None
+
+    face_owners = {}
+    for element_tag, cell in connectivity.items():
+        if len(cell) != 4:
+            raise NotImplementedError(
+                "Contact boundary ownership currently requires linear 4-node tetrahedra.")
+        for face in itertools.combinations(cell, 3):
+            face_owners.setdefault(tuple(sorted(face)), []).append(
+                (element_tag, element_regions[element_tag]))
+
+    resolved = resolve_contact_surface_pairs(
+        surface_data, contact_interfaces, surface_region_map, coordinate_unit,
+        contact_conductance_models, contact_surface_group_map)
+    selected_groups = set()
+    for interface in contact_interfaces:
+        selector = (contact_surface_group_map or {}).get(interface.name)
+        if selector is None and interface.side_a_surface_group:
+            selector = {"side_a": interface.side_a_surface_group,
+                        "side_b": interface.side_b_surface_group}
+        if selector is None:
+            names_a = [name for name, region in surface_region_map.items()
+                       if region == interface.side_a_geometry_tag]
+            names_b = [name for name, region in surface_region_map.items()
+                       if region == interface.side_b_geometry_tag]
+            if len(names_a) != 1 or len(names_b) != 1:
+                raise ValueError("Ambiguous contact groups require explicit selectors.")
+            group_names = (names_a[0], names_b[0])
+        elif isinstance(selector, dict):
+            group_names = (selector["side_a"], selector["side_b"])
+        else:
+            group_names = tuple(selector)
+        for group_name, expected_region in zip(
+                group_names, (interface.side_a_geometry_tag, interface.side_b_geometry_tag)):
+            if surface_region_map.get(group_name) != expected_region:
+                raise ValueError("Contact surface group maps to the wrong geometry region.")
+            if group_name in selected_groups:
+                raise ValueError("A contact surface group cannot be reused by multiple interfaces.")
+            selected_groups.add(group_name)
+            for triangle in surface_data["groups"][group_name]:
+                face = tuple(sorted(triangle["nodes"]))
+                owners = face_owners.get(face, ())
+                if len(owners) != 1 or owners[0][1] != expected_region:
+                    raise ValueError(
+                        "Contact surface triangle is not an external face of exactly one tetrahedron "
+                        "in its declared volume region.")
+    return {"contacts": resolved,
+            "audit": {"mesh_checksum_sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+                      "tetrahedron_count": len(connectivity),
+                      "validated_contact_surface_groups": len(selected_groups),
+                      "validated_contact_triangle_count": sum(
+                          len(surface_data["groups"][name]) for name in selected_groups),
+                      "status": "contact_surface_volume_ownership_validated"}}
