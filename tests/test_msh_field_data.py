@@ -2,7 +2,8 @@
 import os, sys, tempfile, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "WaxMold"))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
-from WaxMold.msh_field_data import read_msh_field_data, merge_msh_field_data, replace_msh_field_sections
+from WaxMold.msh_field_data import (read_msh_field_data, merge_msh_field_data,
+    replace_msh_field_sections, validate_element_node_data_connectivity)
 
 FIXTURE = """$MeshFormat
 2.2 0 8
@@ -193,6 +194,20 @@ class MshFieldDataTests(unittest.TestCase):
                 required_inserted_element_tags=[20],
                 inserted_element_node_values={},
                 required_inserted_element_node_tags=[20])
+
+
+    def test_element_node_data_connectivity_must_match_local_nodes(self):
+        with open(self.path, "a", encoding="ascii") as stream:
+            stream.write(
+                '$ElementNodeData\n1\n"StressAtNodes"\n1\n0.0\n3\n0\n3\n1\n'
+                '10 4 1 0 0 0 1 0 0 0 1 0 0 0 1\n$EndElementNodeData\n')
+        datasets = read_msh_field_data(self.path)
+        self.assertTrue(validate_element_node_data_connectivity(
+            datasets, {10: (1, 2, 3, 4)}))
+        with self.assertRaisesRegex(ValueError, "local-node count"):
+            validate_element_node_data_connectivity(datasets, {10: (1, 2, 3)})
+        with self.assertRaisesRegex(ValueError, "outside the supplied"):
+            validate_element_node_data_connectivity(datasets, {11: (1, 2, 3, 4)})
 
     def test_empty_element_node_data_section_is_recognized(self):
         with open(self.path, "a", encoding="ascii") as stream:
