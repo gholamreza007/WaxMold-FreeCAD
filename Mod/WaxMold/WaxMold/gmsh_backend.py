@@ -154,6 +154,8 @@ class GmshMeshGenerator:
                     "mesh_request_id": request.request_id,
                     "coordinate_unit": coordinate_unit,
                     "element_order": spec.element_order,
+                    "requested_growth_rate": spec.growth_rate,
+                    "unapplied_controls": ["growth_rate"],
                     "quality_method": "Gmsh minSICN",
                     "quality_sample_count": len(quality_values),
                 },
