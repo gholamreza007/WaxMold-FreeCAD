@@ -163,6 +163,38 @@ def read_material_from_project(doc, material_id):
     return MaterialLibraryEntry.from_dict(obj.data)
 
 
+def add_wax_process_recipe_to_project(doc, recipe):
+    """Persist a WaxProcessRecipe and link its referenced material records."""
+    from .wax_process import WaxProcessRecipe
+    if not isinstance(recipe, WaxProcessRecipe):
+        raise TypeError("Expected WaxProcessRecipe.")
+    material_ids = [item for item in
+                    (recipe.wax_material_id, recipe.mold_material_id) if item]
+    existing = {obj.ObjectId: obj for obj in project_objects(doc)}
+    missing = [item for item in material_ids if item not in existing]
+    if missing:
+        raise ValueError("Recipe materials must be stored in this project first: " +
+                         ", ".join(missing))
+    return add_project_object(
+        doc, "wax_process_recipe", recipe.to_dict(), label=recipe.name,
+        links=material_ids, object_id=recipe.recipe_id,
+        revision=recipe.revision,
+    )
+
+
+def read_wax_process_recipe_from_project(doc, recipe_id):
+    """Reconstruct a typed wax process recipe from the native project object."""
+    from .wax_process import WaxProcessRecipe
+    model = read_project(doc)
+    try:
+        obj = model.objects[recipe_id]
+    except KeyError:
+        raise KeyError("Unknown wax-process recipe ID: " + str(recipe_id))
+    if obj.object_type != "wax_process_recipe":
+        raise ValueError("Project object is not a wax-process recipe.")
+    return WaxProcessRecipe.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
