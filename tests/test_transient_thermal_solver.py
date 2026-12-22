@@ -31,6 +31,14 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertEqual(result["unassigned_boundary_face_count"],3)
         for value in result["final_temperatures_K"].values(): self.assertAlmostEqual(value,300,places=7)
 
+    def test_duplicate_boundary_face_with_reversed_node_order_is_rejected(self):
+        h,k=material(); coords,cells=mesh()
+        condition=ThermalBoundary(ThermalBoundaryKind.HEAT_FLUX,heat_flux=Quantity(1000,"W/m2"))
+        with self.assertRaisesRegex(ValueError, "multiple boundary conditions"):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+                {n:Quantity(300,"K") for n in coords},
+                {(1,2,3):condition,(3,2,1):condition})
+
     def test_fixed_temperature_boundary_propagates_heat(self):
         h,k=material(); coords,cells=mesh()
         bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.FIXED_TEMPERATURE,temperature=Quantity(400,"K"))}
