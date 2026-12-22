@@ -418,3 +418,12 @@ Gmsh generation writes a deterministic gzip-JSON diagnostics sidecar beside the 
 `mesh_repair.py` builds face-sharing adjacency for linear and quadratic tetrahedra, groups connected defective elements into zones, optionally expands each zone by a configurable number of neighboring cell rings, and extracts the faces/nodes separating the proposed repair region from unaffected cells. Those interface faces are designated as protected constraints for a future remesher.
 
 The planner classifies candidate operations from reported defect reasons (orientation correction candidate, local remesh candidate, or topology reconstruction candidate). It does not reorder nodes, move coordinates, delete cells, or generate replacement elements. Non-manifold topology in the neighborhood is explicitly blocked for manual review; external boundaries require a CAD-aware geometry-conformance check. A downstream repair backend must preserve interfaces, verify CAD boundary deviation, run complete topology and element-quality validation, and only then register a new artifact revision.
+
+
+### Mesh repair backend contracts and execution gate
+
+`mesh_repair_contracts.py` defines solver-neutral repair strategies, immutable request/result records, and a backend interface. A request binds repair intent to the exact source mesh SHA-256, source CAD references, planning-only zones, coordinate units, interface-preservation policy, boundary-deviation tolerance, zone-size limit and post-repair validation criteria.
+
+`MeshRepairCoordinator` is the execution gate: it verifies the source checksum before dispatch, checks that the backend did not mutate the source (also when the backend raises), rejects source/output path aliasing, verifies the output artifact checksum, matches request/source identities, and for a validated result requires a passing validation report, measured boundary deviation within the request tolerance, and an exact match of protected interface faces. Backend output marked repaired-but-unvalidated remains explicitly distinct from validated output.
+
+No concrete repair backend is registered yet. The contracts and coordinator are infrastructure only; local element replacement, CAD surface projection, node conformity and actual Gmsh remeshing remain unimplemented. A backend must subclass `MeshRepairBackend` and provide its own tests before it can be used.
