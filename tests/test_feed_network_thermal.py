@@ -172,6 +172,18 @@ class FeedNetworkThermalTests(unittest.TestCase):
                 {ids[0]: Quantity(300, "K")},
                 {sid: Quantity(0, "W/(m2.K)") for sid in ids})
 
+    def test_hydraulically_invalid_laminar_result_is_rejected(self):
+        network = two_segment_network()
+        ids = list(network.segments)
+        invalid = flow_result(network, {sid: 1e-5 for sid in ids})
+        invalid.status = "outside_laminar_validity"
+        with self.assertRaisesRegex(ValueError, "hydraulically valid laminar"):
+            solve_feed_network_thermal_transport(
+                network, invalid, enthalpy_model(), Quantity(900, "kg/m3"),
+                {"A": Quantity(400, "K")},
+                {sid: Quantity(300, "K") for sid in ids},
+                {sid: Quantity(0, "W/(m2.K)") for sid in ids})
+
     def test_zero_flow_and_invalid_thermal_inputs_rejected(self):
         network = two_segment_network()
         ids = list(network.segments)
