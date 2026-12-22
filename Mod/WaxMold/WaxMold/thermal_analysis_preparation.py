@@ -33,7 +33,8 @@ class PreparedThermalAnalysis:
             adaptive=control.adaptive,
             minimum_time_step=control.minimum_time_step,
             maximum_time_step=control.maximum_time_step,
-            absolute_temperature_tolerance=control.absolute_temperature_tolerance,
+            absolute_temperature_tolerance=(control.absolute_temperature_tolerance
+                if control.absolute_temperature_tolerance is not None else 1e-3),
             relative_temperature_tolerance=control.relative_temperature_tolerance,
             safety_factor=control.safety_factor,
             maximum_growth=control.maximum_growth,
