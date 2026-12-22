@@ -143,6 +143,12 @@ class GmshLocalRemeshBackendTests(unittest.TestCase):
         )
         self.assertFalse(self.backend.supports(self.request))
 
+    def test_rejects_nonfinite_mesh_size_and_bad_sidecar_checksum(self):
+        self.request.metadata["mesh_size_min"] = float("nan")
+        self.assertFalse(self.backend.supports(self.request))
+        self.request.metadata["mesh_size_min"] = 0.2
+        self.request.metadata["diagnostics_checksum_sha256"] = "invalid"
+        self.assertFalse(self.backend.supports(self.request))
     def test_returns_unvalidated_replacement_region_artifact(self):
         result = self.backend.repair(self.request)
         self.assertEqual(result.status, MeshRepairStatus.REPAIRED_UNVALIDATED)
