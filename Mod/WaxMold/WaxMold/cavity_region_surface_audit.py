@@ -53,7 +53,6 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
     groups = data.get("groups") if isinstance(data,dict) else None
     if not isinstance(groups,dict) or not groups:
         raise ValueError("MSH reader returned no named surface groups.")
-    scale = _TO_M[coordinate_unit]
     mesh_triangles = {region:[] for region in cad_region_to_object}
     used_element_tags = {}
     for physical_name, region_id in physical_surface_to_cad_region.items():
@@ -72,7 +71,7 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
             nodes = tuple(item.get("nodes",()))
             if len(nodes)!=3 or len(set(nodes))!=3 or any(n not in coordinates for n in nodes):
                 raise ValueError("MSH surface triangle has invalid or missing node references.")
-            mesh_triangles[region_id].append(tuple(tuple(float(v)*scale for v in coordinates[n]) for n in nodes))
+            mesh_triangles[region_id].append(tuple(tuple(float(v) for v in coordinates[n]) for n in nodes))
     reports=[]
     for region_id in sorted(cad_region_to_object):
         obj_ref = cad_region_to_object[region_id]
