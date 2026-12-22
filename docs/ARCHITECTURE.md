@@ -276,3 +276,16 @@ These modules are deliberately independent of FreeCAD so their data contracts ca
 - The project model is a domain contract only. Binding it to FreeCAD document properties, autosave, transactions and migration UI is a later integration task.
 
 The unit registry now also includes common casting/thermal quantities such as force, torque, mass/volumetric flow, thermal conductivity, heat-transfer coefficient, heat flux, specific heat, specific energy and thermal diffusivity. Compound-unit algebra and uncertainty propagation are not yet implemented.
+
+
+## FreeCAD document persistence adapter
+
+`freecad_project.py` connects the pure-Python project contracts to native FreeCAD documents:
+
+- Creates one identifiable project-root `App::DocumentObjectGroup` with persistent project ID, name, schema/adapter versions, revision, timestamps and JSON metadata.
+- Stores engineering records as `App::FeaturePython` document objects with stable object IDs, domain type, schema/revision, JSON payload and native `App::PropertyLinkList` dependencies.
+- Reconstructs the pure-Python `ProjectDocument` from document properties and validates schema versions, unique IDs, JSON payloads and dependency integrity.
+- Prevents deletion of a project object while another engineering object depends on it.
+- Stores metadata in native document properties, so it is included in ordinary `.FCStd` save/reopen operations.
+
+This is the first persistence adapter, not yet a complete parametric-object proxy framework, autosave/transaction manager, migration system, or GUI project manager. Geometry remains stored by FreeCAD's native document model; the adapter stores engineering metadata and links.
