@@ -149,6 +149,65 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertLess(result["final_temperatures_K"][4],500.0)
         self.assertGreater(result["final_temperatures_K"][5],300.0)
 
+    def _two_body_contact_case(self, conductance=1000.0):
+        h,k=material()
+        coords={
+            1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1),
+            5:(0,0,0),6:(1,0,0),7:(0,1,0),8:(0,0,-1),
+        }
+        cells={1:(1,2,3,4),2:(5,7,6,8)}
+        initial={1:Quantity(500,"K"),2:Quantity(500,"K"),3:Quantity(500,"K"),4:Quantity(500,"K"),
+                 5:Quantity(300,"K"),6:Quantity(300,"K"),7:Quantity(300,"K"),8:Quantity(300,"K")}
+        contacts=[{"face_a":(1,2,3),"face_b":(5,6,7),
+                   "conductance":Quantity(conductance,"W/(m2.K)")}]
+        boundaries={(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC),
+                    (5,6,8):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            initial,boundaries,contact_interfaces=contacts)
+        return solver
+
+    def test_finite_contact_resistance_transfers_heat_and_conserves_energy(self):
+        solver=self._two_body_contact_case(1000.0)
+        result=solver.solve(Quantity(0.01,"s"),Quantity(0.001,"s"))
+        self.assertEqual(result["contact_interface_count"],1)
+        self.assertLess(result["final_temperatures_K"][1],500.0)
+        self.assertGreater(result["final_temperatures_K"][5],300.0)
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-5)
+        self.assertAlmostEqual(result["final_enthalpy_J"],result["initial_enthalpy_J"],delta=1e-5)
+
+    def test_contact_conductance_controls_interface_transfer_rate(self):
+        low=self._two_body_contact_case(10.0).solve(Quantity(0.01,"s"),Quantity(0.001,"s"))
+        high=self._two_body_contact_case(10000.0).solve(Quantity(0.01,"s"),Quantity(0.001,"s"))
+        low_gain=low["final_temperatures_K"][5]-300.0
+        high_gain=high["final_temperatures_K"][5]-300.0
+        self.assertGreater(high_gain,low_gain)
+
+    def test_contact_interface_rejects_noncoincident_faces(self):
+        h,k=material()
+        coords={1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1),
+                5:(0,0,0),6:(1,0,0),7:(0,1,0.01),8:(0,0,-1)}
+        cells={1:(1,2,3,4),2:(5,7,6,8)}
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+                {n:Quantity(300,"K") for n in coords},
+                {(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)},
+                contact_interfaces=[{"face_a":(1,2,3),"face_b":(5,6,7),
+                                     "conductance":Quantity(1000,"W/(m2.K)")}])
+
+    def test_contact_interface_requires_positive_heat_transfer_coefficient(self):
+        solver=self._two_body_contact_case(1000.0)
+        self.assertEqual(solver.contact_interface_count if hasattr(solver,"contact_interface_count") else len(solver.contact_interfaces),1)
+        h,k=material()
+        coords={1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1),
+                5:(0,0,0),6:(1,0,0),7:(0,1,0),8:(0,0,-1)}
+        cells={1:(1,2,3,4),2:(5,7,6,8)}
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+                {n:Quantity(300,"K") for n in coords},
+                {(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)},
+                contact_interfaces=[{"face_a":(1,2,3),"face_b":(5,6,7),
+                                     "conductance":Quantity(0,"W/(m2.K)")}])
+
     def test_multimaterial_map_must_cover_all_elements(self):
         h,k=material(); coords,cells=mesh()
         with self.assertRaises(ValueError):
