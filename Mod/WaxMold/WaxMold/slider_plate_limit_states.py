@@ -17,7 +17,8 @@ def _positive(value, name):
 def assess_bolted_plate_limit_states(
         bolt_results, plate_width_mm, plate_thickness_mm, hole_diameter_mm,
         holes_on_critical_net_section, edge_distance_mm,
-        yield_strength_mpa, ultimate_strength_mpa, safety_factor=1.5):
+        yield_strength_mpa, ultimate_strength_mpa, safety_factor=1.5,
+        plate_tension_force_n=0.0, plate_inplane_shear_force_n=0.0):
     """Check net-section tension, bearing and two-plane edge tear-out.
 
     Bolt result dictionaries require axial_tension_n and shear_resultant_n.
@@ -45,14 +46,17 @@ def assess_bolted_plate_limit_states(
     clear_edge = edge - diameter * 0.5
     if clear_edge <= 0.0:
         raise ValueError("Clear edge ligament must be positive.")
+    plate_tension = float(plate_tension_force_n)
+    plate_shear = float(plate_inplane_shear_force_n)
+    if (not math.isfinite(plate_tension) or plate_tension < 0.0 or
+            not math.isfinite(plate_shear) or plate_shear < 0.0):
+        raise ValueError("Plate tensile and in-plane shear loads must be finite and non-negative.")
     bolts = []
-    total_tension = 0.0
     for index, item in enumerate(bolt_results):
         tension = float(item["axial_tension_n"])
         shear = float(item["shear_resultant_n"])
         if not math.isfinite(tension) or not math.isfinite(shear) or tension < 0.0 or shear < 0.0:
             raise ValueError("Bolt {} loads must be finite and non-negative.".format(index + 1))
-        total_tension += tension
         bearing = shear / (thickness * diameter)
         tearout = shear / (2.0 * clear_edge * thickness)
         bearing_allowable = fy / factor
@@ -67,8 +71,8 @@ def assess_bolted_plate_limit_states(
             "edge_tearout_allowable_mpa": tearout_allowable,
             "edge_tearout_utilization": tearout / tearout_allowable
         })
-    net_stress = total_tension / (thickness * net_width)
-    gross_stress = total_tension / (thickness * width)
+    net_stress = plate_tension / (thickness * net_width)
+    gross_stress = plate_tension / (thickness * width)
     net_yield_allowable = fy / factor
     net_rupture_allowable = fu / factor
     net_yield_util = net_stress / net_yield_allowable
@@ -76,7 +80,7 @@ def assess_bolted_plate_limit_states(
     maximum_bearing = max((x["bearing_utilization"] for x in bolts), default=0.0)
     maximum_tearout = max((x["edge_tearout_utilization"] for x in bolts), default=0.0)
     checks = {
-        "net_section_yield": net_yield_util <= 1.0,
+        "gross_section_yield": gross_stress <= fy / factor,
         "net_section_rupture_screen": net_rupture_util <= 1.0,
         "bearing_yield_screen": maximum_bearing <= 1.0,
         "edge_tearout_screen": maximum_tearout <= 1.0
@@ -92,12 +96,13 @@ def assess_bolted_plate_limit_states(
         "material": {"yield_strength_mpa": fy, "ultimate_strength_mpa": fu,
                      "safety_factor": factor},
         "net_section": {
-            "total_axial_tension_n": total_tension,
+            "applied_plate_tension_force_n": plate_tension,
+            "applied_plate_inplane_shear_force_n": plate_shear,
             "gross_section_stress_mpa": gross_stress,
             "net_section_stress_mpa": net_stress,
             "yield_allowable_mpa": net_yield_allowable,
             "rupture_screen_allowable_mpa": net_rupture_allowable,
-            "yield_utilization": net_yield_util,
+            "gross_section_yield_utilization": gross_stress / net_yield_allowable,
             "rupture_screen_utilization": net_rupture_util
         },
         "per_bolt": bolts,
@@ -152,7 +157,8 @@ def assess_bolted_plate_complete_limit_states(
         bolt_tensile_stress_area_mm2, bolt_shear_area_mm2,
         bolt_yield_strength_mpa, bolt_ultimate_strength_mpa,
         washer_outer_diameter_mm, thread_shear_area_mm2,
-        thread_material_ultimate_strength_mpa, safety_factor=1.5):
+        thread_material_ultimate_strength_mpa, safety_factor=1.5,
+        plate_tension_force_n=0.0, plate_inplane_shear_force_n=0.0):
     """Extended screening including block shear, hole Kt and bolt interaction.
 
     Block-shear areas are explicit user-supplied effective areas from the
@@ -162,7 +168,8 @@ def assess_bolted_plate_complete_limit_states(
     base = assess_bolted_plate_limit_states(
         bolt_results, plate_width_mm, plate_thickness_mm, hole_diameter_mm,
         holes_on_critical_net_section, edge_distance_mm,
-        yield_strength_mpa, ultimate_strength_mpa, safety_factor)
+        yield_strength_mpa, ultimate_strength_mpa, safety_factor,
+        plate_tension_force_n, plate_inplane_shear_force_n)
     agv = _positive(block_shear_gross_shear_area_mm2, "Block shear gross shear area")
     anv = _positive(block_shear_net_shear_area_mm2, "Block shear net shear area")
     ant = _positive(block_shear_net_tension_area_mm2, "Block shear net tension area")
@@ -182,7 +189,7 @@ def assess_bolted_plate_complete_limit_states(
     block_yield_capacity = 0.6 * fy * agv + fu * ant
     block_rupture_capacity = 0.6 * fu * anv + fu * ant
     block_capacity = min(block_yield_capacity, block_rupture_capacity) / factor
-    block_demand = sum(float(item["shear_resultant_n"]) for item in bolt_results)
+    block_demand = base["geometry"]["applied_plate_inplane_shear_force_n"]
     block_util = block_demand / block_capacity
     width, diameter = base["geometry"]["plate_width_mm"], base["geometry"]["hole_diameter_mm"]
     ratio = diameter / width
@@ -196,6 +203,7 @@ def assess_bolted_plate_complete_limit_states(
     max_bolt_interaction = 0.0
     max_bolt_rupture_utilization = 0.0
     max_bolt_shear_rupture_utilization = 0.0
+    max_bolt_rupture_interaction = 0.0
     max_thread_strip_utilization = 0.0
     max_pullthrough_utilization = 0.0
     max_washer_bearing_utilization = 0.0
@@ -225,6 +233,8 @@ def assess_bolted_plate_complete_limit_states(
         max_washer_bearing_utilization = max(max_washer_bearing_utilization, washer_utilization)
         interaction = (tensile_stress / tensile_allowable) ** 2 + (shear_stress / shear_allowable) ** 2
         max_bolt_interaction = max(max_bolt_interaction, interaction)
+        rupture_interaction = (tensile_stress / tensile_rupture_allowable) ** 2 + (shear_stress / shear_rupture_allowable) ** 2
+        max_bolt_rupture_interaction = max(max_bolt_rupture_interaction, rupture_interaction)
         bolt_items.append({
             "bolt_index": item.get("bolt_index", index + 1),
             "tensile_force_n": tension, "shear_force_n": shear,
@@ -238,6 +248,7 @@ def assess_bolted_plate_complete_limit_states(
             "shear_rupture_utilization": shear_rupture_utilization,
             "quadratic_interaction": interaction,
             "interaction_pass": interaction <= 1.0,
+            "rupture_interaction": rupture_interaction,
             "thread_stripping_capacity_n": thread_capacity,
             "thread_stripping_utilization": thread_utilization,
             "pullthrough_capacity_n": pullthrough_capacity,
@@ -251,6 +262,7 @@ def assess_bolted_plate_complete_limit_states(
         "bolt_tension_shear_interaction_screen": max_bolt_interaction <= 1.0,
         "bolt_tensile_rupture_screen": max_bolt_rupture_utilization <= 1.0,
         "bolt_shear_rupture_screen": max_bolt_shear_rupture_utilization <= 1.0,
+        "bolt_tension_shear_rupture_interaction_screen": max_bolt_rupture_interaction <= 1.0,
         "thread_stripping_screen": max_thread_strip_utilization <= 1.0,
         "plate_pullthrough_screen": max_pullthrough_utilization <= 1.0,
         "washer_bearing_screen": max_washer_bearing_utilization <= 1.0
@@ -283,6 +295,7 @@ def assess_bolted_plate_complete_limit_states(
         "maximum_bolt_tension_shear_interaction": max_bolt_interaction,
         "maximum_bolt_tensile_rupture_utilization": max_bolt_rupture_utilization,
         "maximum_bolt_shear_rupture_utilization": max_bolt_shear_rupture_utilization,
+        "maximum_bolt_rupture_interaction": max_bolt_rupture_interaction,
         "maximum_thread_stripping_utilization": max_thread_strip_utilization,
         "maximum_plate_pullthrough_utilization": max_pullthrough_utilization,
         "maximum_washer_bearing_utilization": max_washer_bearing_utilization,
