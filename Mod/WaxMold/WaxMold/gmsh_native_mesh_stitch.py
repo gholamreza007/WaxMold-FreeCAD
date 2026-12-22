@@ -540,6 +540,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 retained_element_tags=retained_element_tags,
                 inserted_node_tags=inserted_node_tags,
                 inserted_element_tags=inserted_element_tag_set,
+                inserted_element_node_tags=inserted_element_tag_set,
                 coordinate_unit=coordinate_unit)
             if not isinstance(transfer, dict):
                 raise TypeError("field_data_provider must return a dictionary.")
@@ -548,7 +549,9 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 inserted_node_values=transfer.get("inserted_node_values"),
                 inserted_element_values=transfer.get("inserted_element_values"),
                 required_inserted_node_tags=inserted_node_tags,
-                required_inserted_element_tags=inserted_element_tag_set)
+                required_inserted_element_tags=inserted_element_tag_set,
+                inserted_element_node_values=transfer.get("inserted_element_node_values"),
+                required_inserted_element_node_tags=inserted_element_tag_set)
             replace_msh_field_sections(temporary_path, merged_fields)
             field_data_manifest = tuple(dataset.to_dict() for dataset in merged_fields)
         written = connectivity_reader(temporary_path)
