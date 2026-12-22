@@ -43,6 +43,7 @@ class FeedNetworkFillingResult:
     segment_viscosities_Pa_s: dict
     rheology_coupling_iterations: int
     rheology_relative_change: float
+    gas_compartment_state: dict
 
     def to_dict(self):
         return {
@@ -70,6 +71,7 @@ class FeedNetworkFillingResult:
             "segment_viscosities_Pa_s": dict(self.segment_viscosities_Pa_s),
             "rheology_coupling_iterations": self.rheology_coupling_iterations,
             "rheology_relative_change": self.rheology_relative_change,
+            "gas_compartment_state": dict(self.gas_compartment_state),
             "evidence": "quasi_steady_1d_wax_front_with_optional_compressible_vent_coupling_screening_not_cavity_3d_cfd",
         }
 
@@ -655,15 +657,44 @@ def simulate_feed_network_filling(
         if any(not math.isfinite(q) or q <= 0 for q in front_flows.values()):
             raise RuntimeError(
                 "One or more active wax fronts have no positive advancing flow.")
+        if gas_compartment_compression and any(
+                front_flows[sid] <= 0.0 for sid in active):
+            trapped_fronts = [
+                sid for sid in active
+                if not compartments_by_id[
+                    gas_topology.component_by_front[sid]].is_vented]
+            if trapped_fronts:
+                raise RuntimeError(
+                    "Sealed-gas air lock: compressed absolute gas pressure "
+                    "leaves no positive wax pressure head at front(s): " +
+                    ", ".join(trapped_fronts))
         fraction_limited_dt = min(
             fraction_step * volumes[sid] / front_flows[sid]
             for sid in active)
         event_limited_dt = min(
             (1.0 - fractions[sid]) * volumes[sid] / front_flows[sid]
             for sid in active)
-        dt = min(max_dt, fraction_limited_dt, event_limited_dt)
-        event_limited = event_limited_dt <= min(max_dt, fraction_limited_dt) * (
-            1.0 + 1e-12)
+        gas_volume_limited_dt = math.inf
+        if gas_compartment_compression:
+            fronts_by_compartment = {}
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                if compartments_by_id[compartment_id].is_trapped:
+                    fronts_by_compartment.setdefault(compartment_id, []).append(sid)
+            limits = []
+            for compartment_id, front_ids in fronts_by_compartment.items():
+                total_front_flow = math.fsum(front_flows[sid] for sid in front_ids)
+                gas_volume = last_gas_state_snapshot.states[
+                    compartment_id].volume_m3
+                limits.append(
+                    maximum_gas_volume_fraction_change * gas_volume /
+                    total_front_flow)
+            if limits:
+                gas_volume_limited_dt = min(limits)
+        dt = min(max_dt, fraction_limited_dt, event_limited_dt,
+                 gas_volume_limited_dt)
+        event_limited = event_limited_dt <= min(
+            max_dt, fraction_limited_dt, gas_volume_limited_dt) * (1.0 + 1e-12)
         if dt < min_dt and not event_limited:
             raise RuntimeError(
                 "Required adaptive front-advance time step fell below minimum_time_step_s.")
@@ -737,6 +768,9 @@ def simulate_feed_network_filling(
             "rheology_coupling_iterations": rheology_iterations,
             "rheology_relative_change": rheology_relative_change,
             "gas_compartment_topology": gas_topology.to_dict(),
+            "gas_compartment_state": (
+                last_gas_state_snapshot.to_dict()
+                if last_gas_state_snapshot is not None else None),
             "newly_filled_segments": list(newly_filled),
         })
 
