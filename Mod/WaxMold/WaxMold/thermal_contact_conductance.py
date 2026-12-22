@@ -1,8 +1,12 @@
 """Traceable temperature-dependent thermal contact conductance models."""
 from dataclasses import dataclass
+import json
 
 from .engineering_data import DataStatus
 from .units import Quantity
+
+
+THERMAL_CONTACT_CONDUCTANCE_SCHEMA_VERSION = 1
 
 
 @dataclass(frozen=True)
@@ -76,6 +80,27 @@ class ThermalContactConductanceModel:
                 h0, h1 = left.conductance.base_value, right.conductance.base_value
                 return Quantity(h0 + fraction * (h1 - h0), "W/(m2.K)")
         return self.points[-1].conductance.to("W/(m2.K)")
+
+    def to_dict(self):
+        return {"schema_version": THERMAL_CONTACT_CONDUCTANCE_SCHEMA_VERSION,
+                "model_id": self.model_id, "name": self.name, "revision": self.revision,
+                "points": [point.to_dict() for point in self.points]}
+
+    @classmethod
+    def from_dict(cls, data):
+        if data.get("schema_version") != THERMAL_CONTACT_CONDUCTANCE_SCHEMA_VERSION:
+            raise ValueError("Unsupported thermal contact conductance schema version.")
+        return cls(data["model_id"], data["name"],
+                   [ContactConductancePoint.from_dict(point) for point in data["points"]],
+                   data.get("revision", 1))
+
+    def to_json(self, indent=2):
+        return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True,
+                          indent=indent, allow_nan=False)
+
+    @classmethod
+    def from_json(cls, payload):
+        return cls.from_dict(json.loads(payload))
 
     def provenance_summary(self):
         return {"model_id": self.model_id, "name": self.name, "revision": self.revision,
