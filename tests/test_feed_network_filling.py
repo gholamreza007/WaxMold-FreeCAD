@@ -1,0 +1,186 @@
+"""Tests for transient 1-D wax feed-network filling."""
+import math
+import os
+import sys
+import unittest
+
+MODULE_DIR = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "Mod", "WaxMold"))
+if MODULE_DIR not in sys.path:
+    sys.path.insert(0, MODULE_DIR)
+
+from WaxMold.units import Quantity
+from WaxMold.engineering_data import DataStatus
+from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
+from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel, RheologyModelType
+from WaxMold.feed_network_filling import simulate_feed_network_filling
+
+
+def circle(diameter_mm):
+    return FeedCrossSection("circular", {"diameter": Quantity(diameter_mm, "mm")})
+
+
+def wax(viscosity=1.0):
+    return WaxRheologyModel(
+        "Newtonian wax", "wax-test", RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE,
+        [
+            RheologyPoint(Quantity(40, "degC"), Quantity(viscosity, "Pa.s"),
+                          "Measured rheometer data", DataStatus.MEASURED),
+            RheologyPoint(Quantity(80, "degC"), Quantity(viscosity, "Pa.s"),
+                          "Measured rheometer data", DataStatus.MEASURED),
+        ])
+
+
+def straight():
+    nodes = [
+        FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet"),
+        FeedNode("Vent", (0, 0, 100), node_id="B", role="vent"),
+    ]
+    segment = FeedSegment("Sprue", "sprue", "A", "B",
+                          [(0, 0, 0), (0, 0, 100)], [circle(10)])
+    return FeedNetwork("Straight", nodes, [segment]), segment.segment_id
+
+
+def branch():
+    nodes = [
+        FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet"),
+        FeedNode("Junction", (0, 0, 100), node_id="B"),
+        FeedNode("Vent 1", (-50, 0, 100), node_id="C", role="vent"),
+        FeedNode("Vent 2", (50, 0, 100), node_id="D", role="vent"),
+    ]
+    segments = [
+        FeedSegment("Sprue", "sprue", "A", "B",
+                    [(0, 0, 0), (0, 0, 100)], [circle(10)]),
+        FeedSegment("Runner 1", "runner", "B", "C",
+                    [(0, 0, 100), (-50, 0, 100)], [circle(6)]),
+        FeedSegment("Runner 2", "runner", "B", "D",
+                    [(0, 0, 100), (50, 0, 100)], [circle(6)]),
+    ]
+    return FeedNetwork("Branch", nodes, segments)
+
+
+def simulate(net, vents, **options):
+    temperatures = {sid: Quantity(60, "degC") for sid in net.segments}
+    return simulate_feed_network_filling(
+        net, wax(), temperatures, Quantity(900, "kg/m3"),
+        {"A": Quantity(100, "kPa")}, vents, **options)
+
+
+class FeedNetworkFillingTests(unittest.TestCase):
+    def test_straight_segment_fills_and_conserves_volume(self):
+        net, sid = straight()
+        result = simulate(net, {"B": Quantity(0, "Pa")})
+        self.assertEqual(result.status, "screening_estimate")
+        self.assertAlmostEqual(result.segment_fill_fractions[sid], 1.0)
+        self.assertAlmostEqual(result.segment_front_positions_m[sid],
+                               net.segments[sid].length_m)
+        self.assertAlmostEqual(result.inlet_volume_m3,
+                               net.segments[sid].volume_m3, places=12)
+        self.assertAlmostEqual(result.volume_balance_residual_m3, 0.0,
+                               delta=1e-14)
+        self.assertGreater(len(result.time_history), 1)
+
+    def test_parallel_branches_split_flow_and_finish_together(self):
+        net = branch()
+        result = simulate(net, {
+            "C": Quantity(0, "Pa"), "D": Quantity(0, "Pa")})
+        ids = list(net.segments)
+        self.assertAlmostEqual(result.segment_fill_fractions[ids[1]], 1.0)
+        self.assertAlmostEqual(result.segment_fill_fractions[ids[2]], 1.0)
+        self.assertAlmostEqual(result.segment_fill_arrival_times_s[ids[1]],
+                               result.segment_fill_arrival_times_s[ids[2]],
+                               delta=1e-8)
+        self.assertAlmostEqual(result.inlet_volume_m3,
+                               net.total_volume_m3, delta=1e-12)
+
+    def test_adaptive_time_step_respects_fraction_increment(self):
+        net, sid = straight()
+        result = simulate(net, {"B": Quantity(0, "Pa")},
+                          maximum_fraction_increment=0.05)
+        for previous, current in zip(result.time_history,
+                                     result.time_history[1:]):
+            delta = (current["fill_fractions"][sid] -
+                     previous["fill_fractions"][sid])
+            self.assertLessEqual(delta, 0.0500000001)
+
+    def test_rejects_apparent_viscosity_surface(self):
+        net, _ = straight()
+        model = WaxRheologyModel(
+            "Apparent", "wax-test", RheologyModelType.APPARENT_VISCOSITY_SURFACE,
+            [
+                RheologyPoint(Quantity(40, "degC"), Quantity(1, "Pa.s"),
+                              "Measured", DataStatus.MEASURED, Quantity(10, "1/s")),
+                RheologyPoint(Quantity(80, "degC"), Quantity(0.5, "Pa.s"),
+                              "Measured", DataStatus.MEASURED, Quantity(100, "1/s")),
+            ])
+        with self.assertRaisesRegex(NotImplementedError, "Newtonian"):
+            simulate_feed_network_filling(
+                net, model, {sid: Quantity(60, "degC") for sid in net.segments},
+                Quantity(900, "kg/m3"), {"A": Quantity(100, "kPa")},
+                {"B": Quantity(0, "Pa")})
+
+    def test_rejects_front_without_a_vent_path(self):
+        nodes = [
+            FeedNode("Inlet", (0, 0, 0), node_id="A"),
+            FeedNode("Junction", (0, 0, 100), node_id="B"),
+            FeedNode("Dead end", (100, 0, 100), node_id="C"),
+            FeedNode("Vent", (0, 100, 100), node_id="D"),
+        ]
+        segments = [
+            FeedSegment("Sprue", "sprue", "A", "B",
+                        [(0, 0, 0), (0, 0, 100)], [circle(10)]),
+            FeedSegment("Dead branch", "runner", "B", "C",
+                        [(0, 0, 100), (100, 0, 100)], [circle(6)]),
+            FeedSegment("Vented branch", "runner", "B", "D",
+                        [(0, 0, 100), (0, 100, 100)], [circle(6)]),
+        ]
+        net = FeedNetwork("Dead branch", nodes, segments)
+        with self.assertRaisesRegex(ValueError, "no declared vent path"):
+            simulate(net, {"D": Quantity(0, "Pa")})
+
+    def test_rejects_cycle_and_bad_pressure_controls(self):
+        nodes = [
+            FeedNode("A", (0, 0, 0), node_id="A"),
+            FeedNode("B", (100, 0, 0), node_id="B"),
+            FeedNode("C", (50, 100, 0), node_id="C"),
+        ]
+        segments = [
+            FeedSegment("AB", "runner", "A", "B",
+                        [(0, 0, 0), (100, 0, 0)], [circle(6)]),
+            FeedSegment("BC", "runner", "B", "C",
+                        [(100, 0, 0), (50, 100, 0)], [circle(6)]),
+            FeedSegment("CA", "runner", "C", "A",
+                        [(50, 100, 0), (0, 0, 0)], [circle(6)]),
+        ]
+        net = FeedNetwork("Cycle", nodes, segments)
+        with self.assertRaisesRegex(NotImplementedError, "cycles"):
+            simulate_feed_network_filling(
+                net, wax(), {sid: Quantity(60, "degC") for sid in net.segments},
+                Quantity(900, "kg/m3"), {"A": Quantity(100, "kPa")},
+                {"C": Quantity(0, "Pa")})
+        net, _ = straight()
+        with self.assertRaisesRegex(ValueError, "equal"):
+            simulate(net, {"B": Quantity(0, "Pa"), "A": Quantity(1, "Pa")})
+
+    def test_rejects_unreachable_segment_and_invalid_time_controls(self):
+        net, _ = straight()
+        net.add_node(FeedNode("Isolated", (200, 0, 0), node_id="X"))
+        with self.assertRaisesRegex(ValueError, "directionally reachable"):
+            simulate(net, {"B": Quantity(0, "Pa")})
+        net, _ = straight()
+        with self.assertRaisesRegex(ValueError, "maximum_fraction_increment"):
+            simulate(net, {"B": Quantity(0, "Pa")},
+                     maximum_fraction_increment=0.0)
+
+    def test_serialization_is_finite_and_identifies_model_scope(self):
+        net, _ = straight()
+        result = simulate(net, {"B": Quantity(0, "Pa")})
+        payload = result.to_dict()
+        self.assertEqual(payload["evidence"],
+            "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd")
+        import json
+        json.dumps(payload, allow_nan=False)
+
+
+if __name__ == "__main__":
+    unittest.main()
