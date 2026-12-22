@@ -128,6 +128,39 @@ class GmshSurfaceRegionTests(unittest.TestCase):
         self.assertEqual(result["audit"]["validated_contact_triangle_count"],2)
         self.assertEqual(len(result["contacts"]),1)
 
+    def test_msh41_contact_resolution_validates_volume_boundary_ownership(self):
+        path=self.write_fixture(MSH41)
+        interface=ThermalContactInterface(
+            "wax-ceramic","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact")
+        result=resolve_contact_surface_pairs_from_msh(
+            path,[interface],
+            {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
+            {"Wax":"wax-region","Ceramic":"ceramic-region"},"m")
+        self.assertEqual(result["audit"]["status"],
+                         "contact_surface_volume_ownership_validated")
+
+    def test_msh_contact_resolution_rejects_coincident_surface_not_in_volume_mesh(self):
+        payload=MSH22.replace("$Nodes\n8\n","$Nodes\n11\n")
+        payload=payload.replace(
+            "8 0 0 -1\n$EndNodes",
+            "8 0 0 -1\n9 0 0 0\n10 1 0 0\n11 0 1 0\n$EndNodes")
+        payload=payload.replace("101 2 2 11 31 1 2 3",
+                                "101 2 2 11 31 9 10 11")
+        path=self.write_fixture(payload)
+        interface=ThermalContactInterface(
+            "wax-ceramic","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact")
+        with self.assertRaisesRegex(ValueError,"external face of exactly one tetrahedron"):
+            resolve_contact_surface_pairs_from_msh(
+                path,[interface],
+                {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
+                {"Wax":"wax-region","Ceramic":"ceramic-region"},"m")
+
     def test_msh_contact_resolution_rejects_wrong_volume_ownership(self):
         path=self.write_fixture()
         interface=ThermalContactInterface(
