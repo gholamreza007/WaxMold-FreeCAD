@@ -1,0 +1,40 @@
+"""Run inside FreeCAD GUI/Python console with: exec(open(path).read())"""
+import FreeCAD as App
+from WaxMold.freecad_mesh_defects import create_mesh_defect_visualization
+
+doc = App.newDocument("WaxMoldMeshDefectSmoke")
+source = doc.addObject("Mesh::Feature", "SourceMesh")
+source.Label = "Synthetic source mesh"
+report = {
+    "element_count": 1,
+    "defective_element_count": 1,
+    "passed": False,
+    "criteria": {"minimum_sicn": 0.05},
+    "defects": [{
+        "element_tag": 77,
+        "reasons": ["smoke_test_defect"],
+        "centroid": [0.25, 0.25, 0.25],
+        "bounds_min": [0.0, 0.0, 0.0],
+        "bounds_max": [1.0, 1.0, 1.0],
+        "signed_volume": 1.0 / 6.0,
+        "aspect_ratio": 1.0,
+        "gmsh_sicn": -0.1,
+    }],
+}
+nodes = {
+    1: (0.0, 0.0, 0.0),
+    2: (1.0, 0.0, 0.0),
+    3: (0.0, 1.0, 0.0),
+    4: (0.0, 0.0, 1.0),
+}
+connectivity = {77: (1, 2, 3, 4)}
+original_shape = source.Shape.copy()
+group, objects = create_mesh_defect_visualization(
+    doc, source, report, nodes, connectivity, "mm")
+assert len(objects) == 1
+assert objects[0].ElementTag == 77
+assert objects[0].SourceMesh == source
+assert group.DefectCount == 1
+assert source.Shape.isNull() == original_shape.isNull()
+doc.recompute()
+print("WaxMold mesh defect visualization smoke test: PASS")
