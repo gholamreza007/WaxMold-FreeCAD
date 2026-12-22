@@ -271,3 +271,6 @@ Mesh-model tests cover artifact metadata round-trip, requested-vs-generated stat
 
 
 Mesh-adapter tests cover geometry reference validity, required fluid/inlet/outlet/wall regions, unique physical-group IDs/names, unique boundary-condition mappings, document ownership, checksum format and JSON round-trip. The FreeCAD persistence macro verifies that a mesh-generation request links to its analysis request and that the resulting mesh artifact links to the mesh request. It uses metadata fixtures, not live geometry resolution or mesher execution.
+
+
+Gmsh backend tests use an API test double to verify the generation call sequence, physical-region resolution, entity-tag validation, mesh output artifact metadata/checksum, element counts and quality sampling, session ownership/finalization, overwrite protection, and explicit rejection of unsupported boundary-layer requests. These tests validate adapter behavior, not compatibility with a live installed Gmsh build or a real STEP model. A live Gmsh/FreeCAD integration test remains required.
