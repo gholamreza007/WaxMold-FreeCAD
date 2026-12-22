@@ -455,6 +455,13 @@ All connected components in the supplied surface are currently placed on one dis
 
 This is a topological association only. It does not create a parametrized CAD volume, classify or reparametrize the discrete surface, generate tetrahedra, prove geometric conformity to the original CAD, or validate nested cavity shells. Multi-shell regions are explicitly rejected until cavity orientation and shell containment are implemented. Fake-API contract tests cover tag allocation, missing surfaces, duplicate tags, multi-shell rejection and rollback. Live Gmsh behavior remains unverified.
 
+
+### Discrete-shell tetrahedral volume meshing
+
+`gmsh_discrete_volume_mesher.py` now orchestrates the first end-to-end discrete-shell volume-mesh attempt. It imports the validated triangle shell into an isolated Gmsh model, calls `model.mesh.createGeometry([(2, surface_tag)])` to request a parametrization for the discrete surface, creates a discrete volume bounded by that surface, calls `model.mesh.generate(3)`, and writes an ASCII MSH 4.1 artifact. It rejects unsupported 3D element types and empty tetrahedral output, then independently re-reads the written MSH file and checks the tetrahedron count and node references.
+
+The result status is always `generated_unvalidated`. This stage does not prove that Gmsh preserved the original shell triangulation, that the generated boundary matches the surrounding mesh, or that tetrahedra are non-inverted and sufficiently well-shaped. It does not merge the replacement cells into the source mesh. Output paths are never overwritten; partial output is removed on failure. Contract tests use a fake Gmsh API and therefore do not establish live Gmsh runtime compatibility. The next gates are live Gmsh execution, boundary-face extraction/comparison, geometric quality validation and only then controlled mesh stitching.
+
 ### Isolated Gmsh model lifecycle
 
 `gmsh_model_session.py` provides a context manager that creates a uniquely named temporary Gmsh model without clearing models already present in the process. On exit it removes only its own model and restores the previously active model. It initializes/finalizes Gmsh only when it owns that lifecycle, and setup rollback is attempted if model creation fails. Gmsh remains process-global and is not thread-safe; callers must serialize concurrent access. The manager has fake-API lifecycle tests, but no live Gmsh runtime test has yet been performed.
