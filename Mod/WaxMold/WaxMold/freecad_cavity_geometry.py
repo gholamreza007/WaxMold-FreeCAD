@@ -9,6 +9,7 @@ import json
 import math
 
 from .feed_network import FeedNetwork
+from .units import Quantity
 
 
 CAVITY_GEOMETRY_SCHEMA_VERSION = 1
@@ -29,6 +30,9 @@ class CavityRegionGeometry:
     edge_count: int
     vertex_count: int
     source_document_ref: str
+    connection_point_m: tuple = None
+    connection_distance_m: float = None
+    connection_tolerance_m: float = None
 
     def __post_init__(self):
         if not self.region_id.strip() or not self.object_name.strip():
@@ -55,6 +59,24 @@ class CavityRegionGeometry:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(name + " must be a positive integer.")
+        connection_values = (
+            self.connection_point_m, self.connection_distance_m,
+            self.connection_tolerance_m)
+        if any(value is not None for value in connection_values):
+            if any(value is None for value in connection_values):
+                raise ValueError("Connection point, distance and tolerance must be supplied together.")
+            point = tuple(float(v) for v in self.connection_point_m)
+            distance = float(self.connection_distance_m)
+            tolerance = float(self.connection_tolerance_m)
+            if len(point) != 3 or not all(math.isfinite(v) for v in point):
+                raise ValueError("Connection point must contain three finite coordinates.")
+            if not math.isfinite(distance) or distance < 0:
+                raise ValueError("Connection distance must be finite and non-negative.")
+            if not math.isfinite(tolerance) or tolerance <= 0:
+                raise ValueError("Connection tolerance must be finite and positive.")
+            object.__setattr__(self, "connection_point_m", point)
+            object.__setattr__(self, "connection_distance_m", distance)
+            object.__setattr__(self, "connection_tolerance_m", tolerance)
 
     @classmethod
     def from_dict(cls, data):
@@ -73,6 +95,9 @@ class CavityRegionGeometry:
             edge_count=data["edge_count"],
             vertex_count=data["vertex_count"],
             source_document_ref=data["source_document_ref"],
+            connection_point_m=(tuple(data["connection_point_m"]) if data.get("connection_point_m") is not None else None),
+            connection_distance_m=data.get("connection_distance_m"),
+            connection_tolerance_m=data.get("connection_tolerance_m"),
         )
 
     def to_dict(self):
@@ -89,6 +114,9 @@ class CavityRegionGeometry:
             "edge_count": self.edge_count,
             "vertex_count": self.vertex_count,
             "source_document_ref": self.source_document_ref,
+            "connection_point_m": (list(self.connection_point_m) if self.connection_point_m is not None else None),
+            "connection_distance_m": self.connection_distance_m,
+            "connection_tolerance_m": self.connection_tolerance_m,
             "coordinate_unit": "m",
             "volume_unit": "m^3",
             "area_unit": "m^2",
@@ -141,9 +169,30 @@ class CavityGeometryManifest:
         if unknown:
             raise ValueError("Cavity regions reference unknown feed nodes: " +
                              ", ".join(unknown))
+        coordinate_scale = Quantity(1, network.coordinate_unit).to("m").value
+        verified_regions = 0
+        for item in self.regions:
+            if item.connection_point_m is None:
+                continue
+            node = network.nodes[item.feed_connection_node_id]
+            node_m = tuple(value * coordinate_scale for value in node.position)
+            measured_distance = math.dist(node_m, item.connection_point_m)
+            if measured_distance > item.connection_tolerance_m:
+                raise ValueError(
+                    "Cavity connection point is outside tolerance for region: " +
+                    item.region_id)
+            if not math.isclose(
+                    measured_distance, item.connection_distance_m,
+                    rel_tol=1e-9, abs_tol=1e-12):
+                raise ValueError(
+                    "Stored cavity connection distance is stale for region: " +
+                    item.region_id)
+            verified_regions += 1
         return {
             "status": "geometry_and_feed_node_links_consistent",
             "region_count": len(self.regions),
+            "spatially_verified_region_count": verified_regions,
+            "spatially_unverified_region_count": len(self.regions) - verified_regions,
             "total_cavity_volume_m3": self.total_volume_m3,
             "unresolved_physics": [
                 "Cavity geometry is not yet represented as hydraulic/filling cells.",
@@ -209,7 +258,8 @@ def _finite(value, label):
 
 
 def _measure_solid(solid, object_name, solid_index, feed_node_id,
-                   document_ref):
+                   document_ref, connection_point_m=None,
+                   connection_distance_m=None, connection_tolerance_m=None):
     if solid is None or not hasattr(solid, "isValid") or not solid.isValid():
         raise ValueError("Cavity solid is null or invalid: " + object_name)
     if not hasattr(solid, "isClosed") or not solid.isClosed():
@@ -242,6 +292,9 @@ def _measure_solid(solid, object_name, solid_index, feed_node_id,
         edge_count=len(solid.Edges),
         vertex_count=len(solid.Vertexes),
         source_document_ref=document_ref,
+        connection_point_m=connection_point_m,
+        connection_distance_m=connection_distance_m,
+        connection_tolerance_m=connection_tolerance_m,
     )
 
 
@@ -270,7 +323,9 @@ def _validate_disjoint_solids(solids, object_name):
 
 def extract_freecad_cavity_geometry(document, geometry_document_ref,
                                    feed_network, object_to_feed_node,
-                                   manifest_id, revision=1):
+                                   manifest_id, revision=1,
+                                   connection_points_mm_by_object=None,
+                                   connection_tolerance=None):
     """Measure each explicitly selected solid and bind it to an explicit feed node.
 
     object_to_feed_node maps exact FreeCAD object names to FeedNetwork node IDs.
@@ -283,6 +338,21 @@ def extract_freecad_cavity_geometry(document, geometry_document_ref,
     if not str(geometry_document_ref).strip():
         raise ValueError("geometry_document_ref is required.")
     mapping = dict(object_to_feed_node)
+    connection_points = dict(connection_points_mm_by_object or {})
+    if bool(connection_points) != (connection_tolerance is not None):
+        raise ValueError(
+            "Connection points and an explicit connection tolerance must be supplied together.")
+    tolerance_m = None
+    if connection_tolerance is not None:
+        if (not isinstance(connection_tolerance, Quantity) or
+                connection_tolerance.dimension != "length"):
+            raise TypeError("Connection tolerance must be a length Quantity.")
+        tolerance_m = connection_tolerance.to("m").value
+        if not math.isfinite(tolerance_m) or tolerance_m <= 0:
+            raise ValueError("Connection tolerance must be finite and positive.")
+        if set(connection_points) != set(mapping):
+            raise ValueError(
+                "Connection-point mapping must cover every cavity object exactly.")
     if not mapping:
         raise ValueError("At least one explicit cavity-object/feed-node mapping is required.")
     if any(not str(name).strip() or not str(node).strip()
@@ -300,6 +370,21 @@ def extract_freecad_cavity_geometry(document, geometry_document_ref,
             raise ValueError("Cavity object has a null Shape: " + object_name)
         if not hasattr(shape, "isValid") or not shape.isValid():
             raise ValueError("Cavity object has an invalid Shape: " + object_name)
+        connection_point_m = None
+        connection_distance_m = None
+        if connection_points:
+            raw_point = tuple(float(v) for v in connection_points[object_name])
+            if len(raw_point) != 3 or not all(math.isfinite(v) for v in raw_point):
+                raise ValueError("Connection points must contain three finite millimetre coordinates.")
+            connection_point_m = tuple(value * _MM_TO_M for value in raw_point)
+            node = feed_network.nodes[node_id]
+            node_scale = Quantity(1, feed_network.coordinate_unit).to("m").value
+            node_point_m = tuple(value * node_scale for value in node.position)
+            connection_distance_m = math.dist(connection_point_m, node_point_m)
+            if connection_distance_m > tolerance_m:
+                raise ValueError(
+                    "Explicit cavity connection point does not match its feed node within tolerance: " +
+                    object_name)
         solids = tuple(getattr(shape, "Solids", ()))
         if not solids:
             raise ValueError("Cavity object must contain at least one closed solid: " +
@@ -307,7 +392,8 @@ def extract_freecad_cavity_geometry(document, geometry_document_ref,
         _validate_disjoint_solids(solids, object_name)
         for index, solid in enumerate(solids):
             regions.append(_measure_solid(
-                solid, object_name, index, node_id, geometry_document_ref))
+                solid, object_name, index, node_id, geometry_document_ref,
+                connection_point_m, connection_distance_m, tolerance_m))
     manifest = CavityGeometryManifest(
         str(manifest_id), revision, str(geometry_document_ref),
         feed_network.network_id, feed_network.revision, tuple(regions))
