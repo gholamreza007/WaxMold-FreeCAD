@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from .mesh_diagnostics_store import read_mesh_diagnostics
 from .mesh_repair_boundary import extract_repair_boundary
+from .mesh_repair_surface import build_repair_surface
 
 
 @dataclass(frozen=True)
@@ -81,9 +82,12 @@ def prepare_gmsh_repair_preflight(
                 "Repair planner interface faces do not match source connectivity "
                 "for zone " + str(zone_id)
             )
+        surface = build_repair_surface(
+            connectivity, coordinates, selected)
         prepared.append({
             "zone_id": zone_id,
             "boundary": manifest_data,
+            "oriented_surface": surface.to_dict(),
             "boundary_node_coordinates": {
                 str(tag): list(coordinates[tag]) for tag in node_ids
             },
@@ -93,7 +97,8 @@ def prepare_gmsh_repair_preflight(
         tuple(prepared), "preflight_ready",
         (
             "Preflight only: no Gmsh remeshing or mesh mutation was performed.",
+            "Oriented surface extraction validates closure and edge orientation, not CAD conformity.",
             "CAD surface projection and boundary-deviation verification remain mandatory.",
-            "Quadratic tetrahedron midside boundary geometry is not yet reconstructed.",
+            "Quadratic tetrahedra are rejected by surface reconstruction until curved faces are supported.",
         ),
     )
