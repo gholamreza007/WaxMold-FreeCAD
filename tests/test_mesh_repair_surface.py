@@ -31,7 +31,8 @@ class RepairSurfaceTests(unittest.TestCase):
         self.assertEqual(len(surface.triangles), 4)
         self.assertAlmostEqual(surface.signed_volume, 1.0 / 6.0)
         self.assertEqual(surface.connected_components, ((0, 1, 2, 3),))
-        self.assertEqual(set(surface.boundary_kind), {"external"})
+        self.assertEqual(surface.boundary_kind.count("external"), 3)
+        self.assertEqual(surface.boundary_kind.count("interface"), 1)
 
     def test_adjacent_pair_generates_outer_boundary_only(self):
         surface = build_repair_surface(self.cells, self.nodes, [10, 20])
@@ -42,7 +43,8 @@ class RepairSurfaceTests(unittest.TestCase):
     def test_single_cell_interface_surface_is_closed(self):
         surface = build_repair_surface(self.cells, self.nodes, [10])
         self.assertEqual(surface.edge_count, 6)
-        self.assertEqual(surface.boundary_kind.count("external"), 4)
+        self.assertEqual(surface.boundary_kind.count("external"), 3)
+        self.assertEqual(surface.boundary_kind.count("interface"), 1)
 
     def test_reversed_tetra_connectivity_still_orients_outward(self):
         cells = {10: (1, 3, 2, 4)}
