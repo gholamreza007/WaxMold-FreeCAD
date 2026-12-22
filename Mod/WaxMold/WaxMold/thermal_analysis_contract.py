@@ -180,7 +180,7 @@ class ThermalTimeControl:
         if tolerance is not None and (not isinstance(tolerance, Quantity)
                 or tolerance.dimension != "temperature" or tolerance.unit != "K"
                 or not math.isfinite(tolerance.base_value) or tolerance.base_value <= 0.0):
-            raise ValueError("Absolute temperature tolerance must be a finite positive temperature difference.")
+            raise ValueError("Absolute temperature tolerance must be a finite positive temperature difference in kelvin (K).")
         relative = float(self.relative_temperature_tolerance)
         if not math.isfinite(relative) or relative < 0.0:
             raise ValueError("Relative temperature tolerance must be finite and non-negative.")
