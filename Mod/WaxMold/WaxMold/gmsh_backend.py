@@ -30,6 +30,7 @@ class GmshGenerationReport:
     element_connectivity: dict = field(default_factory=dict)
     diagnostics_uri: str = ""
     diagnostics_checksum_sha256: str = ""
+    physical_group_manifest: dict = field(default_factory=dict)
 
 
 class GmshMeshGenerator:
@@ -82,6 +83,7 @@ class GmshMeshGenerator:
                 raise ValueError("Resolved physical-region names must exactly match the mesh request.")
 
             group_tags = {}
+            group_manifest = {}
             for region in request.regions:
                 tags = resolved.get(region.name)
                 if not tags:
@@ -104,6 +106,13 @@ class GmshMeshGenerator:
                 physical_tag = gmsh.model.addPhysicalGroup(dimension, tags)
                 gmsh.model.setPhysicalName(dimension, physical_tag, region.name)
                 group_tags[region.name] = physical_tag
+                group_manifest[region.name] = {
+                    "physical_group_id": region.physical_group_id,
+                    "role": region.role.value,
+                    "dimension": dimension,
+                    "entity_tags": list(tags),
+                    "gmsh_physical_tag": int(physical_tag),
+                }
 
             spec = request.mesh_specification
             gmsh.option.setNumber("Mesh.MeshSizeMin", spec.minimum_element_size.to(coordinate_unit).value)
@@ -258,6 +267,7 @@ class GmshMeshGenerator:
                 metadata={
                     "analysis_request_id": request.analysis_request_id,
                     "mesh_request_id": request.request_id,
+                    "physical_group_manifest": group_manifest,
                     "coordinate_unit": coordinate_unit,
                     "element_order": spec.element_order,
                     "requested_growth_rate": spec.growth_rate,
@@ -281,6 +291,7 @@ class GmshMeshGenerator:
                 defect_report=defect_report.to_dict(),
                 node_coordinates=coordinates,
                 element_connectivity=connectivity_by_tag,
+                physical_group_manifest=group_manifest,
             )
             sidecar = write_mesh_diagnostics(
                 report, os.path.abspath(output_path) + ".diagnostics.json.gz")
@@ -292,6 +303,7 @@ class GmshMeshGenerator:
                 element_connectivity=report.element_connectivity,
                 diagnostics_uri=sidecar["uri"],
                 diagnostics_checksum_sha256=sidecar["checksum_sha256"],
+                physical_group_manifest=report.physical_group_manifest,
             )
         finally:
             if not was_initialized and gmsh.isInitialized():
