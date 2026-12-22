@@ -55,6 +55,34 @@ class ThermalBoundaryCondition:
 
 
 @dataclass(frozen=True)
+class ThermalMaterialRegion:
+    """Explicit material-property assignment for one CAD/mesh region identifier."""
+    geometry_tag: str
+    material_id: str
+    enthalpy_model_id: str
+    conductivity_model_id: str
+    density: Quantity
+
+    def __post_init__(self):
+        for name in ("geometry_tag", "material_id", "enthalpy_model_id", "conductivity_model_id"):
+            if not str(getattr(self, name)).strip():
+                raise ValueError(name + " is required for a thermal material region.")
+        if not isinstance(self.density, Quantity) or self.density.dimension != "density" or self.density.base_value <= 0.0:
+            raise ValueError("Thermal material-region density must be a positive kg/m3 quantity.")
+
+    def to_dict(self):
+        return {"geometry_tag": self.geometry_tag, "material_id": self.material_id,
+                "enthalpy_model_id": self.enthalpy_model_id,
+                "conductivity_model_id": self.conductivity_model_id,
+                "density": self.density.to_dict()}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data["geometry_tag"], data["material_id"], data["enthalpy_model_id"],
+                   data["conductivity_model_id"], Quantity.from_dict(data["density"]))
+
+
+@dataclass(frozen=True)
 class ThermalTimeControl:
     end_time: Quantity
     time_step: Quantity
@@ -120,6 +148,7 @@ class TransientThermalAnalysisRequest:
     geometry_object_refs: tuple = ()
     solver_preferences: dict = field(default_factory=dict)
     metadata: dict = field(default_factory=dict)
+    material_regions: tuple = ()
 
     def __post_init__(self):
         for name in ("name", "mesh_artifact_uri", "material_id", "enthalpy_model_id", "conductivity_model_id", "request_id"):
@@ -137,6 +166,9 @@ class TransientThermalAnalysisRequest:
             raise TypeError("A ThermalTimeControl is required.")
         initial = tuple(self.initial_conditions)
         boundaries = tuple(self.boundaries)
+        material_regions = tuple(self.material_regions)
+        if any(not isinstance(x, ThermalMaterialRegion) for x in material_regions):
+            raise TypeError("material_regions must contain ThermalMaterialRegion records.")
         if not initial or any(not isinstance(x, InitialTemperatureRegion) for x in initial):
             raise ValueError("At least one valid initial-temperature region is required.")
         if not boundaries or any(not isinstance(x, ThermalBoundaryCondition) for x in boundaries):
@@ -148,10 +180,16 @@ class TransientThermalAnalysisRequest:
             raise ValueError("Initial-temperature geometry regions must be unique.")
         if len(boundary_names) != len(set(boundary_names)) or len(boundary_tags) != len(set(boundary_tags)):
             raise ValueError("Thermal boundary names and geometry tags must be unique.")
+        material_tags = [x.geometry_tag for x in material_regions]
+        if len(material_tags) != len(set(material_tags)):
+            raise ValueError("Thermal material-region geometry tags must be unique.")
+        if set(material_tags) & set(initial_tags):
+            raise ValueError("Material-region and initial-condition tags are separate namespaces but must not be conflated.");
         if any(not str(x).strip() for x in self.geometry_object_refs):
             raise ValueError("Geometry object references cannot be empty.")
         object.__setattr__(self, "initial_conditions", initial)
         object.__setattr__(self, "boundaries", boundaries)
+        object.__setattr__(self, "material_regions", material_regions)
         object.__setattr__(self, "geometry_object_refs", tuple(self.geometry_object_refs))
 
     def to_dict(self):
@@ -163,7 +201,8 @@ class TransientThermalAnalysisRequest:
                 "initial_conditions": [x.to_dict() for x in self.initial_conditions],
                 "boundaries": [x.to_dict() for x in self.boundaries], "time_control": self.time_control.to_dict(),
                 "geometry_document_ref": self.geometry_document_ref, "geometry_object_refs": list(self.geometry_object_refs),
-                "solver_preferences": dict(self.solver_preferences), "metadata": dict(self.metadata)}
+                "solver_preferences": dict(self.solver_preferences), "metadata": dict(self.metadata),
+                "material_regions": [x.to_dict() for x in self.material_regions]}
 
     def to_json(self, indent=2):
         return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True, indent=indent, allow_nan=False)
@@ -180,7 +219,8 @@ class TransientThermalAnalysisRequest:
                    ThermalTimeControl.from_dict(data["time_control"]), data["request_id"],
                    data["revision"], data.get("geometry_document_ref", ""),
                    tuple(data.get("geometry_object_refs", [])), data.get("solver_preferences", {}),
-                   data.get("metadata", {}))
+                   data.get("metadata", {}),
+                   tuple(ThermalMaterialRegion.from_dict(x) for x in data.get("material_regions", [])))
 
     @classmethod
     def from_json(cls, payload):
@@ -192,4 +232,5 @@ class TransientThermalAnalysisRequest:
                 "material_id": self.material_id, "enthalpy_model_id": self.enthalpy_model_id,
                 "conductivity_model_id": self.conductivity_model_id,
                 "boundary_count": len(self.boundaries), "initial_region_count": len(self.initial_conditions),
+                "material_region_count": len(self.material_regions),
                 "time_control": self.time_control.to_dict(), "status": "inputs_declared_not_solved"}
