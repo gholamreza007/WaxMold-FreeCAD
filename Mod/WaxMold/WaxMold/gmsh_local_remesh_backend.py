@@ -190,7 +190,10 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 "source_mesh_stitching": stitched.to_dict(),
             },
             warnings=tuple(preflight.warnings) + tuple(generated.warnings) + tuple(stitched.warnings) + (
-                "The merged mesh remains REPAIRED_UNVALIDATED; replacement orientation, degeneracy and positive-volume overlap were checked, but application-specific quality thresholds and CAD deviation are not validated.",
+                "The merged mesh remains REPAIRED_UNVALIDATED; live Gmsh runtime compatibility and solver-level engineering validity are not established.",
+                ("CAD surface deviation was not measured because no CAD surface provider was configured."
+                 if cad_surface is None else
+                 "CAD surface deviation was checked against a FreeCAD tessellated approximation; tessellation deflection is not a certified Hausdorff error bound."),
             ),
             provenance={
                 "diagnostics_uri": metadata["diagnostics_uri"],
@@ -200,6 +203,6 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 "mesh_size_max": generated.mesh_size_max,
                 "classification_angle_degrees": generated.classification_angle_degrees,
                 "curve_angle_degrees": generated.curve_angle_degrees,
-                "gmsh_version": str(getattr(self.gmsh, "__version__", "unknown")),
+                "gmsh_version": str(getattr(self.gmsh, "__version__", "unknown")),\n                "cad_surface_tessellation_deflection": (cad_surface.get("linear_deflection") if cad_surface else None),
             },
         )
