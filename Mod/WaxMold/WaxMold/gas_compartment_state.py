@@ -76,14 +76,62 @@ class GasCompartmentStateTracker:
             raise ValueError("Outlet pressure must be positive absolute pressure.")
         self.snapshot = None
 
+    @staticmethod
+    def _validate_topology(topology):
+        if not isinstance(topology, GasCompartmentTopology):
+            raise TypeError("topology must be a GasCompartmentTopology.")
+        ids = [item.compartment_id for item in topology.compartments]
+        if any(not str(value).strip() for value in ids) or len(set(ids)) != len(ids):
+            raise ValueError("Gas-compartment IDs must be unique and non-empty.")
+        assigned_segments = set()
+        assigned_fronts = {}
+        total_volume = 0.0
+        for item in topology.compartments:
+            if not item.segment_ids or not isinstance(item.segment_gas_volumes_m3, dict):
+                raise ValueError("Every gas compartment requires segment-volume data.")
+            if set(item.segment_ids) != set(item.segment_gas_volumes_m3):
+                raise ValueError("Gas-compartment segment IDs and volume map differ.")
+            if assigned_segments & set(item.segment_ids):
+                raise ValueError("A feed segment cannot belong to multiple gas compartments.")
+            assigned_segments.update(item.segment_ids)
+            values = []
+            for sid, raw in item.segment_gas_volumes_m3.items():
+                value = float(raw)
+                if not math.isfinite(value) or value <= 0:
+                    raise ValueError("Residual segment gas volumes must be finite and positive.")
+                values.append(value)
+            volume = math.fsum(values)
+            declared = float(item.gas_volume_m3)
+            if not math.isfinite(declared) or declared <= 0:
+                raise ValueError("Gas-compartment volume must be finite and positive.")
+            if abs(volume - declared) > max(1e-18, 1e-10 * max(volume, declared)):
+                raise ValueError("Gas-compartment volume does not match its segment volumes.")
+            if bool(item.vent_node_ids) != bool(item.is_vented):
+                raise ValueError("Gas-compartment vent classification is inconsistent.")
+            if len(set(item.front_segment_ids)) != len(item.front_segment_ids):
+                raise ValueError("Gas-compartment front IDs must be unique.")
+            if not set(item.front_segment_ids).issubset(set(item.segment_ids)):
+                raise ValueError("Gas-compartment fronts must belong to its segment set.")
+            for sid in item.front_segment_ids:
+                if sid in assigned_fronts:
+                    raise ValueError("An active front cannot belong to multiple compartments.")
+                assigned_fronts[sid] = item.compartment_id
+            total_volume += volume
+        if dict(topology.component_by_front) != assigned_fronts:
+            raise ValueError("Front-to-compartment index does not match compartment manifests.")
+        declared_total = float(topology.total_residual_gas_volume_m3)
+        if (not math.isfinite(declared_total) or
+                abs(total_volume - declared_total) >
+                max(1e-18, 1e-10 * max(total_volume, declared_total))):
+            raise ValueError("Total residual gas volume does not match compartment volumes.")
+
     @classmethod
     def initialize(cls, topology, gas_temperature,
                    gas_specific_gas_constant, outlet_absolute_pressure,
                    trapped_initial_pressures=None):
         tracker = cls(gas_temperature, gas_specific_gas_constant,
                       outlet_absolute_pressure)
-        if not isinstance(topology, GasCompartmentTopology):
-            raise TypeError("topology must be a GasCompartmentTopology.")
+        cls._validate_topology(topology)
         trapped_initial_pressures = dict(trapped_initial_pressures or {})
         required_trapped = {
             item.compartment_id for item in topology.compartments
@@ -126,8 +174,7 @@ class GasCompartmentStateTracker:
     def update(self, topology):
         if self.snapshot is None:
             raise RuntimeError("Gas compartment tracker must be initialized first.")
-        if not isinstance(topology, GasCompartmentTopology):
-            raise TypeError("topology must be a GasCompartmentTopology.")
+        self._validate_topology(topology)
         old_states = self.snapshot.states
         new_compartments = {
             item.compartment_id: item for item in topology.compartments}
