@@ -263,7 +263,7 @@ class GmshMeshGenerator:
                     "quality_sample_count": len(quality_values),
                     "mesh_validation": validation.to_dict(),
                     "geometry_quality": geometry_quality.to_dict(),
-                    "defect_report": defect_report.to_dict(),
+                    "defect_report": {\n                        "element_count": defect_report.element_count,\n                        "defective_element_count": defect_report.defective_element_count,\n                    },
                     "validation_scope": "tetrahedral_connectivity_and_gmsh_sicn_screening",
                 },
             )
