@@ -10,7 +10,8 @@ import math
 
 from .linear_nodal_remap import tetrahedron_barycentric_coordinates
 from .conservative_tetra_remap import tetrahedron_volume, tetrahedron_intersection_volume
-from .tetrahedron_intersection import tetrahedron_intersection_tetrahedra
+from .tetrahedron_intersection import (tetrahedron_intersection_tetrahedra,
+                                       find_positive_volume_overlap_pairs)
 
 
 def _sub(a, b):
@@ -158,6 +159,16 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
     if not source_cells:
         raise ValueError("No source tetrahedra supplied.")
 
+    source_geometry = {tag: points for tag, _, points, _ in source_cells}
+    if find_positive_volume_overlap_pairs(source_geometry):
+        raise ValueError("Source repair region contains positive-volume overlapping tetrahedra.")
+    target_geometry = {}
+    for tag, cell in cells:
+        points = tuple(tuple(float(v) for v in target_nodes[n]) for n in cell)
+        tetrahedron_volume(points)
+        target_geometry[tag] = points
+    if find_positive_volume_overlap_pairs(target_geometry):
+        raise ValueError("Target repair region contains positive-volume overlapping tetrahedra.")
     def locate(point):
         candidates = []
         for tag, cell, points, vectors in source_cells:
