@@ -137,8 +137,17 @@ def audit_cavity_mesh_volume(cad_volume_m3, node_coordinates,
         raise ValueError("Mesh contains unused nodes.")
     boundary_faces = [face for face, owners in face_owners.items()
                       if len(owners) == 1]
-    if require_closed_manifold and boundary_faces:
-        raise ValueError("Cavity tetrahedral mesh is not closed; boundary faces remain.")
+    if require_closed_manifold:
+        boundary_edge_counts = {}
+        for face in boundary_faces:
+            for edge in ((face[0], face[1]), (face[1], face[2]),
+                         (face[2], face[0])):
+                key = tuple(sorted(edge))
+                boundary_edge_counts[key] = boundary_edge_counts.get(key, 0) + 1
+        invalid_edges = [edge for edge, count in boundary_edge_counts.items()
+                         if count != 2]
+        if invalid_edges:
+            raise ValueError("Cavity boundary is open or non-manifold: each boundary edge must have two owners.")
     for owners in face_owners.values():
         if len(owners) == 2:
             adjacency[owners[0]].add(owners[1])
