@@ -34,6 +34,8 @@ class GmshNativeStitchReport:
     replacement_inverted_element_count: int
     replacement_degenerate_element_count: int
     replacement_overlap_pair_count: int
+    minimum_volume_threshold: float
+    maximum_aspect_ratio_threshold: float
     physical_groups_before: tuple
     physical_groups_after: tuple
     status: str
@@ -56,6 +58,8 @@ class GmshNativeStitchReport:
             "replacement_inverted_element_count": self.replacement_inverted_element_count,
             "replacement_degenerate_element_count": self.replacement_degenerate_element_count,
             "replacement_overlap_pair_count": self.replacement_overlap_pair_count,
+            "minimum_volume_threshold": self.minimum_volume_threshold,
+            "maximum_aspect_ratio_threshold": self.maximum_aspect_ratio_threshold,
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
             "status": self.status,
@@ -144,7 +148,8 @@ def _boundary_faces(elements):
 def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                      output_mesh_uri, affected_element_tags, interface_faces,
                      shell_triangles, coordinate_tolerance=1e-9,
-                     coordinate_unit="mm",
+                     coordinate_unit="mm", minimum_replacement_volume=0.0,
+                     maximum_replacement_aspect_ratio=None,
                      session_factory=GmshModelSession,
                      connectivity_reader=None):
     """Replace one internal repair zone while preserving source model entities.
@@ -172,6 +177,14 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     if coordinate_unit not in ("m", "cm", "mm", "um", "in"):
         raise ValueError("Unsupported coordinate length unit.")
     tolerance = float(coordinate_tolerance)
+    minimum_volume_threshold = float(minimum_replacement_volume)
+    if not math.isfinite(minimum_volume_threshold) or minimum_volume_threshold < 0:
+        raise ValueError("minimum_replacement_volume must be finite and non-negative.")
+    if maximum_replacement_aspect_ratio is not None:
+        maximum_replacement_aspect_ratio = float(maximum_replacement_aspect_ratio)
+        if (not math.isfinite(maximum_replacement_aspect_ratio)
+                or maximum_replacement_aspect_ratio <= 0):
+            raise ValueError("maximum_replacement_aspect_ratio must be finite and positive.")
     if not math.isfinite(tolerance) or tolerance < 0:
         raise ValueError("coordinate_tolerance must be finite and non-negative.")
     if not os.path.isfile(source_path) or not os.path.isfile(replacement_path):
@@ -331,16 +344,21 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             if len(replacement_cells) != len(replacement_elements):
                 raise ValueError("One or more replacement tetrahedra are absent after insertion.")
             geometry = validate_tetrahedral_geometry(
-                final_nodes, [cell for cell in replacement_cells.values()])
+                final_nodes, [cell for cell in replacement_cells.values()],
+                minimum_volume=minimum_volume_threshold,
+                maximum_aspect_ratio=maximum_replacement_aspect_ratio)
             minimum_replacement_volume = geometry.minimum_volume
             maximum_replacement_aspect_ratio = geometry.maximum_aspect_ratio
             replacement_inverted_count = geometry.inverted_element_count
             replacement_degenerate_count = geometry.degenerate_element_count
-            if replacement_inverted_count or replacement_degenerate_count:
+            if (replacement_inverted_count or replacement_degenerate_count
+                    or (maximum_replacement_aspect_ratio is not None
+                        and geometry.maximum_aspect_ratio > maximum_replacement_aspect_ratio)):
                 raise ValueError(
                     "Replacement region contains inverted or degenerate tetrahedra "
-                    "(inverted={}, degenerate={}).".format(
-                        replacement_inverted_count, replacement_degenerate_count))
+                    "(inverted={}, degenerate={}, max_aspect_ratio={}, limit={}).".format(
+                        replacement_inverted_count, replacement_degenerate_count,
+                        geometry.maximum_aspect_ratio, maximum_replacement_aspect_ratio))
 
             retained_cells = {
                 tag: cell[:4]
