@@ -220,7 +220,7 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
     explicit_group_map = contact_surface_group_map or {}
     if not isinstance(explicit_group_map, dict):
         raise TypeError("contact_surface_group_map must be a mapping.")
-    for interface in interfaces:
+    for interface in contact_interfaces:
         if not isinstance(interface, ThermalContactInterface):
             raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
         names_a = region_to_names.get(interface.side_a_geometry_tag, [])
@@ -356,7 +356,7 @@ def resolve_contact_surface_pairs_from_msh(
         surface_data, interfaces, surface_region_map, coordinate_unit,
         contact_conductance_models, contact_surface_group_map)
     selected_groups = set()
-    for interface in contact_interfaces:
+    for interface in interfaces:
         selector = (contact_surface_group_map or {}).get(interface.name)
         if selector is None and interface.side_a_surface_group:
             selector = {"side_a": interface.side_a_surface_group,
