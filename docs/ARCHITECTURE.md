@@ -334,3 +334,10 @@ This is a solver input contract only. It does not create a mesh, select a turbul
 `mesh_model.py` records solver-neutral mesh artifact metadata: topology and file format, generator/version, coordinate units, source geometry references, node/element totals, element-type counts, named physical groups, artifact URI, optional SHA-256 checksum, and quality metrics. Quality metrics explicitly distinguish signed Jacobian, scaled Jacobian, aspect ratio, skewness, orthogonal quality, element quality, and invalid-topology counts. A mesh cannot be marked validated without quality metrics; known inverted, degenerate, duplicate, or non-manifold defects prevent validated status. Mesh artifacts persist in FCStd and may link to their originating analysis request.
 
 The module does not create meshes, inspect mesh files, calculate quality metrics, or independently verify checksums. Those values must be supplied by a real mesh generator/validator adapter. `REQUESTED` records can exist before an artifact is generated.
+
+
+### Geometry-to-mesh request and physical groups
+
+`mesh_adapter.py` adds stable geometry entity references (document, object, entity kind and subelement), named physical regions and a mesh-generation request linked to a wax-flow analysis. A wax-fill request requires exactly one fluid-volume region and explicit inlet, outlet and wall regions. Boundary regions map to named boundary conditions; entity references must belong to the declared geometry document. Geometry revision/checksum fields allow a backend to detect stale inputs. The request persists in FCStd and links to its analysis record.
+
+This remains an adapter contract: it does not inspect FreeCAD topology, prove face identity stability across geometry edits, extract a fluid volume, perform Boolean operations, or invoke Gmsh/Netgen. A future FreeCAD adapter must resolve and validate every reference against the live document and reject stale or ambiguous subelements before meshing.
