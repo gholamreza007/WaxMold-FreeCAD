@@ -8,7 +8,11 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "Wax
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from WaxMold.thermal_spatial_error import estimate_thermal_spatial_error
+from WaxMold.thermal_spatial_error import (
+    estimate_thermal_spatial_error,
+    estimate_thermal_spatial_error_from_solver,
+)
+from WaxMold.units import Quantity
 
 
 class ThermalSpatialErrorTests(unittest.TestCase):
@@ -109,6 +113,72 @@ class ThermalSpatialErrorTests(unittest.TestCase):
                 {1:(0,0,0),"1":(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1)},
                 {10:(1,2,3,4)}, {1:300,2:301,3:302,4:303},
                 {10:10.0},"m",include_adiabatic_boundary_residual=False)
+
+
+    def test_solver_adapter_evaluates_element_conductivity_and_final_snapshot(self):
+        class Conductivity:
+            def __init__(self):
+                self.temperatures = []
+            def conductivity_at(self, temperature):
+                self.temperatures.append(temperature.base_value)
+                return Quantity(10.0, "W/(m.K)")
+        class Solver:
+            pass
+        solver = Solver()
+        solver.coordinates = self.coordinates
+        solver.tetrahedra = self.cells
+        solver.coordinate_unit = "m"
+        model = Conductivity()
+        solver.element_materials = {
+            10: {"conductivity_model": model},
+            20: {"conductivity_model": model},
+        }
+        solver.boundaries = []
+        solver.contact_interfaces = []
+        result = {"final_temperatures_K": self.temperatures}
+        report = estimate_thermal_spatial_error_from_solver(
+            solver, result, include_adiabatic_boundary_residual=False)
+        self.assertAlmostEqual(report.total_estimator, 0.0, places=10)
+        self.assertEqual(len(model.temperatures), 2)
+        self.assertTrue(all(value > 0 for value in model.temperatures))
+        self.assertTrue(any("final snapshot only" in item for item in report.warnings))
+
+    def test_solver_adapter_rejects_temperature_outside_conductivity_data(self):
+        class Conductivity:
+            def conductivity_at(self, temperature):
+                raise ValueError("Temperature is outside supplied conductivity data.")
+        class Solver:
+            pass
+        solver = Solver()
+        solver.coordinates = self.coordinates
+        solver.tetrahedra = self.cells
+        solver.coordinate_unit = "m"
+        solver.element_materials = {
+            10: {"conductivity_model": Conductivity()},
+            20: {"conductivity_model": Conductivity()},
+        }
+        solver.boundaries = []
+        solver.contact_interfaces = []
+        with self.assertRaisesRegex(ValueError, "outside supplied conductivity"):
+            estimate_thermal_spatial_error_from_solver(
+                solver, {"final_temperatures_K": self.temperatures})
+
+    def test_solver_adapter_rejects_incomplete_final_temperature_map(self):
+        class Solver:
+            pass
+        solver = Solver()
+        solver.coordinates = self.coordinates
+        solver.tetrahedra = self.cells
+        solver.coordinate_unit = "m"
+        solver.element_materials = {
+            10: {"conductivity_model": object()},
+            20: {"conductivity_model": object()},
+        }
+        solver.boundaries = []
+        solver.contact_interfaces = []
+        with self.assertRaisesRegex(ValueError, "cover every solver node"):
+            estimate_thermal_spatial_error_from_solver(
+                solver, {"final_temperatures_K": {1: 300.0}})
 
     def test_mm_coordinates_are_converted_to_si(self):
         mm = {tag:tuple(v*1000 for v in xyz) for tag,xyz in self.coordinates.items()}
