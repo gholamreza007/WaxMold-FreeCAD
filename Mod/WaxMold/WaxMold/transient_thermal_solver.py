@@ -1,0 +1,307 @@
+"""Implicit transient heat conduction on linear tetrahedral meshes.
+
+Uses a lumped enthalpy capacity, elementwise isotropic conductivity, backward
+Euler time integration, Picard linearization, and a Jacobi-preconditioned CG
+solver. Coordinates are converted to SI before assembly. Boundary faces are
+explicit node-tag triples; positive heat flux is defined into the domain.
+This is a research-grade first solver, not yet a validated industrial CAE.
+"""
+import math
+
+from .units import Quantity
+from .solver_interface import ThermalBoundaryKind
+
+
+def _dot(a, b):
+    return math.fsum(x * y for x, y in zip(a, b))
+
+
+def _matvec(matrix, vector):
+    return [math.fsum(value * vector[column] for column, value in row.items())
+            for row in matrix]
+
+
+def _cg(matrix, rhs, tolerance=1e-10, max_iterations=None):
+    n = len(rhs)
+    if n == 0:
+        return [], 0, 0.0
+    max_iterations = max_iterations or max(50, 10 * n)
+    x = [0.0] * n
+    r = list(rhs)
+    diagonal = [matrix[i].get(i, 0.0) for i in range(n)]
+    if any(not math.isfinite(v) or v <= 0.0 for v in diagonal):
+        raise ValueError("Thermal system has a non-positive diagonal; check constraints and mesh.")
+    z = [r[i] / diagonal[i] for i in range(n)]
+    direction = list(z)
+    rz = _dot(r, z)
+    rhs_norm = math.sqrt(_dot(rhs, rhs))
+    threshold = tolerance * max(rhs_norm, 1e-30)
+    for iteration in range(1, max_iterations + 1):
+        product = _matvec(matrix, direction)
+        denominator = _dot(direction, product)
+        if not math.isfinite(denominator) or denominator <= 0.0:
+            raise RuntimeError("Conjugate-gradient matrix is not positive definite.")
+        alpha = rz / denominator
+        x = [x[i] + alpha * direction[i] for i in range(n)]
+        r = [r[i] - alpha * product[i] for i in range(n)]
+        residual = math.sqrt(_dot(r, r))
+        if residual <= threshold:
+            return x, iteration, residual
+        z = [r[i] / diagonal[i] for i in range(n)]
+        next_rz = _dot(r, z)
+        beta = next_rz / rz
+        direction = [z[i] + beta * direction[i] for i in range(n)]
+        rz = next_rz
+    raise RuntimeError("Conjugate-gradient solver did not converge.")
+
+
+class TransientThermalSolver:
+    """Solve transient conduction for one homogeneous isotropic material."""
+    _LENGTH_TO_M = {"m": 1.0, "cm": 1e-2, "mm": 1e-3, "um": 1e-6, "in": 0.0254}
+
+    def __init__(self, coordinates, tetrahedra, coordinate_unit, density,
+                 enthalpy_model, conductivity_model, initial_temperature,
+                 boundary_conditions, cg_tolerance=1e-10, cg_max_iterations=None,
+                 nonlinear_tolerance=1e-7, nonlinear_max_iterations=50):
+        self.coordinates = {int(k): tuple(float(v) for v in xyz) for k, xyz in coordinates.items()}
+        self.tetrahedra = {int(k): tuple(int(n) for n in cell) for k, cell in tetrahedra.items()}
+        self.coordinate_unit = coordinate_unit
+        self.density = density.base_value if isinstance(density, Quantity) else float(density)
+        self.enthalpy = enthalpy_model
+        self.conductivity = conductivity_model
+        self.initial_temperature = dict(initial_temperature)
+        self.boundary_conditions = dict(boundary_conditions)
+        self.cg_tolerance = float(cg_tolerance)
+        self.cg_max_iterations = cg_max_iterations
+        self.nonlinear_tolerance = float(nonlinear_tolerance)
+        self.nonlinear_max_iterations = int(nonlinear_max_iterations)
+        self._validate()
+        self.node_tags = tuple(sorted(self.coordinates))
+        self.index = {tag: i for i, tag in enumerate(self.node_tags)}
+        self.xyz = {tag: tuple(v * self._LENGTH_TO_M[coordinate_unit] for v in xyz)
+                    for tag, xyz in self.coordinates.items()}
+        self._prepare_elements()
+        self._prepare_boundaries()
+
+    def _validate(self):
+        if self.coordinate_unit not in self._LENGTH_TO_M:
+            raise ValueError("Unsupported coordinate unit.")
+        if not self.coordinates or not self.tetrahedra:
+            raise ValueError("A non-empty node set and tetrahedral mesh are required.")
+        if not math.isfinite(self.density) or self.density <= 0:
+            raise ValueError("Density must be finite and positive in kg/m3.")
+        if any(len(xyz) != 3 or not all(math.isfinite(v) for v in xyz) for xyz in self.coordinates.values()):
+            raise ValueError("All node coordinates must be finite 3D points.")
+        if any(len(cell) != 4 or len(set(cell)) != 4 or any(n not in self.coordinates for n in cell)
+               for cell in self.tetrahedra.values()):
+            raise ValueError("Only valid 4-node linear tetrahedra are supported.")
+        if set(self.initial_temperature) != set(self.coordinates):
+            raise ValueError("Initial temperature must be supplied for every mesh node.")
+        for value in self.initial_temperature.values():
+            if not isinstance(value, Quantity) or value.dimension != "temperature":
+                raise ValueError("Initial temperatures must be temperature quantities.")
+        if not self.boundary_conditions:
+            raise ValueError("At least one explicit boundary-face condition is required.")
+        if self.cg_tolerance <= 0 or not math.isfinite(self.cg_tolerance):
+            raise ValueError("CG tolerance must be finite and positive.")
+        if self.nonlinear_tolerance <= 0 or not math.isfinite(self.nonlinear_tolerance):
+            raise ValueError("Nonlinear tolerance must be finite and positive.")
+        if self.nonlinear_max_iterations < 1:
+            raise ValueError("Nonlinear iteration limit must be positive.")
+
+    @staticmethod
+    def _det3(a, b, c):
+        return (a[0] * (b[1] * c[2] - b[2] * c[1]) -
+                a[1] * (b[0] * c[2] - b[2] * c[0]) +
+                a[2] * (b[0] * c[1] - b[1] * c[0]))
+
+    def _prepare_elements(self):
+        self.elements = []
+        self.node_mass = [0.0] * len(self.node_tags)
+        self.element_geometry = {}
+        for tag, cell in self.tetrahedra.items():
+            p = [self.xyz[n] for n in cell]
+            a = tuple(p[1][i] - p[0][i] for i in range(3))
+            b = tuple(p[2][i] - p[0][i] for i in range(3))
+            c = tuple(p[3][i] - p[0][i] for i in range(3))
+            det = self._det3(a, b, c)
+            volume = abs(det) / 6.0
+            if not math.isfinite(volume) or volume <= 1e-24:
+                raise ValueError("Degenerate or near-zero-volume tetrahedron: {}".format(tag))
+            # Rows of inverse Jacobian give gradients of N1..N3; N0 closes the sum.
+            matrix = ((a[0], b[0], c[0]), (a[1], b[1], c[1]), (a[2], b[2], c[2]))
+            inv = self._inverse3(matrix, det)
+            grad = [tuple(inv[j][i] for j in range(3)) for i in range(3)]
+            grad0 = tuple(-sum(grad[k][i] for k in range(3)) for i in range(3))
+            gradients = (grad0,) + tuple(grad)
+            for node in cell:
+                self.node_mass[self.index[node]] += self.density * volume / 4.0
+            self.elements.append((tag, cell, volume, gradients))
+            self.element_geometry[tag] = (volume, gradients)
+        if any(m <= 0.0 for m in self.node_mass):
+            raise ValueError("Mesh contains isolated nodes without thermal capacity.")
+
+    @staticmethod
+    def _inverse3(m, det):
+        return (
+            ((m[1][1]*m[2][2]-m[1][2]*m[2][1])/det, (m[0][2]*m[2][1]-m[0][1]*m[2][2])/det, (m[0][1]*m[1][2]-m[0][2]*m[1][1])/det),
+            ((m[1][2]*m[2][0]-m[1][0]*m[2][2])/det, (m[0][0]*m[2][2]-m[0][2]*m[2][0])/det, (m[0][2]*m[1][0]-m[0][0]*m[1][2])/det),
+            ((m[1][0]*m[2][1]-m[1][1]*m[2][0])/det, (m[0][1]*m[2][0]-m[0][0]*m[2][1])/det, (m[0][0]*m[1][1]-m[0][1]*m[1][0])/det)
+        )
+
+    def _prepare_boundaries(self):
+        face_owners = {}
+        for _, cell, _, _ in self.elements:
+            for face in ((cell[1], cell[2], cell[3]), (cell[0], cell[3], cell[2]),
+                         (cell[0], cell[1], cell[3]), (cell[0], cell[2], cell[1])):
+                key = tuple(sorted(face))
+                face_owners.setdefault(key, []).append(face)
+        self.boundaries = []
+        for face_key, condition in self.boundary_conditions.items():
+            key = tuple(sorted(int(n) for n in face_key))
+            if len(key) != 3 or len(set(key)) != 3 or key not in face_owners:
+                raise ValueError("Boundary condition references a face absent from tetra mesh.")
+            if len(face_owners[key]) != 1:
+                raise ValueError("Boundary condition cannot be applied to an internal face.")
+            if not isinstance(condition, ThermalBoundary):
+                raise TypeError("Boundary condition values must be ThermalBoundary objects.")
+            points = [self.xyz[n] for n in key]
+            u = tuple(points[1][i] - points[0][i] for i in range(3))
+            v = tuple(points[2][i] - points[0][i] for i in range(3))
+            cross = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+            area = 0.5 * math.sqrt(_dot(cross, cross))
+            if area <= 1e-20:
+                raise ValueError("Degenerate boundary triangle.")
+            self.boundaries.append((key, area, condition))
+
+    def _assemble_conduction(self, temperatures):
+        n = len(self.node_tags)
+        matrix = [dict() for _ in range(n)]
+        for _, cell, volume, gradients in self.elements:
+            tmean = math.fsum(temperatures[self.index[node]] for node in cell) / 4.0
+            conductivity = self.conductivity.conductivity_at(Quantity(tmean, "K")).base_value
+            for local_i, node_i in enumerate(cell):
+                i = self.index[node_i]
+                for local_j, node_j in enumerate(cell):
+                    j = self.index[node_j]
+                    value = conductivity * volume * _dot(gradients[local_i], gradients[local_j])
+                    matrix[i][j] = matrix[i].get(j, 0.0) + value
+        return matrix
+
+    def _assemble_boundary(self, matrix, rhs, dt):
+        for face, area, condition in self.boundaries:
+            kind = condition.kind
+            if kind == ThermalBoundaryKind.ADIABATIC:
+                continue
+            ids = [self.index[n] for n in face]
+            if kind == ThermalBoundaryKind.FIXED_TEMPERATURE:
+                continue
+            if kind == ThermalBoundaryKind.HEAT_FLUX:
+                flux = condition.heat_flux.base_value
+                for i in ids:
+                    rhs[i] += dt * flux * area / 3.0
+            elif kind == ThermalBoundaryKind.CONVECTION:
+                h = condition.heat_transfer_coefficient.base_value
+                ambient = condition.ambient_temperature.base_value
+                for a, i in enumerate(ids):
+                    rhs[i] += dt * h * ambient * area / 3.0
+                    for b, j in enumerate(ids):
+                        coefficient = dt * h * area * (2.0 if a == b else 1.0) / 12.0
+                        matrix[i][j] = matrix[i].get(j, 0.0) + coefficient
+
+    def _apply_dirichlet(self, matrix, rhs, fixed):
+        for index, value in fixed.items():
+            for row in range(len(matrix)):
+                if row != index and index in matrix[row]:
+                    rhs[row] -= matrix[row].pop(index) * value
+            matrix[index] = {index: 1.0}
+            rhs[index] = value
+
+    def _total_enthalpy(self, temperatures):
+        return math.fsum(self.node_mass[i] * self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value
+                         for i, t in enumerate(temperatures))
+
+    def _boundary_power(self, temperatures):
+        total = 0.0
+        for face, area, condition in self.boundaries:
+            face_t = math.fsum(temperatures[self.index[n]] for n in face) / 3.0
+            if condition.kind == ThermalBoundaryKind.HEAT_FLUX:
+                total += condition.heat_flux.base_value * area
+            elif condition.kind == ThermalBoundaryKind.CONVECTION:
+                total += condition.heat_transfer_coefficient.base_value * area * (condition.ambient_temperature.base_value - face_t)
+        return total
+
+    def solve(self, end_time, time_step, output_interval=None):
+        end_time = end_time.base_value if isinstance(end_time, Quantity) else float(end_time)
+        time_step = time_step.base_value if isinstance(time_step, Quantity) else float(time_step)
+        if not math.isfinite(end_time) or end_time <= 0 or not math.isfinite(time_step) or time_step <= 0:
+            raise ValueError("End time and time step must be finite and positive SI seconds.")
+        initial = [self.initial_temperature[tag].base_value for tag in self.node_tags]
+        temperatures = list(initial)
+        fixed = {}
+        for face, _, condition in self.boundaries:
+            if condition.kind == ThermalBoundaryKind.FIXED_TEMPERATURE:
+                value = condition.temperature.base_value
+                for node in face:
+                    idx = self.index[node]
+                    if idx in fixed and abs(fixed[idx] - value) > 1e-9:
+                        raise ValueError("Conflicting fixed temperatures meet at a shared node.")
+                    fixed[idx] = value
+        snapshots = [{"time_s": 0.0, "temperatures_K": dict(zip(self.node_tags, temperatures))}]
+        energy_history = []
+        time = 0.0
+        step_count = 0
+        while time < end_time - max(1e-14, end_time * 1e-14):
+            dt = min(time_step, end_time - time)
+            old = list(temperatures)
+            old_energy = self._total_enthalpy(old)
+            old_power = self._boundary_power(old)
+            iterate = list(old)
+            total_cg_iterations = 0
+            for nonlinear_iteration in range(1, self.nonlinear_max_iterations + 1):
+                conduction = self._assemble_conduction(iterate)
+                matrix = [dict(row) for row in conduction]
+                rhs = [0.0] * len(self.node_tags)
+                for i, node in enumerate(self.node_tags):
+                    t_iter = iterate[i]
+                    cp = self.enthalpy.apparent_specific_heat_at(Quantity(t_iter, "K")).base_value
+                    h_iter = self.enthalpy.enthalpy_at(Quantity(t_iter, "K")).base_value
+                    h_old = self.enthalpy.enthalpy_at(Quantity(old[i], "K")).base_value
+                    mass_rate = self.node_mass[i] / dt
+                    matrix[i][i] = matrix[i].get(i, 0.0) + mass_rate * cp
+                    rhs[i] += mass_rate * (cp * t_iter - h_iter + h_old)
+                self._assemble_boundary(matrix, rhs, dt)
+                self._apply_dirichlet(matrix, rhs, fixed)
+                candidate, cg_iterations, residual = _cg(matrix, rhs, self.cg_tolerance, self.cg_max_iterations)
+                total_cg_iterations += cg_iterations
+                change = max(abs(candidate[i] - iterate[i]) for i in range(len(candidate)))
+                scale = max(1.0, max(abs(v) for v in candidate))
+                iterate = candidate
+                if change <= self.nonlinear_tolerance * scale:
+                    break
+            else:
+                raise RuntimeError("Thermal Picard iteration failed to converge at t={} s.".format(time + dt))
+            temperatures = iterate
+            time += dt
+            new_energy = self._total_enthalpy(temperatures)
+            new_power = self._boundary_power(temperatures)
+            boundary_energy = 0.5 * (old_power + new_power) * dt
+            balance_error = (new_energy - old_energy) - boundary_energy
+            energy_history.append({"time_s": time, "stored_enthalpy_J": new_energy,
+                                   "boundary_energy_J": boundary_energy,
+                                   "balance_error_J": balance_error,
+                                   "picard_iterations": nonlinear_iteration,
+                                   "cg_iterations": total_cg_iterations, "cg_residual": residual})
+            step_count += 1
+            if output_interval is None or time >= end_time - 1e-14 or step_count == 1:
+                snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
+        return {"status": "computed_unvalidated", "solver": "implicit_enthalpy_picard_pcg_linear_tet_v1",
+                "coordinate_unit_input": self.coordinate_unit, "coordinate_unit_internal": "m",
+                "time_steps": step_count, "snapshots": snapshots, "energy_balance": energy_history,
+                "initial_enthalpy_J": self._total_enthalpy(initial),
+                "final_enthalpy_J": self._total_enthalpy(temperatures),
+                "final_temperatures_K": dict(zip(self.node_tags, temperatures)),
+                "warnings": ["Linear 4-node tetrahedra only.", "Isotropic scalar conductivity only.",
+                             "Lumped thermal capacity and backward Euler time integration.",
+                             "No radiation, contact resistance, latent phase kinetics or adaptive time stepping.",
+                             "Boundary energy balance is a diagnostic; validation against analytical and experimental cases is required."]}
