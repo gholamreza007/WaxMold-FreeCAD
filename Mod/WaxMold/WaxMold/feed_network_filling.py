@@ -453,6 +453,62 @@ def simulate_feed_network_filling(
         return (pressures, flows, front_pressures, gas_iterations,
                 last_front_gas_path_flows, last_shared_gas_diagnostics)
 
+    while len(filled) < len(network.segments):
+        steps += 1
+        if steps > maximum_steps:
+            raise RuntimeError("Transient filling exceeded maximum_steps.")
+        active = sorted(
+            sid for sid, segment in network.segments.items()
+            if sid not in filled and segment.start_node_id in wet_nodes)
+        if not active:
+            remaining = sorted(set(network.segments) - filled)
+            raise RuntimeError(
+                "Filling stalled with unreachable/unfilled segments: " +
+                ", ".join(remaining))
+        gas_topology = analyze_gas_compartments(
+            network, fractions, set(vents), active, wet_node_ids=wet_nodes)
+        compartments_by_id = {
+            item.compartment_id: item for item in gas_topology.compartments}
+        for sid in active:
+            compartment_id = gas_topology.component_by_front[sid]
+            if compartments_by_id[compartment_id].is_trapped:
+                raise ValueError(
+                    "Moving wax front {!r} is in a trapped gas compartment {!r}; "
+                    "a sealed-gas compression model is required.".format(
+                        network.segments[sid].name, compartment_id))
+        if finite_venting:
+            fronts_by_compartment = {}
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                fronts_by_compartment.setdefault(compartment_id, []).append(sid)
+            shared_fronts = {
+                key: value for key, value in fronts_by_compartment.items()
+                if len(value) > 1}
+            if shared_fronts:
+                raise ValueError(
+                    "Multiple wax fronts share a gas compartment; use the shared "
+                    "gas network mode instead of independent vent paths.")
+        if shared_venting:
+            compartment_to_node = {}
+            node_to_compartment = {}
+            for sid in active:
+                compartment_id = gas_topology.component_by_front[sid]
+                gas_node = front_gas_node_by_segment[sid]
+                if (compartment_id in compartment_to_node and
+                        compartment_to_node[compartment_id] != gas_node):
+                    raise ValueError(
+                        "Fronts in one gas compartment must map to the same shared gas node.")
+                if (gas_node in node_to_compartment and
+                        node_to_compartment[gas_node] != compartment_id):
+                    raise ValueError(
+                        "Distinct gas compartments cannot share one gas network source node.")
+                compartment_to_node[compartment_id] = gas_node
+                node_to_compartment[gas_node] = compartment_id
+        (pressures, flows, front_pressures, gas_iterations,
+         last_front_gas_path_flows, last_shared_gas_diagnostics) = solve_pressure_state(active)
+        maximum_observed_gas_iterations = max(
+            maximum_observed_gas_iterations, gas_iterations)
+        last_front_gas_pressures = dict(front_pressures)
         for sid in filled:
             if flows[sid] < -tolerance:
                 raise ValueError(
