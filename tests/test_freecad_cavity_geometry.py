@@ -1,0 +1,148 @@
+"""Tests for extracting closed cavity solids from a FreeCAD document."""
+import json
+import os
+import sys
+import unittest
+
+MODULE_DIR = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "Mod", "WaxMold"))
+if MODULE_DIR not in sys.path:
+    sys.path.insert(0, MODULE_DIR)
+
+from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
+from WaxMold.units import Quantity
+from WaxMold.freecad_cavity_geometry import extract_freecad_cavity_geometry
+
+
+class Vector:
+    x, y, z = 10.0, 20.0, 30.0
+
+
+class Box:
+    XMin, YMin, ZMin = 0.0, 0.0, 0.0
+    XMax, YMax, ZMax = 20.0, 40.0, 60.0
+
+
+class Solid:
+    Volume = 24000.0
+    Area = 20800.0
+    CenterOfMass = Vector()
+    BoundBox = Box()
+    Faces = [1, 2, 3, 4, 5, 6]
+    Edges = list(range(12))
+    Vertexes = list(range(8))
+
+    def __init__(self, valid=True, closed=True):
+        self.valid = valid
+        self.closed = closed
+
+    def isValid(self):
+        return self.valid
+
+    def isClosed(self):
+        return self.closed
+
+
+class Shape:
+    def __init__(self, solids=None, valid=True, null=False):
+        self.Solids = list(solids if solids is not None else [Solid()])
+        self.valid = valid
+        self.null = null
+
+    def isNull(self):
+        return self.null
+
+    def isValid(self):
+        return self.valid
+
+
+class Object:
+    def __init__(self, shape):
+        self.Shape = shape
+
+
+class Document:
+    def __init__(self, objects):
+        self.objects = objects
+
+    def getObject(self, name):
+        return self.objects.get(name)
+
+
+def network():
+    a = FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet")
+    b = FeedNode("Gate", (0, 0, 100), node_id="B")
+    section = __import__("WaxMold.feed_network", fromlist=["FeedCrossSection"]).FeedCrossSection(
+        "circular", {"diameter": Quantity(10, "mm")})
+    segment = FeedSegment("Runner", "runner", "A", "B",
+                          [(0, 0, 0), (0, 0, 100)], [section])
+    return FeedNetwork("Network", [a, b], [segment])
+
+
+class FreeCADDavityGeometryTests(unittest.TestCase):
+    def extract(self, document=None, mapping=None, net=None):
+        return extract_freecad_cavity_geometry(
+            document or Document({"Cavity": Object(Shape())}),
+            "project.FCStd", net or network(),
+            mapping or {"Cavity": "B"}, "cavity-manifest-1")
+
+    def test_extracts_solid_metrics_and_converts_mm_to_si(self):
+        manifest = self.extract()
+        region = manifest.regions[0]
+        self.assertAlmostEqual(region.volume_m3, 2.4e-5)
+        self.assertAlmostEqual(region.surface_area_m2, 0.0208)
+        self.assertEqual(region.centroid_m, (0.01, 0.02, 0.03))
+        self.assertEqual(region.bounds_m, (0, 0, 0, 0.02, 0.04, 0.06))
+        self.assertEqual(region.feed_connection_node_id, "B")
+        self.assertEqual(manifest.validate_against_feed_network(network())["status"],
+                         "geometry_and_feed_node_links_consistent")
+        self.assertEqual(manifest.to_dict()["coordinate_unit"], "m")
+        self.assertEqual(len(manifest.manifest_sha256), 64)
+        json.loads(manifest.to_json())
+
+    def test_multiple_solids_are_separate_regions(self):
+        doc = Document({"Cavity": Object(Shape([Solid(), Solid()]))})
+        manifest = self.extract(document=doc)
+        self.assertEqual(len(manifest.regions), 2)
+        self.assertEqual(manifest.regions[0].solid_index, 0)
+        self.assertEqual(manifest.regions[1].solid_index, 1)
+        self.assertEqual(manifest.total_volume_m3, 4.8e-5)
+
+    def test_rejects_invalid_or_open_solid(self):
+        for solid in (Solid(valid=False), Solid(closed=False)):
+            with self.subTest(solid=solid):
+                with self.assertRaises(ValueError):
+                    self.extract(document=Document({"Cavity": Object(Shape([solid]))}))
+
+    def test_rejects_null_or_invalid_shape(self):
+        for shape in (Shape(null=True), Shape(valid=False)):
+            with self.subTest(shape=shape):
+                with self.assertRaises(ValueError):
+                    self.extract(document=Document({"Cavity": Object(shape)}))
+
+    def test_rejects_missing_object_or_empty_solid_set(self):
+        with self.assertRaisesRegex(ValueError, "missing or has no Shape"):
+            self.extract(document=Document({}))
+        with self.assertRaisesRegex(ValueError, "at least one closed solid"):
+            self.extract(document=Document({"Cavity": Object(Shape([]))}))
+
+    def test_rejects_unknown_feed_node_and_stale_network_revision(self):
+        with self.assertRaisesRegex(ValueError, "Unknown feed connection node"):
+            self.extract(mapping={"Cavity": "MISSING"})
+        manifest = self.extract()
+        stale = network()
+        stale.revision += 1
+        with self.assertRaisesRegex(ValueError, "stale feed-network revision"):
+            manifest.validate_against_feed_network(stale)
+
+    def test_requires_explicit_mapping_and_closed_solid_measurements(self):
+        with self.assertRaisesRegex(ValueError, "explicit cavity-object/feed-node mapping"):
+            self.extract(mapping={})
+        malformed = Solid()
+        malformed.Area = float("nan")
+        with self.assertRaisesRegex(ValueError, "surface area must be finite"):
+            self.extract(document=Document({"Cavity": Object(Shape([malformed]))}))
+
+
+if __name__ == "__main__":
+    unittest.main()
