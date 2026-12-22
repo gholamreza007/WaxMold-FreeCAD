@@ -158,3 +158,8 @@ The mesh request can optionally define local refinement size and distance. Gmsh 
 
 
 The Gmsh pipeline now performs tetrahedral connectivity screening: isolated nodes, duplicate and degenerate elements, boundary/non-manifold face incidence, and minimum Gmsh SICN. Detailed findings are stored with the artifact; only meshes passing the configured screening criteria receive `validated` status. This is not a claim of solver or engineering validation.
+
+
+### Geometric mesh screening
+
+The Gmsh path now additionally computes signed tetrahedron volume, detects inverted/zero-volume cells, reports edge-length extrema and a transparent edge-to-minimum-altitude aspect ratio. Aspect-ratio acceptance remains opt-in; no universal threshold is assumed. This remains mesh screening, not solver or engineering validation.
