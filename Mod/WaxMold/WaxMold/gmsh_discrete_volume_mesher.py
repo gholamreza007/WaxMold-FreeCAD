@@ -85,7 +85,8 @@ class GmshDiscreteVolumeMesher:
     def generate(self, repair_surface, node_coordinates, output_mesh_uri,
                  surface_entity_tag=1, volume_entity_tag=1,
                  first_surface_element_tag=1, mesh_size_min=None,
-                 mesh_size_max=None, coordinate_unit=None,\n                 classification_angle_degrees=40.0, curve_angle_degrees=180.0):
+                 mesh_size_max=None, coordinate_unit=None,
+                 classification_angle_degrees=40.0, curve_angle_degrees=180.0):
         output_path = os.path.abspath(os.fspath(output_mesh_uri))
         if os.path.exists(output_path):
             raise FileExistsError(
