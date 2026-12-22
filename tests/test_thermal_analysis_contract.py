@@ -1,0 +1,56 @@
+"""Contract tests for transient thermal analysis inputs."""
+import os, sys, unittest
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "WaxMold"))
+if ROOT not in sys.path: sys.path.insert(0, ROOT)
+from WaxMold.units import Quantity
+from WaxMold.solver_interface import ThermalBoundary, ThermalBoundaryKind
+from WaxMold.thermal_analysis_contract import InitialTemperatureRegion, ThermalBoundaryCondition, ThermalTimeControl, TransientThermalAnalysisRequest
+
+class TransientThermalContractTests(unittest.TestCase):
+    def make_request(self):
+        return TransientThermalAnalysisRequest("Wax thermal cycle", "mesh.msh", "a" * 64, "mm", "wax-01", "enthalpy-01", "conductivity-01", Quantity(900, "kg/m3"),
+            (InitialTemperatureRegion("wax-solid", Quantity(25, "degC")),),
+            (ThermalBoundaryCondition("mould-wall", "wall-1", ThermalBoundary(ThermalBoundaryKind.CONVECTION, heat_transfer_coefficient=Quantity(12, "W/(m2.K)"), ambient_temperature=Quantity(25, "degC"))),),
+            ThermalTimeControl(Quantity(120, "s"), Quantity(0.5, "s"), Quantity(2, "s"), Quantity(0.1, "s"), Quantity(1, "s"), True),
+            geometry_document_ref="project.FCStd", geometry_object_refs=("WaxBody",))
+
+    def test_round_trip_and_manifest(self):
+        request = self.make_request()
+        clone = TransientThermalAnalysisRequest.from_json(request.to_json())
+        self.assertEqual(clone.to_dict(), request.to_dict())
+        self.assertEqual(clone.input_manifest()["status"], "inputs_declared_not_solved")
+
+    def test_rejects_bad_mesh_checksum_and_unit(self):
+        base = self.make_request().to_dict()
+        base["mesh_checksum_sha256"] = "bad"
+        with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
+        base = self.make_request().to_dict()
+        base["coordinate_unit"] = "ft"
+        with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
+
+    def test_requires_material_models_and_positive_density(self):
+        base = self.make_request().to_dict()
+        base["conductivity_model_id"] = ""
+        with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
+        base = self.make_request().to_dict()
+        base["density"] = Quantity(0, "kg/m3").to_dict()
+        with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
+
+    def test_rejects_duplicate_regions_and_boundaries(self):
+        base = self.make_request().to_dict()
+        base["initial_conditions"].append(base["initial_conditions"][0])
+        with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
+        base = self.make_request().to_dict()
+        base["boundaries"].append(base["boundaries"][0])
+        with self.assertRaises(ValueError): TransientThermalAnalysisRequest.from_dict(base)
+
+    def test_time_control_validation(self):
+        with self.assertRaises(ValueError): ThermalTimeControl(Quantity(10, "s"), Quantity(1, "s"), Quantity(11, "s"))
+        with self.assertRaises(ValueError): ThermalTimeControl(Quantity(10, "s"), Quantity(1, "s"), Quantity(1, "s"), adaptive=True)
+        with self.assertRaises(ValueError): ThermalTimeControl(Quantity(10, "s"), Quantity(1, "s"), Quantity(1, "s"), Quantity(2, "s"))
+
+    def test_initial_and_boundary_dimension_validation(self):
+        with self.assertRaises(ValueError): InitialTemperatureRegion("r1", Quantity(1, "bar"))
+        with self.assertRaises(ValueError): ThermalBoundaryCondition("bad", "face", "not-a-boundary")
+
+if __name__ == "__main__": unittest.main()
