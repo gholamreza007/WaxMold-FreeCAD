@@ -139,6 +139,7 @@ class FeedSegment:
     sections: list
     segment_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     notes: str = ""
+    coordinate_unit: str = "mm"
 
     def __post_init__(self):
         if not str(self.name).strip():
@@ -162,11 +163,14 @@ class FeedSegment:
             raise ValueError("Use one constant section or one section per centerline point.")
         if not self.segment_id:
             raise ValueError("Feed segment ID is required.")
+        if Quantity(1, self.coordinate_unit).dimension != "length":
+            raise ValueError("Feed centerline coordinate unit must be a length.")
 
     @property
     def length_m(self):
-        return sum(math.dist(a, b) for a, b in zip(self.centerline,
-                                                    self.centerline[1:]))
+        raw_length = sum(math.dist(a, b) for a, b in zip(
+            self.centerline, self.centerline[1:]))
+        return Quantity(raw_length, self.coordinate_unit).to("m").value
 
     @property
     def volume_m3(self):
@@ -187,7 +191,7 @@ class FeedSegment:
             "start_node_id": self.start_node_id, "end_node_id": self.end_node_id,
             "centerline": [list(point) for point in self.centerline],
             "sections": [section.to_dict() for section in self.sections],
-            "notes": self.notes,
+            "notes": self.notes, "coordinate_unit": self.coordinate_unit,
         }
 
     @classmethod
@@ -199,6 +203,7 @@ class FeedSegment:
             sections=[FeedCrossSection.from_dict(item)
                       for item in data["sections"]],
             segment_id=data["segment_id"], notes=data.get("notes", ""),
+            coordinate_unit=data.get("coordinate_unit", "mm"),
         )
 
 
@@ -206,13 +211,22 @@ class FeedNetwork:
     """Directed graph of connected sprue/runner/gate/vent geometry."""
 
     def __init__(self, name, nodes=None, segments=None, network_id=None,
-                 revision=1, metadata=None):
+                 revision=1, metadata=None, coordinate_unit="mm"):
         self.name = str(name)
         self.network_id = network_id or str(uuid.uuid4())
         self.revision = int(revision)
-        self.nodes = {node.node_id: node for node in (nodes or [])}
+        node_list = list(nodes or [])
+        segment_list = list(segments or [])
+        self.nodes = {node.node_id: node for node in node_list}
         self.segments = {segment.segment_id: segment
-                         for segment in (segments or [])}
+                         for segment in segment_list}
+        if len(self.nodes) != len(node_list):
+            raise ValueError("Duplicate feed node IDs.")
+        if len(self.segments) != len(segment_list):
+            raise ValueError("Duplicate feed segment IDs.")
+        self.coordinate_unit = str(coordinate_unit)
+        if Quantity(1, self.coordinate_unit).dimension != "length":
+            raise ValueError("Network coordinate unit must be a length.")
         self.metadata = dict(metadata or {})
         if not self.name.strip() or not self.network_id or self.revision < 1:
             raise ValueError("Network identity, name and positive revision are required.")
@@ -222,6 +236,8 @@ class FeedNetwork:
         if len(self.nodes) != len(set(self.nodes)) or len(self.segments) != len(set(self.segments)):
             raise ValueError("Duplicate feed network IDs.")
         for segment in self.segments.values():
+            if segment.coordinate_unit != self.coordinate_unit:
+                raise ValueError("Segment and network coordinate units must match.")
             if segment.start_node_id not in self.nodes or segment.end_node_id not in self.nodes:
                 raise ValueError("Feed segment references an unknown node.")
             start = self.nodes[segment.start_node_id].position
@@ -319,7 +335,7 @@ class FeedNetwork:
         return {
             "schema_version": FEED_NETWORK_SCHEMA_VERSION,
             "network_id": self.network_id, "revision": self.revision,
-            "name": self.name,
+            "name": self.name, "coordinate_unit": self.coordinate_unit,
             "nodes": [node.to_dict() for node in self.nodes.values()],
             "segments": [segment.to_dict() for segment in self.segments.values()],
             "metadata": self.metadata,
@@ -339,6 +355,7 @@ class FeedNetwork:
             segments=[FeedSegment.from_dict(item) for item in data.get("segments", [])],
             network_id=data["network_id"], revision=data["revision"],
             metadata=data.get("metadata", {}),
+            coordinate_unit=data.get("coordinate_unit", "mm"),
         )
 
     @classmethod
