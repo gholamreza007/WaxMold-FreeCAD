@@ -64,6 +64,46 @@ class ThermalSpatialErrorTests(unittest.TestCase):
             estimate_thermal_spatial_error(self.coordinates,self.cells,
                 self.temperatures,self.k,"yard")
 
+
+    def test_tiny_geometry_is_handled_with_scale_relative_singularity_check(self):
+        tiny = {tag:tuple(value*1e-12 for value in xyz)
+                for tag,xyz in self.coordinates.items()}
+        report = estimate_thermal_spatial_error(tiny,self.cells,
+            self.temperatures,self.k,"m",include_adiabatic_boundary_residual=False)
+        self.assertAlmostEqual(report.total_estimator,0.0,places=10)
+
+    def test_rejects_nonfinite_and_malformed_coordinates(self):
+        bad = dict(self.coordinates)
+        bad[1] = (0.0,float("nan"),0.0)
+        with self.assertRaisesRegex(ValueError,"finite"):
+            estimate_thermal_spatial_error(bad,self.cells,self.temperatures,
+                self.k,"m",include_adiabatic_boundary_residual=False)
+        bad[1] = (0.0,0.0)
+        with self.assertRaisesRegex(ValueError,"three"):
+            estimate_thermal_spatial_error(bad,self.cells,self.temperatures,
+                self.k,"m",include_adiabatic_boundary_residual=False)
+
+    def test_rejects_unused_nodes_and_duplicate_cells(self):
+        extra = dict(self.coordinates)
+        extra[6] = (2,2,2)
+        temps = dict(self.temperatures)
+        temps[6] = 310.0
+        with self.assertRaisesRegex(ValueError,"unused nodes"):
+            estimate_thermal_spatial_error(extra,self.cells,temps,self.k,
+                "m",include_adiabatic_boundary_residual=False)
+        duplicate = {10:self.cells[10],20:self.cells[10]}
+        with self.assertRaisesRegex(ValueError,"Duplicate tetrahedral"):
+            estimate_thermal_spatial_error(self.coordinates,duplicate,
+                self.temperatures,{10:10.0,20:10.0},"m",
+                include_adiabatic_boundary_residual=False)
+
+    def test_rejects_duplicate_normalized_tags(self):
+        with self.assertRaisesRegex(ValueError,"duplicate tags"):
+            estimate_thermal_spatial_error(
+                {1:(0,0,0),"1":(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1)},
+                {10:(1,2,3,4)}, {1:300,2:301,3:302,4:303},
+                {10:10.0},"m",include_adiabatic_boundary_residual=False)
+
     def test_mm_coordinates_are_converted_to_si(self):
         mm = {tag:tuple(v*1000 for v in xyz) for tag,xyz in self.coordinates.items()}
         a = estimate_thermal_spatial_error(self.coordinates,self.cells,
