@@ -216,11 +216,41 @@ class GmshDiscreteSurfaceAdapter:
         if actual_entity_tag <= 0:
             raise RuntimeError("Gmsh returned an invalid discrete surface entity tag.")
 
-        gmsh.model.mesh.addNodes(
-            2, actual_entity_tag, list(node_tags), flat_coordinates)
-        gmsh.model.mesh.addElementsByType(
-            actual_entity_tag, self.TRIANGLE_3, list(element_tags),
-            flat_connectivity)
+        nodes_inserted = False
+        elements_inserted = False
+        try:
+            gmsh.model.mesh.addNodes(
+                2, actual_entity_tag, list(node_tags), flat_coordinates)
+            nodes_inserted = True
+            gmsh.model.mesh.addElementsByType(
+                actual_entity_tag, self.TRIANGLE_3, list(element_tags),
+                flat_connectivity)
+            elements_inserted = True
+        except Exception as insertion_error:
+            # Gmsh's model is stateful. Do not leave a partial entity behind.
+            cleanup_errors = []
+            if elements_inserted:
+                try:
+                    gmsh.model.mesh.removeElements(
+                        2, actual_entity_tag, list(element_tags))
+                except Exception as error:
+                    cleanup_errors.append('removeElements: ' + str(error))
+            if nodes_inserted:
+                try:
+                    gmsh.model.mesh.removeNodes(
+                        2, actual_entity_tag, list(node_tags))
+                except Exception as error:
+                    cleanup_errors.append('removeNodes: ' + str(error))
+            try:
+                gmsh.model.removeEntities([(2, actual_entity_tag)], True)
+            except Exception as error:
+                cleanup_errors.append('removeEntities: ' + str(error))
+            detail = (' Gmsh rollback was incomplete: ' +
+                      '; '.join(cleanup_errors)) if cleanup_errors else
+                     ' The partial Gmsh entity was rolled back.'
+            raise RuntimeError(
+                'Discrete surface insertion failed.' + detail
+            ) from insertion_error
 
         return GmshDiscreteSurfaceResult(
             actual_entity_tag, node_tags, element_tags, len(faces), components,
