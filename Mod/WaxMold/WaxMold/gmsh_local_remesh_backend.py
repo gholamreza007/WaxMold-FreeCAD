@@ -142,6 +142,9 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 coordinate_tolerance=metadata.get(
                     "coordinate_tolerance", request.maximum_boundary_deviation),
                 coordinate_unit=preflight.coordinate_unit,
+                minimum_replacement_volume=metadata.get("minimum_replacement_volume", 0.0),
+                maximum_replacement_aspect_ratio=metadata.get(
+                    "maximum_replacement_aspect_ratio"),
             )
         finally:
             if os.path.exists(replacement_uri):
