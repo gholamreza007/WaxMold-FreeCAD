@@ -96,5 +96,28 @@ class CompositeFieldProviderTests(unittest.TestCase):
                 conservative_density_dataset_keys=[self.node.dataset_key])
 
 
+    def test_composes_consistent_l2_projection_for_selected_nodedata(self):
+        from WaxMold.nodal_l2_projection import project_nodal_l2
+        nodes = {1:(0,0,0), 2:(1,0,0), 3:(0,1,0), 4:(0,0,1), 7:(0.25,0.25,0.25)}
+        source = MshFieldDataset("NodeData", ("AffineL2",), (0.0,), (0,1,4), {
+            1:(2.0,), 2:(5.0,), 3:(-2.0,), 4:(7.0,),
+        })
+        source_cells = {100:(1,2,3,4)}
+        target_cells = {
+            10:(7,2,3,4), 11:(1,7,3,4),
+            12:(1,2,7,4), 13:(1,2,3,7),
+        }
+        provider = make_composite_field_provider(l2_projection_dataset_keys=[source.dataset_key])
+        result = provider(
+            datasets=[source], source_nodes=nodes, source_elements=source_cells,
+            merged_nodes=nodes, merged_elements=target_cells,
+            retained_node_tags={1,2,3,4}, inserted_node_tags={7},
+            retained_element_tags=set(), inserted_element_tags=set(target_cells),
+            coordinate_unit="mm")
+        self.assertAlmostEqual(result["inserted_node_values"][source.dataset_key][7][0], 3.0, places=10)
+        self.assertEqual(result["nodal_l2_projection_reports"][source.dataset_key]["status"],
+                         "consistent_l2_projection_completed")
+
+
 if __name__ == "__main__":
     unittest.main()
