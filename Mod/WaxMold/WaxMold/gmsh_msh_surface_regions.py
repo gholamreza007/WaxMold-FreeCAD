@@ -404,12 +404,17 @@ def resolve_contact_surface_pairs_from_msh(
             for triangle in surface_data["groups"][group_name]:
                 face = tuple(sorted(triangle["nodes"]))
                 owners = face_owners.get(face, ())
-                if interface.contact_mode == "perfect_bonded":
+                same_node_interface = (
+                    interface.contact_mode == "perfect_bonded"
+                    or interface.contact_mode == "undefined"
+                    and set(surface_data["groups"][group_names[0]][0]["nodes"])
+                    == set(surface_data["groups"][group_names[1]][0]["nodes"]))
+                if same_node_interface:
                     owner_regions = [owner[1] for owner in owners]
                     if (len(owners) != 2 or owner_regions.count(interface.side_a_geometry_tag) != 1
                             or owner_regions.count(interface.side_b_geometry_tag) != 1):
                         raise ValueError(
-                            "Perfect-bonded contact face must be shared by exactly one tetrahedron "
+                            "Shared-node contact face must be owned by exactly one tetrahedron "
                             "from each declared geometry region.")
                 elif len(owners) != 1 or owners[0][1] != expected_region:
                     raise ValueError(
