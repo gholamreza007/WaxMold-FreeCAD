@@ -200,11 +200,15 @@ class MeshRepairCoordinator:
     """Execute a backend under immutable-source and independent-evidence gates."""
 
     def __init__(self, connectivity_reader=None):
-        """Accept an independent parser returning {element_tag: node_tags}.
+        """Use a real MSH parser by default; allow alternate format adapters.
 
-        The reader must parse the written output artifact, not backend metadata.
+        Any injected reader must parse the written output artifact, not
+        backend-supplied connectivity or validation metadata.
         """
-        if connectivity_reader is not None and not callable(connectivity_reader):
+        if connectivity_reader is None:
+            from .gmsh_msh_reader import GmshMshConnectivityReader
+            connectivity_reader = GmshMshConnectivityReader()
+        if not callable(connectivity_reader):
             raise TypeError("connectivity_reader must be callable.")
         self.connectivity_reader = connectivity_reader
 
@@ -262,8 +266,6 @@ class MeshRepairCoordinator:
                 if actual_output != result.output_mesh_checksum_sha256:
                     raise ValueError("Output mesh checksum does not match backend result.")
         if result.status == MeshRepairStatus.VALIDATED:
-            if self.connectivity_reader is None:
-                raise RuntimeError("Validated status requires an independent output connectivity reader.")
             if result.boundary_deviation_maximum > request.maximum_boundary_deviation:
                 raise ValueError("Validated result exceeds requested boundary deviation.")
             expected_faces = {
