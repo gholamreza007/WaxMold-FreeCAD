@@ -341,3 +341,12 @@ The module does not create meshes, inspect mesh files, calculate quality metrics
 `mesh_adapter.py` adds stable geometry entity references (document, object, entity kind and subelement), named physical regions and a mesh-generation request linked to a wax-flow analysis. A wax-fill request requires exactly one fluid-volume region and explicit inlet, outlet and wall regions. Boundary regions map to named boundary conditions; entity references must belong to the declared geometry document. Geometry revision/checksum fields allow a backend to detect stale inputs. The request persists in FCStd and links to its analysis record.
 
 This remains an adapter contract: it does not inspect FreeCAD topology, prove face identity stability across geometry edits, extract a fluid volume, perform Boolean operations, or invoke Gmsh/Netgen. A future FreeCAD adapter must resolve and validate every reference against the live document and reject stale or ambiguous subelements before meshing.
+
+
+### Gmsh tetrahedral generation backend
+
+`gmsh_backend.py` adds an optional adapter around the Gmsh Python API. It opens an exported CAD geometry, asks a caller-provided resolver to map the request's named physical regions to actual Gmsh entity tags, validates dimensions/tags, creates named physical groups, applies explicit minimum/target element sizes and curvature refinement, generates a 3D tetrahedral mesh, optionally upgrades element order, and writes an MSH artifact. It records node/element counts, element-type counts, Gmsh version, SHA-256 of the written file, physical group IDs and sampled minimum scaled-Jacobian values. It respects an already-running Gmsh session and finalizes only a session it initialized.
+
+This backend deliberately refuses boundary-layer requests and unsupported topology/format choices rather than silently ignoring them. The entity resolver is a required integration seam: the backend does not infer that a stale FreeCAD `FaceN` still identifies the same geometric face after CAD edits. A future FreeCAD bridge must resolve references against the live B-rep and verify geometry revision/checksum before returning Gmsh tags. Gmsh must be installed in the Python environment used by FreeCAD; no bundled Gmsh binary or automatic installation is provided.
+
+Generated quality metrics are diagnostic samples, not a full mesh acceptance certificate. The backend reports status `generated`, never `validated`; engineering validation must add domain-specific criteria and topology checks.
