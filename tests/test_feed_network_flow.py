@@ -75,7 +75,7 @@ class FeedNetworkFlowTests(unittest.TestCase):
                                result.segment_flows_m3_s[right], places=12)
         self.assertAlmostEqual(result.node_pressures_Pa["C"], 0.0)
         self.assertAlmostEqual(result.node_pressures_Pa["D"], 0.0)
-        self.assertAlmostEqual(result.mass_balance_residual_m3_s, 0.0, places=12)
+        self.assertAlmostEqual(result.continuity_residual_m3_s, 0.0, places=12)
         self.assertAlmostEqual(result.inlet_flow_m3_s, result.outlet_flow_m3_s)
         self.assertEqual(result.to_dict()["evidence"],
                          "one_dimensional_laminar_hydraulic_screening_not_3d_flow_prediction")
