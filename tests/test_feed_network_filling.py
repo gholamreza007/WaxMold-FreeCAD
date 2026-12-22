@@ -13,7 +13,9 @@ from WaxMold.units import Quantity
 from WaxMold.engineering_data import DataStatus
 from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
 from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel, RheologyModelType
-from WaxMold.feed_network_filling import simulate_feed_network_filling
+from WaxMold.feed_network_filling import (
+    simulate_feed_network_filling, SealedGasAirLockError,
+)
 from WaxMold.gas_venting import VentDuct, VentPath
 from WaxMold.gas_vent_network import GasVentNode, GasVentEdge, GasVentNetwork
 
@@ -336,7 +338,7 @@ class FeedNetworkFillingTests(unittest.TestCase):
         ]
         net = FeedNetwork("Converging branches", nodes, segments)
         temperatures = {sid: Quantity(60, "degC") for sid in net.segments}
-        with self.assertRaisesRegex(RuntimeError, "Sealed-gas air lock"):
+        with self.assertRaisesRegex(SealedGasAirLockError, "Sealed-gas air lock") as caught:
             simulate_feed_network_filling(
                 net, wax(), temperatures, Quantity(900, "kg/m3"),
                 {"A": Quantity(100, "Pa")}, {"D": Quantity(0, "Pa")},
@@ -346,6 +348,11 @@ class FeedNetworkFillingTests(unittest.TestCase):
                 gas_specific_gas_constant=287.05,
                 gas_outlet_absolute_pressure=Quantity(101325, "Pa"),
                 maximum_gas_volume_fraction_change=0.02)
+        diagnostic = caught.exception.diagnostics
+        self.assertGreater(diagnostic["time_s"], 0.0)
+        self.assertTrue(diagnostic["front_ids"])
+        self.assertTrue(diagnostic["gas_state"]["states"])
+        self.assertIn("fill_fractions", diagnostic)
 
     def test_sealed_gas_compression_requires_explicit_absolute_state(self):
         net, _ = straight()
