@@ -133,7 +133,12 @@ class TransientThermalSolver:
         self.elements = []
         self.node_mass = [0.0] * len(self.node_tags)
         self.element_geometry = {}
+        seen_cells = set()
         for tag, cell in self.tetrahedra.items():
+            canonical_cell = tuple(sorted(cell))
+            if canonical_cell in seen_cells:
+                raise ValueError("Duplicate tetrahedral cell connectivity detected.")
+            seen_cells.add(canonical_cell)
             p = [self.xyz[n] for n in cell]
             a = tuple(p[1][i] - p[0][i] for i in range(3))
             b = tuple(p[2][i] - p[0][i] for i in range(3))
@@ -171,6 +176,9 @@ class TransientThermalSolver:
                 key = tuple(sorted(face))
                 face_owners.setdefault(key, []).append(face)
         external_faces = {key for key, owners in face_owners.items() if len(owners) == 1}
+        nonmanifold = [key for key, owners in face_owners.items() if len(owners) > 2]
+        if nonmanifold:
+            raise ValueError("Mesh contains non-manifold tetrahedral faces.")
         self.boundaries = []
         assigned_faces = set()
         for face_key, condition in self.boundary_conditions.items():
