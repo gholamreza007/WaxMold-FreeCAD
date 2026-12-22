@@ -1,0 +1,169 @@
+"""MSH 2.x/4.x ASCII NodeData and ElementData preservation contracts.
+
+The module deliberately does not interpolate field values. A caller must
+provide values for every newly created node/element through an explicit
+transfer provider; retained values are copied by their original tags.
+"""
+from dataclasses import dataclass
+import math
+import os
+
+_SUPPORTED = ("NodeData", "ElementData")
+_UNSUPPORTED = ("ElementNodeData",)
+
+@dataclass(frozen=True)
+class MshFieldDataset:
+    section: str
+    string_tags: tuple
+    real_tags: tuple
+    integer_tags: tuple
+    values: dict
+
+    @property
+    def name(self):
+        return self.string_tags[0] if self.string_tags else ""
+
+    @property
+    def component_count(self):
+        return self.integer_tags[1]
+
+    def to_dict(self):
+        return {
+            "section": self.section, "name": self.name,
+            "string_tags": list(self.string_tags),
+            "real_tags": list(self.real_tags),
+            "integer_tags": list(self.integer_tags),
+            "entry_count": len(self.values),
+            "component_count": self.component_count,
+        }
+
+
+def read_msh_field_data(path):
+    with open(os.fspath(path), "r", encoding="ascii") as stream:
+        lines = stream.read().splitlines()
+    datasets = []
+    unsupported = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if line.startswith("$") and not line.startswith("$End"):
+            name = line[1:]
+            end = "$End" + name
+            j = i + 1
+            while j < len(lines) and lines[j].strip() != end:
+                j += 1
+            if j == len(lines):
+                raise ValueError("Unterminated MSH section: " + name)
+            if name in _UNSUPPORTED:
+                unsupported.append(name)
+            elif name in _SUPPORTED:
+                body = lines[i + 1:j]
+                cursor = 0
+                try:
+                    string_count = int(body[cursor]); cursor += 1
+                    strings = tuple(body[cursor:cursor + string_count]); cursor += string_count
+                    real_count = int(body[cursor]); cursor += 1
+                    reals = tuple(float(v) for v in body[cursor:cursor + real_count]); cursor += real_count
+                    integer_count = int(body[cursor]); cursor += 1
+                    integers = tuple(int(v) for v in body[cursor:cursor + integer_count]); cursor += integer_count
+                except (ValueError, IndexError):
+                    raise ValueError("Malformed " + name + " metadata.")
+                if len(integers) < 3:
+                    raise ValueError(name + " requires time-step, component-count and entry-count tags.")
+                components, count = integers[1], integers[2]
+                if components <= 0 or count < 0 or len(body) - cursor != count:
+                    raise ValueError("Invalid " + name + " component or entry count.")
+                values = {}
+                for row in body[cursor:]:
+                    fields = row.split()
+                    if len(fields) != components + 1:
+                        raise ValueError("Malformed " + name + " data row.")
+                    tag = int(fields[0])
+                    vector = tuple(float(v) for v in fields[1:])
+                    if tag <= 0 or tag in values or not all(math.isfinite(v) for v in vector):
+                        raise ValueError("Invalid or duplicate " + name + " field entry.")
+                    values[tag] = vector
+                if len(values) != count:
+                    raise ValueError("MSH field entry count mismatch.")
+                datasets.append(MshFieldDataset(name, strings, reals, integers, values))
+            i = j
+        i += 1
+    if unsupported:
+        raise NotImplementedError("Field transfer for {} is not supported.".format(", ".join(sorted(set(unsupported)))))
+    return tuple(datasets)
+
+
+def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_tags,
+                         inserted_node_values=None, inserted_element_values=None):
+    """Copy retained data and require explicit values for all inserted entities."""
+    inserted_node_values = inserted_node_values or {}
+    inserted_element_values = inserted_element_values or {}
+    merged = []
+    for dataset in source_datasets:
+        if dataset.section == "NodeData":
+            retained = set(int(v) for v in retained_node_tags)
+            inserted_map = inserted_node_values.get(dataset.name)
+            association = "node"
+        elif dataset.section == "ElementData":
+            retained = set(int(v) for v in retained_element_tags)
+            inserted_map = inserted_element_values.get(dataset.name)
+            association = "element"
+        else:
+            raise NotImplementedError("Unsupported MSH field association.")
+        values = {tag: vector for tag, vector in dataset.values.items() if tag in retained}
+        if inserted_map is None:
+            raise ValueError("Missing explicit {} field transfer for dataset {!r}.".format(association, dataset.name))
+        for raw_tag, raw_vector in inserted_map.items():
+            tag = int(raw_tag)
+            vector = tuple(float(v) for v in raw_vector)
+            if tag <= 0 or len(vector) != dataset.component_count or not all(math.isfinite(v) for v in vector):
+                raise ValueError("Invalid transferred {} field value for {!r}.".format(association, dataset.name))
+            if tag in values:
+                raise ValueError("Transferred field tag collides with retained data.")
+            values[tag] = vector
+        if not values:
+            raise ValueError("Merged field dataset {!r} would be empty.".format(dataset.name))
+        merged.append(MshFieldDataset(dataset.section, dataset.string_tags,
+                                      dataset.real_tags,
+                                      (dataset.integer_tags[0], dataset.component_count, len(values)),
+                                      values))
+    return tuple(merged)
+
+
+def replace_msh_field_sections(path, datasets):
+    """Replace all NodeData/ElementData sections with validated merged data."""
+    path = os.fspath(path)
+    with open(path, "r", encoding="ascii") as stream:
+        lines = stream.read().splitlines()
+    output = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if line.startswith("$") and not line.startswith("$End"):
+            name = line[1:]
+            j = i + 1
+            while j < len(lines) and lines[j].strip() != "$End" + name:
+                j += 1
+            if j == len(lines):
+                raise ValueError("Unterminated MSH section: " + name)
+            if name not in _SUPPORTED:
+                output.extend(lines[i:j + 1])
+            i = j + 1
+        else:
+            output.append(lines[i])
+            i += 1
+    for dataset in datasets:
+        output.extend(["$" + dataset.section, str(len(dataset.string_tags))])
+        output.extend(dataset.string_tags)
+        output.append(str(len(dataset.real_tags)))
+        output.extend("{:.17g}".format(v) for v in dataset.real_tags)
+        output.append(str(len(dataset.integer_tags)))
+        output.extend(str(v) for v in dataset.integer_tags)
+        for tag, vector in sorted(dataset.values.items()):
+            output.append("{} {}".format(tag, " ".join("{:.17g}".format(v) for v in vector)))
+        output.append("$End" + dataset.section)
+    temporary = path + ".fielddata.tmp"
+    with open(temporary, "x", encoding="ascii", newline="\\n") as stream:
+        stream.write("\\n".join(output) + "\\n")
+    os.replace(temporary, path)
+
