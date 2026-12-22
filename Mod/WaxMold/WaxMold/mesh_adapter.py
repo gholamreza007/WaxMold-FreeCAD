@@ -127,6 +127,10 @@ class MeshGenerationRequest:
         for role in (RegionRole.INLET, RegionRole.OUTLET, RegionRole.WALL):
             if not any(x.role == role for x in self.regions):
                 raise ValueError("Missing required physical region: " + role.value)
+        for region in self.regions:
+            if any(entity.document_ref != self.geometry_document_ref
+                   for entity in region.entities):
+                raise ValueError("All physical-region entities must belong to the declared geometry document.")
         boundary_names = [x.boundary_condition_name for x in self.regions
                           if x.boundary_condition_name]
         if len(boundary_names) != len(set(boundary_names)):
