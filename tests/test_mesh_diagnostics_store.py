@@ -80,7 +80,7 @@ class MeshDiagnosticsStoreTests(unittest.TestCase):
             with open(path, "wb") as stream:
                 stream.write(b"not-gzip")
             with self.assertRaisesRegex(ValueError, "corrupt or unreadable"):
-                read_mesh_diagnostics(path)
+                read_mesh_diagnostics(path, hashlib.sha256(b"not-gzip").hexdigest())
 
     def test_missing_sidecar_is_rejected(self):
         with self.assertRaises(FileNotFoundError):
