@@ -49,6 +49,7 @@ _UNITS = (
     UnitDefinition("bar", "pressure", 1e5),
     UnitDefinition("kg/m3", "density", 1.0),
     UnitDefinition("g/cm3", "density", 1e3),
+    UnitDefinition("1/s", "shear_rate", 1.0),
     UnitDefinition("Pa.s", "dynamic_viscosity", 1.0),
     UnitDefinition("mPa.s", "dynamic_viscosity", 1e-3),
     UnitDefinition("J", "energy", 1.0),
