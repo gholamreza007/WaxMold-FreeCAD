@@ -1445,7 +1445,8 @@ try:
     complete_plate_result = assess_bolted_plate_complete_limit_states(
         combined_result["per_bolt_combined"],
         120.0, 12.0, 10.5, 2, 25.0, 250.0, 400.0,
-        4000.0, 3000.0, 1200.0, 58.0, 78.5, 640.0, 800.0, 1.5)
+        4000.0, 3000.0, 1200.0, 58.0, 78.5, 640.0, 800.0,
+        18.0, 90.0, 400.0, 1.5)
     check(complete_plate_result["block_shear"]["design_screen_capacity_n"] > 0.0 and
           complete_plate_result["block_shear"]["utilization"] >= 0.0,
           "Complete plate assessment should calculate block-shear capacity and demand")
@@ -1453,9 +1454,12 @@ try:
           "Finite-width isolated-hole Kt should be within expected physical range")
     check(len(complete_plate_result["bolt_strength"]) == 4 and
           "bolt_tension_shear_interaction_screen" in complete_plate_result["checks"] and
-          "bolt_tensile_rupture_screen" in complete_plate_result["checks"],
+          "bolt_tensile_rupture_screen" in complete_plate_result["checks"] and
+          "thread_stripping_screen" in complete_plate_result["checks"] and
+          "plate_pullthrough_screen" in complete_plate_result["checks"] and
+          "washer_bearing_screen" in complete_plate_result["checks"],
           "Complete plate assessment should check every bolt for tension/shear interaction and rupture")
-    check(len(complete_plate_result["checks"]) == 8,
+    check(len(complete_plate_result["checks"]) == 11,
           "Complete plate assessment should expose seven distinct screening checks")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
