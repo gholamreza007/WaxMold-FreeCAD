@@ -40,6 +40,9 @@ class NodalL2ProjectionTests(unittest.TestCase):
         self.assertGreater(report.intersection_pair_count, 0)
         self.assertLessEqual(report.maximum_intersection_volume_relative_error, 1e-8)
         self.assertLess(report.relative_linear_residual, 1e-10)
+        self.assertLess(report.relative_l2_error_by_component[0], 1e-10)
+        self.assertLess(report.maximum_constrained_boundary_error, 1e-12)
+        self.assertEqual(report.overshoot_node_count, 0)
 
     def test_constant_field_is_preserved(self):
         base = self.dataset()
@@ -64,6 +67,7 @@ class NodalL2ProjectionTests(unittest.TestCase):
         source_values = {}
         for tag, (x,y,z) in source_nodes.items():
             source_values[tag] = (2.0 + 3*x - 4*y + 5*z,)
+        source_values[5] = (18.0,)  # continuous but non-affine piecewise-linear peak
         field = MshFieldDataset("NodeData", ("crossing",), (0.0,), (0,1,5), source_values)
         values, report = project_nodal_l2(
             field, [6], source_nodes, source_elements, target_nodes, target_elements,
@@ -71,6 +75,9 @@ class NodalL2ProjectionTests(unittest.TestCase):
         expected = 2.0 + 3*0.2 - 4*0.2 + 5*0.2
         self.assertAlmostEqual(values[6][0], expected, places=8)
         self.assertEqual(report.status, "consistent_l2_projection_completed")
+        self.assertGreater(report.relative_l2_error_by_component[0], 0.0)
+        self.assertGreater(report.maximum_nodal_projection_error, 0.0)
+        self.assertLess(report.maximum_constrained_boundary_error, 1e-10)
     def test_rejects_target_region_outside_source_coverage(self):
         source_nodes = {**self.nodes, 5:(0,0,-1), 6:(0.5,0,0)}
         source_elements = {10:(1,2,3,4), 11:(1,3,2,5)}
