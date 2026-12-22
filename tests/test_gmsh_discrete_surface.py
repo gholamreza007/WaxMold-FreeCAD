@@ -90,7 +90,7 @@ class GmshDiscreteSurfaceTests(unittest.TestCase):
         surface = dict(self.surface)
         surface["triangles"] = surface["triangles"][:-1]
         surface["connected_components"] = [[0, 1, 2]]
-        with self.assertRaisesRegex(ValueError, "closed consistently oriented"):
+        with self.assertRaisesRegex(ValueError, "closed 2-manifold"):
             self.adapter.import_surface(surface, self.coordinates)
 
     def test_rejects_inward_oriented_component(self):
