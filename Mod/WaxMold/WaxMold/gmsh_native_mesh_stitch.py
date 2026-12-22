@@ -17,6 +17,9 @@ from .mesh_geometry_quality import validate_tetrahedral_geometry
 from .tetrahedron_intersection import find_positive_volume_overlap_pairs
 from .mesh_surface_deviation import measure_symmetric_surface_deviation
 from .mesh_whole_audit import audit_whole_mesh_repair
+from .msh_field_data import (read_msh_field_data, merge_msh_field_data,
+                             replace_msh_field_sections)
+from .gmsh_mesh_artifact import read_tetra_mesh
 
 
 @dataclass(frozen=True)
@@ -41,6 +44,7 @@ class GmshNativeStitchReport:
     cad_surface_deviation: dict
     cad_deviation_limit: float
     whole_mesh_audit: dict
+    field_data_manifest: tuple
     physical_groups_before: tuple
     physical_groups_after: tuple
     status: str
@@ -68,6 +72,7 @@ class GmshNativeStitchReport:
             "cad_surface_deviation": self.cad_surface_deviation,
             "cad_deviation_limit": self.cad_deviation_limit,
             "whole_mesh_audit": self.whole_mesh_audit,
+            "field_data_manifest": [dict(x) for x in self.field_data_manifest],
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
             "status": self.status,
@@ -159,6 +164,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                      coordinate_unit="mm", minimum_replacement_volume=0.0,
                      maximum_replacement_aspect_ratio=None,
                      cad_surface_triangles=None, maximum_cad_deviation=None,
+                     field_data_provider=None,
                      session_factory=GmshModelSession,
                      connectivity_reader=None):
     """Replace one internal repair zone while preserving source model entities.
@@ -226,6 +232,11 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     if not interfaces or not interfaces.issubset(shell):
         raise ValueError("Every non-empty interface face must belong to the repair shell.")
 
+    source_field_datasets = read_msh_field_data(source_path)
+    if source_field_datasets and field_data_provider is None:
+        raise ValueError("Source mesh contains field data; explicit transfer provider required.")
+    if field_data_provider is not None and not callable(field_data_provider):
+        raise TypeError("field_data_provider must be callable.")
     replacement = _read_replacement(replacement_path)
     replacement_elements = replacement["elements"]
     replacement_nodes = replacement["nodes"]
@@ -259,6 +270,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     replacement_overlap_count = 0
     cad_deviation = None
     whole_mesh_audit = None
+    field_data_manifest = ()
     new_element_tags = []
     try:
         with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
