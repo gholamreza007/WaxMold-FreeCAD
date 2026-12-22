@@ -197,7 +197,16 @@ class MeshRepairBackend:
 
 
 class MeshRepairCoordinator:
-    """Execute a backend under artifact-integrity and evidence gates."""
+    """Execute a backend under immutable-source and independent-evidence gates."""
+
+    def __init__(self, connectivity_reader=None):
+        """Accept an independent parser returning {element_tag: node_tags}.
+
+        The reader must parse the written output artifact, not backend metadata.
+        """
+        if connectivity_reader is not None and not callable(connectivity_reader):
+            raise TypeError("connectivity_reader must be callable.")
+        self.connectivity_reader = connectivity_reader
 
     @staticmethod
     def _file_sha256(path):
@@ -208,18 +217,9 @@ class MeshRepairCoordinator:
                 digest.update(block)
         return digest.hexdigest()
 
-    def __init__(self, connectivity_reader=None):
-        """Use an independent parser for post-remesh artifact validation.
-
-        connectivity_reader(path) must return {element_tag: node_tag_sequence}
-        parsed from the output file, not from backend-supplied metadata.
-        """
-        if connectivity_reader is not None and not callable(connectivity_reader):
-            raise TypeError("connectivity_reader must be callable.")
-        self.connectivity_reader = connectivity_reader
-
     def execute(self, request, backend):
-        import os        if not isinstance(request, MeshRepairRequest):
+        import os
+        if not isinstance(request, MeshRepairRequest):
             raise TypeError("request must be MeshRepairRequest.")
         if not isinstance(backend, MeshRepairBackend):
             raise TypeError("backend must implement MeshRepairBackend.")
@@ -239,11 +239,11 @@ class MeshRepairCoordinator:
                 request.request_id, MeshRepairStatus.UNSUPPORTED,
                 source_before, backend.name, backend.version,
                 warnings=("Backend does not support this repair request.",),
-            )        try:
+            )
+        try:
             result = backend.repair(request)
         finally:
-            source_after = self._file_sha256(source_path)
-            if source_after != source_before:
+            if self._file_sha256(source_path) != source_before:
                 raise RuntimeError("Repair backend modified the immutable source mesh.")
         if not isinstance(result, MeshRepairResult):
             raise TypeError("Backend must return MeshRepairResult.")
@@ -251,10 +251,21 @@ class MeshRepairCoordinator:
             raise ValueError("Backend result request_id does not match request.")
         if result.source_mesh_checksum_sha256 != source_before:
             raise ValueError("Backend result references a different source mesh.")
+        if result.output_mesh_uri:
+            output_path = os.path.abspath(result.output_mesh_uri)
+            if output_path == source_path:
+                raise ValueError("Repair output must never overwrite the source mesh.")
+            if result.status in (MeshRepairStatus.REPAIRED_UNVALIDATED, MeshRepairStatus.VALIDATED):
+                if not os.path.isfile(output_path):
+                    raise FileNotFoundError(output_path)
+                actual_output = self._file_sha256(output_path)
+                if actual_output != result.output_mesh_checksum_sha256:
+                    raise ValueError("Output mesh checksum does not match backend result.")
         if result.status == MeshRepairStatus.VALIDATED:
             if self.connectivity_reader is None:
                 raise RuntimeError("Validated status requires an independent output connectivity reader.")
-            if result.boundary_deviation_maximum > request.maximum_boundary_deviation:                raise ValueError("Validated result exceeds requested boundary deviation.")
+            if result.boundary_deviation_maximum > request.maximum_boundary_deviation:
+                raise ValueError("Validated result exceeds requested boundary deviation.")
             expected_faces = {
                 tuple(sorted(face))
                 for zone in request.plan["zones"]
@@ -266,8 +277,7 @@ class MeshRepairCoordinator:
             if expected_faces != actual_faces:
                 raise ValueError("Validated result does not prove preservation of every protected interface face.")
             from .mesh_repair_validation import validate_replacement_region_boundary
-            independent_connectivity = self.connectivity_reader(
-                os.path.abspath(result.output_mesh_uri))
+            independent_connectivity = self.connectivity_reader(output_path)
             if not isinstance(independent_connectivity, dict):
                 raise TypeError("Independent connectivity reader must return an element mapping.")
             protected_faces = [
@@ -279,15 +289,4 @@ class MeshRepairCoordinator:
             if not independent_report.passed:
                 raise ValueError("Independent replacement-boundary validation failed: " +
                                  ", ".join(independent_report.warnings))
-        if result.output_mesh_uri:
-            output_path = os.path.abspath(result.output_mesh_uri)
-            if output_path == source_path:
-                raise ValueError("Repair output must never overwrite the source mesh.")
-            if result.status in (MeshRepairStatus.REPAIRED_UNVALIDATED,
-                                 MeshRepairStatus.VALIDATED):
-                if not os.path.isfile(output_path):
-                    raise FileNotFoundError(output_path)
-                actual_output = self._file_sha256(output_path)
-                if actual_output != result.output_mesh_checksum_sha256:
-                    raise ValueError("Output mesh checksum does not match backend result.")
         return result
