@@ -192,6 +192,13 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
             self.stitch()
         self.assertFalse(os.path.exists(self.output))
 
+    def test_rejects_unknown_coordinate_unit(self):
+        with self.assertRaisesRegex(ValueError, "coordinate length unit"):
+            stitch_with_gmsh(
+                self.gmsh, self.source, self.replacement, self.output,
+                [100], self.interfaces, self.shell, 1e-9,
+                coordinate_unit="furlong", session_factory=FakeSession)
+
     def test_rejects_output_overwrite(self):
         with open(self.output, "w", encoding="ascii") as stream:
             stream.write("occupied")
