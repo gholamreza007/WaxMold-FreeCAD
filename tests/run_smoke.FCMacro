@@ -71,6 +71,7 @@ from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
 from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,
                                              analyze_nonlinear_preloaded_bolt_joint)
 from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
+from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 
 
 def face_normal_z(face):
@@ -1387,6 +1388,24 @@ try:
     check(len(flexible_joint_loaded["maximum_surface_von_mises_location_mm"]) == 2 and
           len(flexible_joint_loaded["bending_moment_location_mm"]) == 2,
           "Flexible plate stress and moment results should include grid locations")
+
+    combined_positions_local = [(20.0, 20.0), (80.0, 20.0),
+                                (20.0, 60.0), (80.0, 60.0)]
+    combined_positions_world = [(x, y, 0.0) for x, y in combined_positions_local]
+    combined_joint = analyze_combined_slider_joint(
+        100.0, 80.0, 1.0, 20.0, 0.30, 20.0, 20.0,
+        combined_positions_local, combined_positions_world, (0.0, 0.0, 1.0),
+        (10000.0, 0.0, 60000.0), (0.0, 0.0, 0.0),
+        10000.0, 1000.0, 4000.0, 1000.0,
+        50.0, 40.0, 8, 8, 15)
+    check(len(combined_joint["per_bolt_combined"]) == 4 and
+          combined_joint["maximum_combined_force_resultant_n"] > 0.0,
+          "Combined joint report should provide axial and shear resultants for every bolt")
+    check(combined_joint["applied_wrench"]["normal_opening_load_n"] == 60000.0 and
+          combined_joint["elastic_bolt_group"]["maximum_bolt_resultant_n"] > 0.0,
+          "Combined joint should preserve normal load and resolve non-zero bolt shear")
+    check("decoupled" in combined_joint["limitations"].lower(),
+          "Combined joint report must disclose decoupled axial/contact and shear assumptions")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
