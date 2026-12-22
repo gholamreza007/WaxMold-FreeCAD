@@ -178,7 +178,8 @@ def simulate_feed_network_filling(
         maximum_steps=200000, continuity_tolerance=1e-8,
         minimum_front_fraction=1e-2, vent_paths_by_front=None,
         gas_dynamic_viscosity=None, gas_temperature=None,
-        gas_specific_gas_constant=None, vent_pressure_tolerance_Pa=1e-3,
+        gas_specific_gas_constant=None, gas_outlet_absolute_pressure=None,
+        vent_pressure_tolerance_Pa=1e-3,
         maximum_gas_coupling_iterations=50):
     """Advance wax fronts through a directed, vented feed network.
 
@@ -238,13 +239,19 @@ def simulate_feed_network_filling(
     if finite_venting:
         if set(vent_paths_by_front) != set(network.segments):
             raise ValueError("Vent-path map must cover every feed segment exactly.")
-        if any(not tuple(paths) or any(not isinstance(path, VentPath) for path in paths)
+        vent_paths_by_front = {
+            sid: tuple(paths) for sid, paths in vent_paths_by_front.items()}
+        if any(not paths or any(not isinstance(path, VentPath) for path in paths)
                for paths in vent_paths_by_front.values()):
             raise ValueError("Every feed segment requires one or more valid VentPath records.")
         if not isinstance(gas_dynamic_viscosity, Quantity) or gas_dynamic_viscosity.dimension != "dynamic_viscosity":
             raise TypeError("Finite venting requires gas dynamic viscosity.")
         if not isinstance(gas_temperature, Quantity) or gas_temperature.dimension != "temperature":
             raise TypeError("Finite venting requires absolute gas temperature.")
+        if not isinstance(gas_outlet_absolute_pressure, Quantity) or gas_outlet_absolute_pressure.dimension != "pressure":
+            raise TypeError("Finite venting requires explicit absolute outlet pressure.")
+        if gas_outlet_absolute_pressure.to("Pa").value <= 0:
+            raise ValueError("Gas outlet absolute pressure must be positive.")
         gas_r = float(gas_specific_gas_constant)
         if not math.isfinite(gas_r) or gas_r <= 0:
             raise ValueError("Finite venting requires a positive gas specific gas constant.")
@@ -343,9 +350,9 @@ def simulate_feed_network_filling(
                 gas_result = solve_isothermal_vent_network(
                     tuple(vent_paths_by_front[sid]),
                     Quantity(q_front, "m3/s"), gas_dynamic_viscosity,
-                    gas_temperature, gas_r, Quantity(ambient, "Pa"),
+                    gas_temperature, gas_r, gas_outlet_absolute_pressure,
                     pressure_tolerance_Pa=gas_tol)
-                target_pressures[sid] = gas_result.inlet_absolute_pressure_Pa
+                target_pressures[sid] = ambient + gas_result.inlet_gauge_pressure_Pa
             gas_iterations += 1
             pressure_error = max(
                 abs(target_pressures[sid] - front_pressures[sid])
@@ -360,11 +367,11 @@ def simulate_feed_network_filling(
                     gas_result = solve_isothermal_vent_network(
                         tuple(vent_paths_by_front[sid]),
                         Quantity(flows[sid], "m3/s"), gas_dynamic_viscosity,
-                        gas_temperature, gas_r, Quantity(ambient, "Pa"),
+                        gas_temperature, gas_r, gas_outlet_absolute_pressure,
                         pressure_tolerance_Pa=gas_tol)
                     verification_error = max(
                         verification_error,
-                        abs(gas_result.inlet_absolute_pressure_Pa -
+                        abs((ambient + gas_result.inlet_gauge_pressure_Pa) -
                             front_pressures[sid]))
                 if verification_error <= 2.0 * gas_tol:
                     break
@@ -519,6 +526,8 @@ def simulate_feed_network_filling(
             "gas_dynamic_viscosity": (
                 gas_dynamic_viscosity.to_dict() if finite_venting else None),
             "gas_temperature": gas_temperature.to_dict() if finite_venting else None,
+            "gas_outlet_absolute_pressure": (
+                gas_outlet_absolute_pressure.to_dict() if finite_venting else None),
             "gas_specific_gas_constant_J_kg_K": gas_r,
             "vent_pressure_tolerance_Pa": gas_tol,
             "maximum_gas_coupling_iterations": maximum_gas_coupling_iterations,
