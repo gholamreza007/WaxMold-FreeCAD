@@ -10,8 +10,7 @@ import os
 import json
 import shlex
 
-_SUPPORTED = ("NodeData", "ElementData")
-_UNSUPPORTED = ("ElementNodeData",)
+_SUPPORTED = ("NodeData", "ElementData", "ElementNodeData")
 
 @dataclass(frozen=True)
 class MshFieldDataset:
@@ -99,11 +98,26 @@ def read_msh_field_data(path):
                 values = {}
                 for row in body[cursor:]:
                     fields = row.split()
-                    if len(fields) != components + 1:
-                        raise ValueError("Malformed " + name + " data row.")
+                    if not fields:
+                        raise ValueError("Empty " + name + " data row.")
                     tag = int(fields[0])
-                    vector = tuple(float(v) for v in fields[1:])
-                    if tag <= 0 or tag in values or not all(math.isfinite(v) for v in vector):
+                    if name == "ElementNodeData":
+                        if len(fields) < 2:
+                            raise ValueError("Malformed ElementNodeData entry header.")
+                        node_count = int(fields[1])
+                        expected = 2 + node_count * components
+                        if node_count <= 0 or len(fields) != expected:
+                            raise ValueError("Malformed ElementNodeData nodal value count.")
+                        raw = tuple(float(v) for v in fields[2:])
+                        vector = tuple(tuple(raw[k:k + components])
+                                       for k in range(0, len(raw), components))
+                        finite_values = (v for item in vector for v in item)
+                    else:
+                        if len(fields) != components + 1:
+                            raise ValueError("Malformed " + name + " data row.")
+                        vector = tuple(float(v) for v in fields[1:])
+                        finite_values = iter(vector)
+                    if tag <= 0 or tag in values or not all(math.isfinite(v) for v in finite_values):
                         raise ValueError("Invalid or duplicate " + name + " field entry.")
                     values[tag] = vector
                 if len(values) != count:
@@ -118,10 +132,13 @@ def read_msh_field_data(path):
 
 def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_tags,
                          inserted_node_values=None, inserted_element_values=None,
-                         required_inserted_node_tags=(), required_inserted_element_tags=()):
+                         required_inserted_node_tags=(), required_inserted_element_tags=(),
+                         inserted_element_node_values=None,
+                         required_inserted_element_node_tags=()):
     """Copy retained data and require explicit values for all inserted entities."""
     inserted_node_values = inserted_node_values or {}
     inserted_element_values = inserted_element_values or {}
+    inserted_element_node_values = inserted_element_node_values or {}
     merged = []
     keys = [item.dataset_key for item in source_datasets]
     if len(set(keys)) != len(keys):
@@ -145,6 +162,10 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
             retained = set(int(v) for v in retained_node_tags)
             inserted_map = values_for(inserted_node_values, dataset, 'node')
             association = "node"
+        elif dataset.section == "ElementNodeData":
+            retained = set(int(v) for v in retained_element_tags)
+            inserted_map = values_for(inserted_element_node_values, dataset, "element-node")
+            association = "element-node"
         elif dataset.section == "ElementData":
             retained = set(int(v) for v in retained_element_tags)
             inserted_map = values_for(inserted_element_values, dataset, 'element')
@@ -154,14 +175,22 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
         values = {tag: vector for tag, vector in dataset.values.items() if tag in retained}
         required = set(int(v) for v in (
             required_inserted_node_tags if association == "node"
+            else required_inserted_element_node_tags if association == "element-node"
             else required_inserted_element_tags))
         supplied = {int(v) for v in inserted_map}
         if supplied != required:
             raise ValueError("Transferred {} tags for {!r} do not exactly cover newly created entities.".format(association, dataset.name))
         for raw_tag, raw_vector in inserted_map.items():
             tag = int(raw_tag)
-            vector = tuple(float(v) for v in raw_vector)
-            if tag <= 0 or len(vector) != dataset.component_count or not all(math.isfinite(v) for v in vector):
+            if association == "element-node":
+                vector = tuple(tuple(float(v) for v in row) for row in raw_vector)
+                valid = bool(vector) and all(
+                    len(row) == dataset.component_count and all(math.isfinite(v) for v in row)
+                    for row in vector)
+            else:
+                vector = tuple(float(v) for v in raw_vector)
+                valid = len(vector) == dataset.component_count and all(math.isfinite(v) for v in vector)
+            if tag <= 0 or not valid:
                 raise ValueError("Invalid transferred {} field value for {!r}.".format(association, dataset.name))
             if tag in values:
                 raise ValueError("Transferred field tag collides with retained data.")
@@ -177,7 +206,7 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
 
 
 def replace_msh_field_sections(path, datasets):
-    """Replace all NodeData/ElementData sections with validated merged data."""
+    """Replace supported MSH field sections with validated merged data."""
     path = os.fspath(path)
     with open(path, "r", encoding="ascii") as stream:
         lines = stream.read().splitlines()
@@ -206,7 +235,12 @@ def replace_msh_field_sections(path, datasets):
         output.append(str(len(dataset.integer_tags)))
         output.extend(str(v) for v in dataset.integer_tags)
         for tag, vector in sorted(dataset.values.items()):
-            output.append("{} {}".format(tag, " ".join("{:.17g}".format(v) for v in vector)))
+            if dataset.section == "ElementNodeData":
+                flattened = [value for node_vector in vector for value in node_vector]
+                output.append("{} {} {}".format(
+                    tag, len(vector), " ".join("{:.17g}".format(v) for v in flattened)))
+            else:
+                output.append("{} {}".format(tag, " ".join("{:.17g}".format(v) for v in vector)))
         output.append("$End" + dataset.section)
     temporary = path + ".fielddata.tmp"
     with open(temporary, "x", encoding="ascii", newline="\n") as stream:
