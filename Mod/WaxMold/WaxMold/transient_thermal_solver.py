@@ -502,8 +502,11 @@ class TransientThermalSolver:
             output_interval = output_interval.base_value if isinstance(output_interval, Quantity) else float(output_interval)
             if not math.isfinite(output_interval) or output_interval <= 0:
                 raise ValueError("Output interval must be finite and positive SI seconds.")
-        adaptive = bool(adaptive)
+        if not isinstance(adaptive, bool):
+            raise TypeError("adaptive must be a boolean.")
         if adaptive:
+            if minimum_time_step is None or maximum_time_step is None:
+                raise ValueError("Adaptive integration requires explicit minimum and maximum time steps.")
             minimum_time_step = (minimum_time_step.base_value if isinstance(minimum_time_step, Quantity)
                                  else float(minimum_time_step))
             maximum_time_step = (maximum_time_step.base_value if isinstance(maximum_time_step, Quantity)
@@ -512,10 +515,12 @@ class TransientThermalSolver:
                     or minimum_time_step <= 0.0 or maximum_time_step < minimum_time_step
                     or time_step < minimum_time_step or time_step > maximum_time_step):
                 raise ValueError("Adaptive time-step bounds must be finite and satisfy min <= initial <= max.")
-            absolute_temperature_tolerance = (
-                absolute_temperature_tolerance.base_value
-                if isinstance(absolute_temperature_tolerance, Quantity)
-                else float(absolute_temperature_tolerance))
+            if isinstance(absolute_temperature_tolerance, Quantity):
+                if absolute_temperature_tolerance.unit != "K":
+                    raise ValueError("Absolute adaptive temperature tolerance must use kelvin (K).")
+                absolute_temperature_tolerance = absolute_temperature_tolerance.base_value
+            else:
+                absolute_temperature_tolerance = float(absolute_temperature_tolerance)
             relative_temperature_tolerance = float(relative_temperature_tolerance)
             safety_factor = float(safety_factor)
             maximum_growth = float(maximum_growth)
@@ -523,7 +528,7 @@ class TransientThermalSolver:
             if (not math.isfinite(absolute_temperature_tolerance)
                     or absolute_temperature_tolerance < 0.0
                     or not math.isfinite(relative_temperature_tolerance)
-                    or relative_temperature_tolerance < 0.0
+                    or relative_temperature_tolerance < 0.0 or relative_temperature_tolerance > 1.0
                     or absolute_temperature_tolerance == 0.0 and relative_temperature_tolerance == 0.0):
                 raise ValueError("Adaptive temperature tolerances must be finite, non-negative and not both zero.")
             if not math.isfinite(safety_factor) or not 0.05 < safety_factor <= 1.0:
@@ -690,6 +695,10 @@ class TransientThermalSolver:
                 "time_steps": step_count, "accepted_steps": accepted_steps,
                 "rejected_steps": rejected_steps, "attempted_steps": attempted_steps,
                 "adaptive_time_stepping": adaptive,
+                "adaptive_error_norm": "maximum_scaled_nodal_temperature_difference" if adaptive else None,
+                "adaptive_controller": "bounded_safety_factor_inverse_square_root" if adaptive else None,
+                "adaptive_minimum_time_step_s": minimum_time_step if adaptive else None,
+                "adaptive_maximum_time_step_s": maximum_time_step if adaptive else None,
                 "time_step_history_s": time_step_history,
                 "time_error_history": error_history,
                 "snapshots": snapshots, "energy_balance": energy_history,
