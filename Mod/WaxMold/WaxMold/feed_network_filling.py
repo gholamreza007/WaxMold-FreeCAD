@@ -106,7 +106,8 @@ def _dry_path_to_vent(network, start_node, filled, vent_nodes):
 
 
 def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
-                           vent_nodes, ambient_pressure, resistances):
+                           vent_nodes, ambient_pressure, resistances, fractions,
+                           minimum_front_fraction):
     fixed = dict(inlet_pressures)
     fixed.update({node: ambient_pressure for node in vent_nodes if node in wet_nodes})
     unknown = sorted(node for node in wet_nodes if node not in fixed)
@@ -141,7 +142,7 @@ def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
         segment = network.segments[sid]
         # A partial segment terminates at a moving front exposed to vent pressure.
         add_link(segment.start_node_id, "__front__" + sid,
-                 resistances[sid] * max(1e-9, _solve_front_pressures.fractions[sid]),
+                 resistances[sid] * max(minimum_front_fraction, fractions[sid]),
                  fixed_b=ambient_pressure)
 
     solved = _solve_dense(matrix, rhs) if unknown else []
@@ -155,7 +156,7 @@ def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
     for sid in active:
         segment = network.segments[sid]
         resistance = resistances[sid] * max(
-            1e-9, _solve_front_pressures.fractions[sid])
+            minimum_front_fraction, fractions[sid])
         flows[sid] = ((pressures[segment.start_node_id] -
                        ambient_pressure) / resistance)
     return pressures, flows
@@ -165,7 +166,8 @@ def simulate_feed_network_filling(
         network, viscosity_model, segment_temperatures, density,
         inlet_pressures, vent_pressures, maximum_time_step_s=0.05,
         maximum_fraction_increment=0.1, minimum_time_step_s=1e-8,
-        maximum_steps=200000, continuity_tolerance=1e-8):
+        maximum_steps=200000, continuity_tolerance=1e-8,
+        minimum_front_fraction=1e-3):
     """Advance wax fronts through a directed, vented feed network.
 
     inlet_pressures and vent_pressures map node IDs to pressure Quantities.
@@ -207,6 +209,7 @@ def simulate_feed_network_filling(
     min_dt = float(minimum_time_step_s)
     fraction_step = float(maximum_fraction_increment)
     tolerance = float(continuity_tolerance)
+    front_floor = float(minimum_front_fraction)
     if not math.isfinite(max_dt) or max_dt <= 0:
         raise ValueError("maximum_time_step_s must be finite and positive.")
     if not math.isfinite(min_dt) or min_dt <= 0 or min_dt > max_dt:
@@ -215,9 +218,14 @@ def simulate_feed_network_filling(
         raise ValueError("maximum_fraction_increment must be in (0, 1].")
     if not math.isfinite(tolerance) or tolerance <= 0:
         raise ValueError("continuity_tolerance must be finite and positive.")
+    if not math.isfinite(front_floor) or not 0 < front_floor < 1:
+        raise ValueError("minimum_front_fraction must be in (0, 1).")
     if isinstance(maximum_steps, bool) or not isinstance(maximum_steps, int) or maximum_steps < 1:
         raise ValueError("maximum_steps must be a positive integer.")
     network.validate()
+    incoming_nodes = {segment.end_node_id for segment in network.segments.values()}
+    if set(inlets) & incoming_nodes:
+        raise ValueError("Inlet pressure nodes must be directed source nodes.")
     outgoing = _directed_order(network, set(inlets))
     if any(node not in network.nodes for node in vents):
         raise ValueError("Invalid vent node.")
@@ -284,7 +292,8 @@ def simulate_feed_network_filling(
                         network.segments[sid].name))
         _solve_front_pressures.fractions = fractions
         pressures, flows = _solve_front_pressures(
-            network, filled, active, wet_nodes, inlets, set(vents), ambient, resistances)
+            network, filled, active, wet_nodes, inlets, set(vents), ambient,
+            resistances, fractions, front_floor)
         for sid in filled:
             if flows[sid] < -tolerance:
                 raise ValueError(
@@ -296,7 +305,8 @@ def simulate_feed_network_filling(
                 "One or more active wax fronts have no positive advancing flow.")
         dt = min(
             max_dt,
-            min(fraction_step * volumes[sid] / front_flows[sid]
+            min(min(fraction_step, 1.0 - fractions[sid]) *
+                volumes[sid] / front_flows[sid]
                 for sid in active))
         if dt < min_dt:
             raise RuntimeError(
