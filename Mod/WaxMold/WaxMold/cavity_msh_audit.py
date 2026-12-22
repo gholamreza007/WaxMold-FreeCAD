@@ -20,8 +20,6 @@ def audit_cavity_regions_from_msh(cad_region_volumes_m3, msh_path,
         raise ValueError("An explicit physical-name-to-CAD-region mapping is required.")
     if set(physical_name_to_cad_region.values()) != set(cad_region_volumes_m3):
         raise ValueError("Physical-name mapping must cover every CAD region exactly.")
-    if len(set(physical_name_to_cad_region.values())) != len(physical_name_to_cad_region):
-        raise ValueError("Each physical name must map to a unique CAD region.")
     regions = (region_reader or GmshMshRegionReader())(msh_path)
     connectivity = (connectivity_reader or GmshMshConnectivityReader())(msh_path)
     coordinates = (node_reader or GmshMshNodeCoordinateReader(coordinate_unit))(msh_path)
