@@ -343,6 +343,32 @@ class TransientThermalSolverTests(unittest.TestCase):
             result["snapshots"],result["snapshots"][1:])))
         self.assertTrue(all(item["accepted"] for item in result["time_error_history"]))
 
+    def test_adaptive_output_at_half_step_uses_computed_half_step_state(self):
+        h,k=material(); coords,cells=mesh()
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(400,"K") for n in coords},
+            {(1,2,3):ThermalBoundary(ThermalBoundaryKind.CONVECTION,
+                heat_transfer_coefficient=Quantity(1000,"W/(m2.K)"),
+                ambient_temperature=Quantity(300,"K"))})
+        original=solver._advance_step
+        calls=[]
+        def capture(old,dt,fixed):
+            state,stats=original(old,dt,fixed)
+            calls.append((dt,list(state)))
+            return state,stats
+        solver._advance_step=capture
+        result=solver.solve(Quantity(0.05,"s"),Quantity(0.05,"s"),
+            output_interval=Quantity(0.025,"s"),adaptive=True,
+            minimum_time_step=Quantity(0.001,"s"),maximum_time_step=Quantity(0.05,"s"),
+            absolute_temperature_tolerance=Quantity(1.0,"K"),
+            relative_temperature_tolerance=0.0)
+        midpoint=next(item for item in result["snapshots"] if abs(item["time_s"]-0.025)<1e-12)
+        # The accepted macro-step is evaluated as full, first half, second half.
+        self.assertGreaterEqual(len(calls),3)
+        expected=dict(zip(solver.node_tags,calls[1][1]))
+        self.assertEqual(midpoint["temperatures_K"],expected)
+        self.assertFalse(midpoint["interpolated_between_accepted_steps"])
+
     def test_adaptive_uniform_adiabatic_state_is_conserved_while_step_grows(self):
         h,k=material(); coords,cells=mesh()
         solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
