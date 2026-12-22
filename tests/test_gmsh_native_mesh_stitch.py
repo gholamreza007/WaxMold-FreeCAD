@@ -226,6 +226,39 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
                 minimum_replacement_volume=0.2,
                 session_factory=FakeSession)
         self.assertFalse(os.path.exists(self.output))
+    def _source_external_surface(self, z_offset=0.0):
+        local = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3))
+        incidence = {}
+        for cell in self.elements.values():
+            for indices in local:
+                face = tuple(cell[i] for i in indices)
+                incidence.setdefault(tuple(sorted(face)), []).append(face)
+        result = []
+        for owners in incidence.values():
+            if len(owners) == 1:
+                result.append(tuple(
+                    (self.nodes[tag][0], self.nodes[tag][1], self.nodes[tag][2] + z_offset)
+                    for tag in owners[0]))
+        return result
+
+    def test_measures_global_cad_surface_deviation(self):
+        report = stitch_with_gmsh(
+            self.gmsh, self.source, self.replacement, self.output,
+            [100], self.interfaces, self.shell, 1e-9,
+            cad_surface_triangles=self._source_external_surface(),
+            maximum_cad_deviation=0.0, session_factory=FakeSession)
+        self.assertIsNotNone(report.cad_surface_deviation)
+        self.assertEqual(report.cad_surface_deviation["symmetric_sampled_maximum"], 0.0)
+        self.assertTrue(report.cad_surface_deviation["passed"])
+
+    def test_rejects_global_cad_surface_deviation_over_limit(self):
+        with self.assertRaisesRegex(ValueError, "exceeds CAD deviation limit"):
+            stitch_with_gmsh(
+                self.gmsh, self.source, self.replacement, self.output,
+                [100], self.interfaces, self.shell, 1e-9,
+                cad_surface_triangles=self._source_external_surface(0.2),
+                maximum_cad_deviation=0.05, session_factory=FakeSession)
+        self.assertFalse(os.path.exists(self.output))
     def test_rejects_unknown_coordinate_unit(self):
         with self.assertRaisesRegex(ValueError, "coordinate length unit"):
             stitch_with_gmsh(
