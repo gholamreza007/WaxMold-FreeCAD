@@ -186,13 +186,17 @@ def assess_bolted_plate_complete_limit_states(
     local_yield_util = local_elastic / (fy / factor)
     bolt_items = []
     max_bolt_interaction = 0.0
+    max_bolt_rupture_utilization = 0.0
     for index, item in enumerate(bolt_results):
         tension = float(item["axial_tension_n"])
         shear = float(item["shear_resultant_n"])
         tensile_stress = tension / at
         shear_stress = shear / av
         tensile_allowable = bolt_fy / factor
+        tensile_rupture_allowable = bolt_fu / factor
         shear_allowable = 0.6 * bolt_fy / factor
+        rupture_utilization = tensile_stress / tensile_rupture_allowable
+        max_bolt_rupture_utilization = max(max_bolt_rupture_utilization, rupture_utilization)
         interaction = (tensile_stress / tensile_allowable) ** 2 + (shear_stress / shear_allowable) ** 2
         max_bolt_interaction = max(max_bolt_interaction, interaction)
         bolt_items.append({
@@ -201,6 +205,8 @@ def assess_bolted_plate_complete_limit_states(
             "tensile_stress_mpa": tensile_stress,
             "shear_stress_mpa": shear_stress,
             "tensile_allowable_mpa": tensile_allowable,
+            "tensile_rupture_allowable_mpa": tensile_rupture_allowable,
+            "tensile_rupture_utilization": rupture_utilization,
             "shear_allowable_mpa": shear_allowable,
             "quadratic_interaction": interaction,
             "interaction_pass": interaction <= 1.0
@@ -208,7 +214,8 @@ def assess_bolted_plate_complete_limit_states(
     extended_checks = {
         "block_shear_screen": block_util <= 1.0,
         "finite_width_hole_elastic_yield_screen": local_yield_util <= 1.0,
-        "bolt_tension_shear_interaction_screen": max_bolt_interaction <= 1.0
+        "bolt_tension_shear_interaction_screen": max_bolt_interaction <= 1.0,
+        "bolt_tensile_rupture_screen": max_bolt_rupture_utilization <= 1.0
     }
     checks = dict(base["checks"])
     checks.update(extended_checks)
@@ -236,6 +243,7 @@ def assess_bolted_plate_complete_limit_states(
                           "ultimate_strength_mpa": bolt_fu},
         "bolt_strength": bolt_items,
         "maximum_bolt_tension_shear_interaction": max_bolt_interaction,
+        "maximum_bolt_tensile_rupture_utilization": max_bolt_rupture_utilization,
         "checks": checks,
         "overall_status": "PASS_SCREENING" if all(checks.values()) else "REVIEW_REQUIRED",
         "limitations": base["limitations"] + (
