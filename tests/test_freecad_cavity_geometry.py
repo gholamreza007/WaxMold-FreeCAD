@@ -190,6 +190,25 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
                 net=net, connection_points={"Cavity": (0, 0, 101)},
                 connection_tolerance=Quantity(0.1, "mm"))
 
+    def test_connection_verification_converts_feed_network_coordinate_units(self):
+        a = FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet")
+        b = FeedNode("Gate", (0, 0, 100.0 / 25.4), node_id="B")
+        section = FeedCrossSection(
+            "circular", {"diameter": Quantity(10, "mm")})
+        segment = FeedSegment(
+            "Runner", "runner", "A", "B",
+            [(0, 0, 0), (0, 0, 100.0 / 25.4)], [section],
+            coordinate_unit="in")
+        inch_network = FeedNetwork(
+            "Inch network", [a, b], [segment], coordinate_unit="in")
+        manifest = self.extract(
+            net=inch_network,
+            connection_points={"Cavity": (0, 0, 100)},
+            connection_tolerance=Quantity(0.01, "mm"))
+        self.assertEqual(
+            manifest.validate_against_feed_network(inch_network)[
+                "spatially_verified_region_count"], 1)
+
     def test_connection_point_and_tolerance_must_be_supplied_together(self):
         with self.assertRaisesRegex(ValueError, "must be supplied together"):
             self.extract(connection_points={"Cavity": (0, 0, 100)})
