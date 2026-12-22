@@ -27,6 +27,8 @@ from .slider_assembly_stiffness import (assess_slider_assembly_stiffness, create
 from .slider_assembly_stiffness import (analyze_bushing_support_rigidity, create_slider_support_rigidity_object)
 from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonlinear_preloaded_bolt_joint,
                                    create_preloaded_joint_assessment_object)
+from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
+                                    create_flexible_joint_assessment_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
@@ -4603,3 +4605,139 @@ class AnalyzeCoupledSliderPlateBoltCommand:
 
 Gui.addCommand("WaxMold_AnalyzeCoupledSliderPlateBolt",
                AnalyzeCoupledSliderPlateBoltCommand())
+
+
+class AnalyzeFlexiblePreloadedJointCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Flexible Preloaded Joint Contact",
+            "ToolTip": "Couple nonlinear bolt/member contact with flexible support-plate bending",
+            "Pixmap": os.path.join(_ICON_DIR, "slider.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return (App.ActiveDocument is not None and
+                any(hasattr(obj, "GuideAxis") for obj in selected) and
+                any(obj is not None and hasattr(obj, "Shape") and
+                    not obj.Shape.isNull() for obj in selected))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            guide = next((obj for obj in selected if hasattr(obj, "GuideAxis")), None)
+            plate = next((obj for obj in selected
+                          if obj is not guide and hasattr(obj, "Shape") and
+                          not obj.Shape.isNull()), None)
+            if guide is None or plate is None:
+                raise ValueError("Select a slider guide layout and its support/carriage plate.")
+            normal = App.Vector(guide.GuideAxis.x, guide.GuideAxis.y, guide.GuideAxis.z)
+            if normal.Length <= 1e-12:
+                raise ValueError("Guide axis cannot define the plate normal.")
+            normal.normalize()
+            trial = App.Vector(1, 0, 0) if abs(normal.x) < 0.8 else App.Vector(0, 1, 0)
+            axis_u = trial - normal * trial.dot(normal)
+            axis_u.normalize()
+            axis_v = normal.cross(axis_u)
+            center = plate.Shape.BoundBox.Center
+            vertices = list(plate.Shape.Vertexes)
+            if not vertices:
+                raise ValueError("Selected plate has no accessible vertices.")
+            us = [(v.Point-center).dot(axis_u) for v in vertices]
+            vs = [(v.Point-center).dot(axis_v) for v in vertices]
+            ns = [(v.Point-center).dot(normal) for v in vertices]
+            lx, ly, thickness = max(us)-min(us), max(vs)-min(vs), max(ns)-min(ns)
+            specs = [
+                ("Effective plate X span (mm):", lx, 0.001, 1e9, 3),
+                ("Effective plate Y span (mm):", ly, 0.001, 1e9, 3),
+                ("Plate thickness (mm):", thickness, 0.001, 1e6, 3),
+                ("Elastic modulus (GPa):", 200.0, 0.001, 1e6, 3),
+                ("Poisson ratio:", 0.30, 0.001, 0.499, 4),
+                ("Separating load (N):", 1000.0, -1e12, 1e12, 3),
+                ("Load patch X width (mm):", max(0.1, lx*0.2), 0.001, 1e9, 3),
+                ("Load patch Y width (mm):", max(0.1, ly*0.2), 0.001, 1e9, 3),
+                ("Patch center X from plate edge (mm):", lx*0.5, 0.0, 1e9, 3),
+                ("Patch center Y from plate edge (mm):", ly*0.5, 0.0, 1e9, 3),
+                ("Bolt pattern width X (mm):", lx*0.7, 0.001, max(lx, 0.002), 3),
+                ("Bolt pattern height Y (mm):", ly*0.7, 0.001, max(ly, 0.002), 3),
+                ("Preload per bolt (N):", 10000.0, 0.001, 1e12, 3),
+                ("Bolt axial stiffness per bolt (N/mm):", 50000.0, 0.001, 1e12, 3),
+                ("Member compression stiffness per bolt (N/mm):", 200000.0, 0.001, 1e12, 3),
+            ]
+            values = []
+            for label, default, minimum, maximum, decimals in specs:
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Flexible joint contact", label,
+                    default, minimum, maximum, decimals)
+                if not ok:
+                    return
+                values.append(value)
+            columns, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Flexible joint", "Bolt columns:", 2, 1, 2147483647, 1)
+            if not ok:
+                return
+            rows, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Flexible joint", "Bolt rows:", 2, 1, 2147483647, 1)
+            if not ok:
+                return
+            if columns*rows < 1 or values[10] >= values[0] or values[11] >= values[1]:
+                raise ValueError("Bolt pattern dimensions must be smaller than plate dimensions.")
+            bolt_positions = [
+                (values[0]*0.5+(col/float(max(columns-1, 1))-0.5)*values[10],
+                 values[1]*0.5+(row/float(max(rows-1, 1))-0.5)*values[11])
+                for row in range(rows) for col in range(columns)]
+            terms_x, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Flexible joint", "Navier modes along X:", 12, 1, 2147483647, 1)
+            if not ok:
+                return
+            terms_y, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Flexible joint", "Navier modes along Y:", 12, 1, 2147483647, 1)
+            if not ok:
+                return
+            grid, ok = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Flexible joint", "Deflection grid points per axis:", 31, 3, 2147483647, 1)
+            if not ok:
+                return
+            result = analyze_flexible_preloaded_joint(
+                values[0], values[1], values[2], values[3], values[4],
+                values[5], values[6], values[7], bolt_positions,
+                values[12], values[13], values[14], values[8], values[9],
+                terms_x, terms_y, grid)
+            obj = create_flexible_joint_assessment_object(
+                App.ActiveDocument, guide, plate, result)
+            report = [
+                "NONLINEAR FLEXIBLE PLATE + PRELOADED JOINT CONTACT",
+                "Plate: {}; effective X/Y/thickness: {:.3f}/{:.3f}/{:.3f} mm".format(
+                    plate.Label, values[0], values[1], values[2]),
+                "Load: {:.3f} N; bolts: {}; pattern: {} × {}".format(
+                    values[5], len(bolt_positions), columns, rows),
+                "Preload/bolt stiffness/member stiffness: {:.2f}/{:.2f}/{:.2f}".format(
+                    values[12], values[13], values[14]),
+                "Navier modes: {} × {}; grid: {} × {}".format(terms_x, terms_y, grid, grid),
+                "",
+                "Maximum absolute plate deflection: {:.6f} mm".format(
+                    result["maximum_absolute_deflection_mm"]),
+                "Separated contact indices: {}".format(
+                    result["separated_bolt_indices"] or "None"),
+                "First separation load factor: {}".format(
+                    result["first_separation_load_factor"]),
+                "Equilibrium residual: {:.6e}; Newton iterations: {}".format(
+                    result["generalized_equilibrium_residual_max"],
+                    result["newton_iterations"]),
+                "Assessment object: {}".format(obj.Name),
+                result["limitations"]
+            ]
+            for item in result["bolt_results"]:
+                report.append(
+                    "Bolt {}: opening {:.6f} mm; tension {:.2f} N; clamp {:.2f} N; {}".format(
+                        item["index"], item["plate_opening_mm"], item["bolt_tension_n"],
+                        item["member_clamp_n"],
+                        "SEPARATED" if item["separated"] else "contact"))
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Flexible joint contact", "\n".join(report))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Flexible joint contact", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeFlexiblePreloadedJoint",
+               AnalyzeFlexiblePreloadedJointCommand())
