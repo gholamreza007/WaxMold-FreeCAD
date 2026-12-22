@@ -108,6 +108,13 @@ try:
           "All mold stock shape families must have positive volume")
     check(len(_make_stock_local("polygonal", stock_bounds, polygon_sides=12).Solids) == 1,
           "Polygonal stock must support user-selected side counts")
+    custom_stock_obj = doc.addObject("Part::Feature", "TestCustomMoldStock")
+    custom_stock_obj.Shape = Part.makeBox(60.0, 40.0, 60.0,
+                                          App.Vector(-30.0, -20.0, -10.0))
+    custom_stock_shape = _make_stock_local(
+        "custom", stock_bounds, custom_stock=custom_stock_obj)
+    check(custom_stock_shape.isValid() and len(custom_stock_shape.Solids) == 1,
+          "User-supplied custom stock must be accepted as one valid solid")
 
     # Pairwise hardware checker: overlapping components must be reported,
     # and a required clearance larger than the measured gap must be flagged.
