@@ -143,6 +143,22 @@ class GmshSurfaceRegionTests(unittest.TestCase):
                 data,[self.interface()],
                 {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},"m")
 
+    def test_rejects_duplicate_surface_triangle(self):
+        payload=MSH22.replace(
+            "$Elements\\n4\\n101 2 2 11 31 1 2 3",
+            "$Elements\\n5\\n101 2 2 11 31 1 2 3")
+        payload=payload.replace(
+            "102 2 2 12 32 5 6 7",
+            "103 2 2 11 31 1 2 3\\n102 2 2 12 32 5 6 7")
+        with self.assertRaisesRegex(ValueError,"duplicate or invalid triangles"):
+            self.load(payload)
+
+    def test_rejects_duplicate_element_tag(self):
+        payload=MSH22.replace("102 2 2 12 32 5 6 7",
+                              "101 2 2 12 32 5 6 7")
+        with self.assertRaisesRegex(ValueError,"duplicate MSH element tag"):
+            self.load(payload)
+
     def test_rejects_missing_surface_group(self):
         data=self.load()
         with self.assertRaisesRegex(ValueError,"absent"):
