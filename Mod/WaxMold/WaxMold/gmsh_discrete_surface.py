@@ -134,21 +134,12 @@ class GmshDiscreteSurfaceAdapter:
                 ) / 6.0
                 for start, end in ((a, b), (b, c), (c, a)):
                     edge_owners.setdefault(tuple(sorted((start, end))), []).append(
-                        (start, end))
+                        (face_index, start, end))
             for owners in edge_owners.values():
-                first, second = owners
-                adjacency_face_a = next(
-                    index for index in component
-                    if set(faces[index]).issuperset(set(first)) and
-                    set(first).issubset(set(faces[index]))
-                )
-                adjacency_face_b = next(
-                    index for index in component
-                    if set(faces[index]).issuperset(set(second)) and
-                    set(second).issubset(set(faces[index]))
-                )
-                adjacency[adjacency_face_a].add(adjacency_face_b)
-                adjacency[adjacency_face_b].add(adjacency_face_a)
+                if len(owners) == 2:
+                    face_a, face_b = owners[0][0], owners[1][0]
+                    adjacency[face_a].add(face_b)
+                    adjacency[face_b].add(face_a)
             reached = set()
             pending = [component[0]]
             while pending:
@@ -161,7 +152,7 @@ class GmshDiscreteSurfaceAdapter:
                 raise ValueError("Declared connected component is not edge-connected.")
             invalid_edges = [
                 edge for edge, owners in edge_owners.items()
-                if len(owners) != 2 or owners[0] != owners[1][::-1]
+                if len(owners) != 2 or owners[0][1:] != owners[1][1:][::-1]
             ]
             if invalid_edges:
                 raise ValueError(
