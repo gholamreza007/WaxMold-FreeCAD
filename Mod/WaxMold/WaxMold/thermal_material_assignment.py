@@ -113,3 +113,41 @@ def resolve_element_material_assignments(request, element_geometry_tags,
          "material_region_overrides": len(overrides),
          "primary_material_element_count": primary_count,
          "material_definition_count": len(used_definitions)})
+
+
+
+def resolve_element_geometry_regions_from_msh(region_metadata, physical_region_map,
+                                               require_single_physical_region=True):
+    """Translate MSH physical-group ownership into explicit thermal geometry tags.
+
+    physical_region_map maps exact Physical Group names to geometry_tag identifiers
+    used by ThermalMaterialRegion. It deliberately refuses unnamed or ambiguous
+    physical ownership instead of guessing from Gmsh entity numbers.
+    """
+    if not isinstance(region_metadata, dict) or not region_metadata:
+        raise ValueError("Non-empty MSH tetrahedron region metadata is required.")
+    if not isinstance(physical_region_map, dict) or not physical_region_map:
+        raise ValueError("An explicit physical-name to thermal-region mapping is required.")
+    normalized_map = {}
+    for name, geometry_tag in physical_region_map.items():
+        if not str(name).strip() or not str(geometry_tag).strip():
+            raise ValueError("Physical names and thermal geometry tags must be non-empty.")
+        normalized_map[str(name)] = str(geometry_tag)
+    result = {}
+    for raw_element_tag, metadata in region_metadata.items():
+        if isinstance(raw_element_tag, bool) or int(raw_element_tag) != raw_element_tag or int(raw_element_tag) <= 0:
+            raise ValueError("MSH element tags must be positive integers.")
+        if not isinstance(metadata, dict) or metadata.get("dimension") != 3:
+            raise ValueError("Thermal material assignment requires 3D tetrahedron metadata.")
+        names = tuple(metadata.get("physical_names", ()))
+        if not names:
+            raise ValueError("Tetrahedron {} has no named physical volume group.".format(raw_element_tag))
+        mapped = {normalized_map[name] for name in names if name in normalized_map}
+        if not mapped:
+            raise ValueError("Tetrahedron {} has no mapped thermal physical region.".format(raw_element_tag))
+        if require_single_physical_region and len(mapped) != 1:
+            raise ValueError("Tetrahedron {} belongs to multiple thermal geometry regions.".format(raw_element_tag))
+        if len(mapped) > 1:
+            raise ValueError("Multiple physical regions per tetrahedron are not supported.")
+        result[int(raw_element_tag)] = next(iter(mapped))
+    return result
