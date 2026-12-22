@@ -10,6 +10,7 @@ if ROOT not in sys.path:
 
 from WaxMold.tetrahedron_intersection import (
     tetrahedra_overlap_positive_volume, tetrahedron_aabb, aabb_may_overlap,
+    find_positive_volume_overlap_pairs,
 )
 
 
@@ -50,6 +51,22 @@ class TetrahedronIntersectionTests(unittest.TestCase):
                  (0.1, 0.2, 0.1), (0.1, 0.1, 0.2))
         inner = tuple((x + shift, y + shift, z + shift) for x, y, z in inner)
         self.assertTrue(tetrahedra_overlap_positive_volume(first, inner))
+
+    def test_sweep_line_finds_cross_set_overlap(self):
+        inner = ((0.1, 0.1, 0.1), (0.2, 0.1, 0.1),
+                 (0.1, 0.2, 0.1), (0.1, 0.1, 0.2))
+        far = tuple((x + 3, y, z) for x, y, z in self.base)
+        pairs = find_positive_volume_overlap_pairs(
+            {10: self.base}, {20: inner, 21: far})
+        self.assertEqual(pairs, ((10, 20),))
+
+    def test_sweep_line_self_scan_returns_unique_pairs(self):
+        inner = ((0.1, 0.1, 0.1), (0.2, 0.1, 0.1),
+                 (0.1, 0.2, 0.1), (0.1, 0.1, 0.2))
+        far = tuple((x + 3, y, z) for x, y, z in self.base)
+        pairs = find_positive_volume_overlap_pairs(
+            {30: self.base, 10: inner, 50: far})
+        self.assertEqual(pairs, ((10, 30),))
 
     def test_aabb_pruning(self):
         first = tetrahedron_aabb(self.base)
