@@ -15,10 +15,10 @@ $EndPhysicalNames
 $Nodes
 5
 1 0 0 0
-2 1000 0 0
-3 0 1000 0
-4 0 0 1000
-5 2000 2000 2000
+2 1 0 0
+3 0 1 0
+4 0 0 1
+5 2 2 2
 $EndNodes
 $Elements
 2
