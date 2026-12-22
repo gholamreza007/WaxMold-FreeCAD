@@ -13,6 +13,7 @@ from .feed_network import FeedNetwork
 from .feed_network_flow import _segment_geometry, _solve_dense
 from .units import Quantity
 from .wax_rheology import RheologyModelType
+from .gas_venting import VentPath, solve_isothermal_vent_network
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,8 @@ class FeedNetworkFillingResult:
     warnings: tuple
     assumptions: tuple
     provenance: dict
+    front_gas_pressures_Pa: dict
+    gas_coupling_iterations: int
 
     def to_dict(self):
         return {
@@ -52,6 +55,8 @@ class FeedNetworkFillingResult:
             "warnings": list(self.warnings),
             "assumptions": list(self.assumptions),
             "provenance": dict(self.provenance),
+            "front_gas_pressures_Pa": dict(self.front_gas_pressures_Pa),
+            "gas_coupling_iterations": self.gas_coupling_iterations,
             "evidence": "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd",
         }
 
@@ -111,7 +116,7 @@ def _dry_path_to_vent(network, start_node, filled, vent_nodes, front_segment_id)
 
 def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
                            vent_nodes, ambient_pressure, resistances, fractions,
-                           minimum_front_fraction):
+                           minimum_front_fraction, front_pressures):
     fixed = dict(inlet_pressures)
     fixed.update({node: ambient_pressure for node in vent_nodes if node in wet_nodes})
     unknown = sorted(node for node in wet_nodes if node not in fixed)
@@ -147,7 +152,7 @@ def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
         # A partial segment terminates at a moving front exposed to vent pressure.
         add_link(segment.start_node_id, "__front__" + sid,
                  resistances[sid] * max(minimum_front_fraction, fractions[sid]),
-                 fixed_b=ambient_pressure)
+                 fixed_b=front_pressures[sid])
 
     solved = _solve_dense(matrix, rhs) if unknown else []
     pressures = dict(fixed)
@@ -162,7 +167,7 @@ def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
         resistance = resistances[sid] * max(
             minimum_front_fraction, fractions[sid])
         flows[sid] = ((pressures[segment.start_node_id] -
-                       ambient_pressure) / resistance)
+                       front_pressures[sid]) / resistance)
     return pressures, flows
 
 
@@ -171,7 +176,10 @@ def simulate_feed_network_filling(
         inlet_pressures, vent_pressures, maximum_time_step_s=0.05,
         maximum_fraction_increment=0.1, minimum_time_step_s=1e-8,
         maximum_steps=200000, continuity_tolerance=1e-8,
-        minimum_front_fraction=1e-2):
+        minimum_front_fraction=1e-2, vent_paths_by_front=None,
+        gas_dynamic_viscosity=None, gas_temperature=None,
+        gas_specific_gas_constant=None, vent_pressure_tolerance_Pa=1e-3,
+        maximum_gas_coupling_iterations=50):
     """Advance wax fronts through a directed, vented feed network.
 
     inlet_pressures and vent_pressures map node IDs to pressure Quantities.
@@ -226,6 +234,27 @@ def simulate_feed_network_filling(
         raise ValueError("minimum_front_fraction must be in (0, 1).")
     if isinstance(maximum_steps, bool) or not isinstance(maximum_steps, int) or maximum_steps < 1:
         raise ValueError("maximum_steps must be a positive integer.")
+    finite_venting = vent_paths_by_front is not None
+    if finite_venting:
+        if set(vent_paths_by_front) != set(network.segments):
+            raise ValueError("Vent-path map must cover every feed segment exactly.")
+        if any(not tuple(paths) or any(not isinstance(path, VentPath) for path in paths)
+               for paths in vent_paths_by_front.values()):
+            raise ValueError("Every feed segment requires one or more valid VentPath records.")
+        if not isinstance(gas_dynamic_viscosity, Quantity) or gas_dynamic_viscosity.dimension != "dynamic_viscosity":
+            raise TypeError("Finite venting requires gas dynamic viscosity.")
+        if not isinstance(gas_temperature, Quantity) or gas_temperature.dimension != "temperature":
+            raise TypeError("Finite venting requires absolute gas temperature.")
+        gas_r = float(gas_specific_gas_constant)
+        if not math.isfinite(gas_r) or gas_r <= 0:
+            raise ValueError("Finite venting requires a positive gas specific gas constant.")
+        gas_tol = float(vent_pressure_tolerance_Pa)
+        if not math.isfinite(gas_tol) or gas_tol <= 0:
+            raise ValueError("vent_pressure_tolerance_Pa must be finite and positive.")
+        if isinstance(maximum_gas_coupling_iterations, bool) or not isinstance(maximum_gas_coupling_iterations, int) or maximum_gas_coupling_iterations < 1:
+            raise ValueError("maximum_gas_coupling_iterations must be a positive integer.")
+    else:
+        gas_r, gas_tol, maximum_gas_coupling_iterations = None, None, 0
     network.validate()
     outgoing = _directed_order(network, set(inlets))
     incoming_nodes = {segment.end_node_id for segment in network.segments.values()}
@@ -243,7 +272,7 @@ def simulate_feed_network_filling(
     warnings = [
         "Quasi-steady laminar pressure is solved at each front-advance step; fluid inertia and water-hammer effects are omitted.",
         "Each active wax front is assumed to have negligible-resistance communication with a declared vent; gas pressure is uniform and fixed.",
-        "Air compression, finite vent resistance, air traps, gas dissolution and back-pressure dynamics are not modelled.",
+        "Air compression and finite vent resistance are omitted unless explicit per-front vent paths and gas properties are supplied; air traps and gas dissolution remain outside scope.",
         "The model fills only the supplied feed-network segments; it does not include the mold cavity unless cavity passages are explicitly represented as segments.",
         "Circular constant-section segment resistance is exact for fully developed laminar flow; tapered and non-circular resistance uses a hydraulic-diameter approximation.",
     ]
@@ -274,6 +303,8 @@ def simulate_feed_network_filling(
     last_pressures = dict(inlets)
     last_flows = {}
     last_reynolds = {}
+    last_front_gas_pressures = {}
+    maximum_observed_gas_iterations = 0
     steps = 0
 
     while len(filled) < len(network.segments):
@@ -295,9 +326,57 @@ def simulate_feed_network_filling(
                     "Air ahead of front in segment {!r} has no declared vent path; "
                     "gas compression is not modelled.".format(
                         network.segments[sid].name))
-        pressures, flows = _solve_front_pressures(
-            network, filled, active, wet_nodes, inlets, set(vents), ambient,
-            resistances, fractions, front_floor)
+        front_pressures = {sid: ambient for sid in active}
+        gas_iterations = 0
+        while True:
+            pressures, flows = _solve_front_pressures(
+                network, filled, active, wet_nodes, inlets, set(vents), ambient,
+                resistances, fractions, front_floor, front_pressures)
+            if not finite_venting:
+                break
+            target_pressures = {}
+            for sid in active:
+                q_front = flows[sid]
+                if not math.isfinite(q_front) or q_front <= 0:
+                    raise RuntimeError(
+                        "Finite-vent coupling produced a non-positive front flow.")
+                gas_result = solve_isothermal_vent_network(
+                    tuple(vent_paths_by_front[sid]),
+                    Quantity(q_front, "m3/s"), gas_dynamic_viscosity,
+                    gas_temperature, gas_r, Quantity(ambient, "Pa"),
+                    pressure_tolerance_Pa=gas_tol)
+                target_pressures[sid] = gas_result.inlet_absolute_pressure_Pa
+            gas_iterations += 1
+            pressure_error = max(
+                abs(target_pressures[sid] - front_pressures[sid])
+                for sid in active)
+            if pressure_error <= gas_tol:
+                front_pressures = target_pressures
+                pressures, flows = _solve_front_pressures(
+                    network, filled, active, wet_nodes, inlets, set(vents),
+                    ambient, resistances, fractions, front_floor, front_pressures)
+                verification_error = 0.0
+                for sid in active:
+                    gas_result = solve_isothermal_vent_network(
+                        tuple(vent_paths_by_front[sid]),
+                        Quantity(flows[sid], "m3/s"), gas_dynamic_viscosity,
+                        gas_temperature, gas_r, Quantity(ambient, "Pa"),
+                        pressure_tolerance_Pa=gas_tol)
+                    verification_error = max(
+                        verification_error,
+                        abs(gas_result.inlet_absolute_pressure_Pa -
+                            front_pressures[sid]))
+                if verification_error <= 2.0 * gas_tol:
+                    break
+            if gas_iterations >= maximum_gas_coupling_iterations:
+                raise RuntimeError(
+                    "Wax/gas front-pressure coupling did not converge.")
+            front_pressures = {
+                sid: 0.5 * front_pressures[sid] +
+                     0.5 * target_pressures[sid] for sid in active}
+        maximum_observed_gas_iterations = max(
+            maximum_observed_gas_iterations, gas_iterations)
+        last_front_gas_pressures = dict(front_pressures)
         for sid in filled:
             if flows[sid] < -tolerance:
                 raise ValueError(
@@ -388,6 +467,8 @@ def simulate_feed_network_filling(
             "node_pressures_Pa": dict(pressures),
             "segment_flows_m3_s": dict(flows),
             "segment_reynolds_numbers": dict(current_reynolds),
+            "front_gas_pressures_Pa": dict(front_pressures),
+            "gas_coupling_iterations": gas_iterations,
             "newly_filled_segments": list(newly_filled),
         })
 
@@ -430,5 +511,17 @@ def simulate_feed_network_filling(
                 "continuity_tolerance": tolerance,
                 "minimum_front_fraction": front_floor,
             },
+            "finite_venting": finite_venting,
+            "vent_paths_by_front": ({
+                sid: [path.to_dict() for path in paths]
+                for sid, paths in vent_paths_by_front.items()
+            } if finite_venting else None),
+            "gas_dynamic_viscosity": (
+                gas_dynamic_viscosity.to_dict() if finite_venting else None),
+            "gas_temperature": gas_temperature.to_dict() if finite_venting else None,
+            "gas_specific_gas_constant_J_kg_K": gas_r,
+            "vent_pressure_tolerance_Pa": gas_tol,
+            "maximum_gas_coupling_iterations": maximum_gas_coupling_iterations,
         },
+        dict(last_front_gas_pressures), maximum_observed_gas_iterations,
     )
