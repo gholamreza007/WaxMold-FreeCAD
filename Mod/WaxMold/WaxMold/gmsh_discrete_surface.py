@@ -93,6 +93,44 @@ class GmshDiscreteSurfaceAdapter:
         if seen != set(range(len(faces))):
             raise ValueError("Connected components do not cover every surface triangle.")
 
+        # Do not trust the serialized status string alone: independently
+        # verify each component is a closed, consistently oriented shell.
+        for component in component_faces:
+            edge_owners = {}
+            signed_volume = 0.0
+            for face_index in component:
+                a, b, c = faces[face_index]
+                p0, p1, p2 = (normalized[node] for node in (a, b, c))
+                cross = (
+                    (p1[1] - p0[1]) * (p2[2] - p0[2]) -
+                    (p1[2] - p0[2]) * (p2[1] - p0[1]),
+                    (p1[2] - p0[2]) * (p2[0] - p0[0]) -
+                    (p1[0] - p0[0]) * (p2[2] - p0[2]),
+                    (p1[0] - p0[0]) * (p2[1] - p0[1]) -
+                    (p1[1] - p0[1]) * (p2[0] - p0[0]),
+                )
+                area_twice = math.sqrt(sum(value * value for value in cross))
+                if area_twice <= 1e-14:
+                    raise ValueError("Surface contains a degenerate triangle.")
+                signed_volume += (
+                    p0[0] * (p1[1] * p2[2] - p1[2] * p2[1]) +
+                    p0[1] * (p1[2] * p2[0] - p1[0] * p2[2]) +
+                    p0[2] * (p1[0] * p2[1] - p1[1] * p2[0])
+                ) / 6.0
+                for start, end in ((a, b), (b, c), (c, a)):
+                    edge_owners.setdefault(tuple(sorted((start, end))), []).append(
+                        (start, end))
+            invalid_edges = [
+                edge for edge, owners in edge_owners.items()
+                if len(owners) != 2 or owners[0] != owners[1][::-1]
+            ]
+            if invalid_edges:
+                raise ValueError(
+                    "Surface component is not a closed consistently oriented 2-manifold."
+                )
+            if signed_volume <= 1e-14:
+                raise ValueError("Surface component does not have positive outward volume.")
+
         return (faces, normalized, tuple(sorted(used_nodes)), tuple(component_faces))
 
     def import_surface(self, surface, node_coordinates, entity_tag=None,
