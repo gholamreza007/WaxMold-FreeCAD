@@ -47,6 +47,7 @@ class GmshNativeStitchReport:
     cad_deviation_limit: float
     whole_mesh_audit: dict
     field_data_manifest: tuple
+    field_remap_reports: tuple
     field_conservation_audit: tuple
     physical_groups_before: tuple
     physical_groups_after: tuple
@@ -80,6 +81,7 @@ class GmshNativeStitchReport:
             "cad_deviation_limit": self.cad_deviation_limit,
             "whole_mesh_audit": self.whole_mesh_audit,
             "field_data_manifest": [dict(x) for x in self.field_data_manifest],
+            "field_remap_reports": [dict(x) for x in self.field_remap_reports],
             "field_conservation_audit": [dict(x) for x in self.field_conservation_audit],
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
@@ -319,6 +321,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     cad_deviation = None
     whole_mesh_audit = None
     field_data_manifest = ()
+    field_remap_reports = ()
     field_conservation_audit = ()
     new_element_tags = []
     try:
@@ -554,6 +557,19 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                 coordinate_unit=coordinate_unit)
             if not isinstance(transfer, dict):
                 raise TypeError("field_data_provider must return a dictionary.")
+            raw_remap_reports = transfer.get("conservative_remap_reports", {})
+            if not isinstance(raw_remap_reports, dict):
+                raise TypeError("conservative_remap_reports must be a dataset-key mapping.")
+            normalized_remap_reports = []
+            for dataset_key, raw_report in sorted(raw_remap_reports.items()):
+                if dataset_key not in {item.dataset_key for item in source_field_datasets}:
+                    raise ValueError("Conservative remap report references an unknown source dataset.")
+                if not isinstance(raw_report, dict) or raw_report.get("status") != "conservative_remap_completed":
+                    raise ValueError("Conservative remap provider returned an invalid completion report.")
+                if raw_report.get("replacement_element_count") != len(inserted_element_tag_set):
+                    raise ValueError("Conservative remap report replacement count does not match inserted elements.")
+                normalized_remap_reports.append({"dataset_key": dataset_key, **raw_report})
+            field_remap_reports = tuple(normalized_remap_reports)
             merged_fields = merge_msh_field_data(
                 source_field_datasets, retained_node_tags, retained_element_tags,
                 inserted_node_values=transfer.get("inserted_node_values"),
@@ -633,7 +649,8 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             "Replacement-to-retained and replacement-to-replacement positive-volume intersections were checked using the separating-axis theorem.",
             "An independent whole-mesh audit compared source and merged geometry, retained elements, duplicate cells, nonmanifold faces and global boundary topology.",
             ("Source nodal, elemental and element-local nodal fields were retained on surviving tetrahedra and new values came from the explicit field-data provider." if source_field_datasets else "No supported NodeData/ElementData sections were present in the source artifact."),
-            ("Declared integrated field quantities passed the provider-integral balance audit." if field_conservation_audit else "No conservative field-integral audit was declared; field transfer is not certified conservative."),
+            ("Overlap-volume conservative remapping reports were supplied and passed region-coverage checks." if field_remap_reports else "No overlap-volume conservative remap report was supplied."),
+            ("Declared integrated field quantities passed the independent integral balance audit." if field_conservation_audit else "No conservative field-integral audit was declared; field transfer is not certified conservative."),
             "Pre-existing defects are reported separately from newly introduced defects.",
             "The source file was not modified; output was written to a separate atomic artifact.",
             "A user-approved minimum-volume criterion, mesh-quality threshold, CAD deviation, curved/high-order geometry, solver-field transfer and engineering validity remain unvalidated.",
