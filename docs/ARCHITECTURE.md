@@ -266,3 +266,13 @@ The first shared, FreeCAD-independent engineering contracts are now present:
 - `engineering_results.py`: traceable result envelope with maturity/status classes, assumptions, warnings, input references, method version, convergence metadata and evidence requirements for validated predictions.
 
 These modules are deliberately independent of FreeCAD so their data contracts can be tested with standard Python. They are foundational schemas and utilities, not a material database, thermophysical-property model, solver, or project-persistence implementation. Persistent FreeCAD document integration, schema migration, richer compound units and domain-specific material models remain subsequent work.
+
+
+### Project identity and persistent data model
+
+- `project_model.py` defines a FreeCAD-independent, JSON-serializable project document with stable project/object IDs, schema versions, revisions, timestamps and metadata.
+- Domain objects carry typed object labels, revision numbers, payload dictionaries and explicit object links. Broken links and deletion of referenced objects are rejected.
+- Project serialization is deterministic and rejects non-JSON numeric values. Schema versions are checked on load; migration handlers for future schema revisions are not implemented yet.
+- The project model is a domain contract only. Binding it to FreeCAD document properties, autosave, transactions and migration UI is a later integration task.
+
+The unit registry now also includes common casting/thermal quantities such as force, torque, mass/volumetric flow, thermal conductivity, heat-transfer coefficient, heat flux, specific heat, specific energy and thermal diffusivity. Compound-unit algebra and uncertainty propagation are not yet implemented.
