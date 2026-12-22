@@ -47,6 +47,19 @@ class GasVentingTests(unittest.TestCase):
         self.assertAlmostEqual(result.path_volume_flows_m3_s["main"], q,
                                delta=1e-12)
 
+    def test_low_pressure_drop_limit_matches_incompressible_hagen_poiseuille(self):
+        diameter = 2e-3
+        length = 0.1
+        viscosity = 1.8e-5
+        q_target = 1e-9
+        path = VentPath("limit", (duct(length * 1000, diameter * 1000),))
+        result = solve([path], q=q_target)
+        delta_p = result.inlet_absolute_pressure_Pa - 101325.0
+        hagen_flow = (math.pi * diameter ** 4 * delta_p /
+                      (128.0 * viscosity * length))
+        self.assertAlmostEqual(hagen_flow, q_target, delta=1e-12)
+        self.assertLess(delta_p, 1.0)
+
     def test_parallel_paths_split_flow_by_hydraulic_resistance(self):
         narrow = VentPath("narrow", (duct(100, 1),))
         wide = VentPath("wide", (duct(100, 2),))
