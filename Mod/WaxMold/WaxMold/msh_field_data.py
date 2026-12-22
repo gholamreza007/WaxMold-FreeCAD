@@ -7,6 +7,8 @@ transfer provider; retained values are copied by their original tags.
 from dataclasses import dataclass
 import math
 import os
+import json
+import shlex
 
 _SUPPORTED = ("NodeData", "ElementData")
 _UNSUPPORTED = ("ElementNodeData",)
@@ -61,7 +63,7 @@ def read_msh_field_data(path):
                 cursor = 0
                 try:
                     string_count = int(body[cursor]); cursor += 1
-                    strings = tuple(body[cursor:cursor + string_count]); cursor += string_count
+                    strings = tuple(shlex.split(v)[0] if shlex.split(v) else "" for v in body[cursor:cursor + string_count]); cursor += string_count
                     real_count = int(body[cursor]); cursor += 1
                     reals = tuple(float(v) for v in body[cursor:cursor + real_count]); cursor += real_count
                     integer_count = int(body[cursor]); cursor += 1
@@ -161,7 +163,7 @@ def replace_msh_field_sections(path, datasets):
             i += 1
     for dataset in datasets:
         output.extend(["$" + dataset.section, str(len(dataset.string_tags))])
-        output.extend(dataset.string_tags)
+        output.extend(json.dumps(v) for v in dataset.string_tags)
         output.append(str(len(dataset.real_tags)))
         output.extend("{:.17g}".format(v) for v in dataset.real_tags)
         output.append(str(len(dataset.integer_tags)))
