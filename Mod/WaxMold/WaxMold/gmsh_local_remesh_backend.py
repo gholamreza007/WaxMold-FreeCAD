@@ -203,6 +203,7 @@ class GmshLocalRemeshBackend(MeshRepairBackend):
                 "mesh_size_max": generated.mesh_size_max,
                 "classification_angle_degrees": generated.classification_angle_degrees,
                 "curve_angle_degrees": generated.curve_angle_degrees,
-                "gmsh_version": str(getattr(self.gmsh, "__version__", "unknown")),\n                "cad_surface_tessellation_deflection": (cad_surface.get("linear_deflection") if cad_surface else None),
+                "gmsh_version": str(getattr(self.gmsh, "__version__", "unknown")),
+                "cad_surface_tessellation_deflection": (cad_surface.get("linear_deflection") if cad_surface else None),
             },
         )
