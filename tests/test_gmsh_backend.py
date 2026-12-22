@@ -1,0 +1,195 @@
+"""Tests for the Gmsh backend using a deterministic API test double."""
+import os
+import sys
+import tempfile
+import unittest
+
+MODULE_DIR = os.path.abspath(os.path.join(
+    os.path.dirname(__file__), "..", "Mod", "WaxMold"))
+if MODULE_DIR not in sys.path:
+    sys.path.insert(0, MODULE_DIR)
+
+from WaxMold.units import Quantity
+from WaxMold.solver_interface import MeshSpecification
+from WaxMold.mesh_adapter import (
+    GeometryEntityReference, MeshGenerationRequest, PhysicalRegion, RegionRole,
+)
+from WaxMold.gmsh_backend import GmshMeshGenerator
+
+
+class FakeMesh:
+    def generate(self, dimension):
+        assert dimension == 3
+
+    def setOrder(self, order):
+        self.order = order
+
+    def getNodes(self):
+        return list(range(1, 9)), [], []
+
+    def getElements(self, dimension):
+        return [4], [[101, 102]], [[]]
+
+    def getElementProperties(self, element_type):
+        return ("Tetrahedron 4", 3, 1, 4, [], 4)
+
+    def getElementQualities(self, tags, method):
+        assert method == "minSICN"
+        return [0.45, 0.62][:len(tags)]
+
+
+class FakeModel:
+    def __init__(self):
+        self.mesh = FakeMesh()
+        self.groups = []
+        self.entities = {2: [(2, 11), (2, 12), (2, 13)], 3: [(3, 21)]}
+
+    def getEntities(self, dimension):
+        return self.entities[dimension]
+
+    def addPhysicalGroup(self, dimension, tags):
+        self.groups.append((dimension, tags))
+        return 100 + len(self.groups)
+
+    def setPhysicalName(self, dimension, tag, name):
+        pass
+
+
+class FakeOption:
+    def setNumber(self, name, value):
+        pass
+
+    def getString(self, name):
+        return "test-gmsh-1.0"
+
+
+class FakeGmsh:
+    def __init__(self):
+        self.initialized = False
+        self.model = FakeModel()
+        self.option = FakeOption()
+        self.opened = None
+        self.written = None
+
+    def isInitialized(self):
+        return self.initialized
+
+    def initialize(self):
+        self.initialized = True
+
+    def finalize(self):
+        self.initialized = False
+
+    def clear(self):
+        pass
+
+    def open(self, path):
+        self.opened = path
+
+    def write(self, path):
+        self.written = path
+        with open(path, "wb") as stream:
+            stream.write(b"fake-msh-data")
+
+
+def make_request(boundary_layers=0):
+    doc = "geometry.step"
+    regions = [
+        PhysicalRegion("Fluid", RegionRole.FLUID_VOLUME,
+            [GeometryEntityReference(doc, "Cavity", "solid")]),
+        PhysicalRegion("Inlet", RegionRole.INLET,
+            [GeometryEntityReference(doc, "Gate", "face", "Face1")],
+            boundary_condition_name="Injection"),
+        PhysicalRegion("Outlet", RegionRole.OUTLET,
+            [GeometryEntityReference(doc, "Vent", "face", "Face2")],
+            boundary_condition_name="Vent"),
+        PhysicalRegion("Wall", RegionRole.WALL,
+            [GeometryEntityReference(doc, "Cavity", "face", "Face3")],
+            boundary_condition_name="Wall"),
+    ]
+    spec = MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm"),
+                             boundary_layer_count=boundary_layers)
+    return MeshGenerationRequest("Test fill", "analysis-1", doc, spec, regions)
+
+
+class GmshBackendTests(unittest.TestCase):
+    def test_generates_artifact_and_closes_owned_session(self):
+        gmsh = FakeGmsh()
+        generator = GmshMeshGenerator(gmsh)
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "geometry.step")
+            output = os.path.join(directory, "mesh.msh")
+            with open(geometry, "w") as stream:
+                stream.write("STEP")
+            request = make_request()
+            resolved = {"Fluid": [21], "Inlet": [11],
+                        "Outlet": [12], "Wall": [13]}
+            report = generator.generate(request, geometry, output,
+                lambda api, req: resolved, "mm")
+            self.assertEqual(report.artifact.node_count, 8)
+            self.assertEqual(report.artifact.element_count, 2)
+            self.assertEqual(report.artifact.quality.minimum_scaled_jacobian, 0.45)
+            self.assertEqual(report.artifact.status.value, "generated")
+            self.assertEqual(len(report.artifact.checksum_sha256), 64)
+            self.assertFalse(gmsh.initialized)
+
+    def test_preserves_existing_gmsh_session(self):
+        gmsh = FakeGmsh()
+        gmsh.initialize()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            GmshMeshGenerator(gmsh).generate(
+                make_request(), geometry, output,
+                lambda api, req: {"Fluid": [21], "Inlet": [11],
+                                   "Outlet": [12], "Wall": [13]}, "mm")
+        self.assertTrue(gmsh.initialized)
+
+    def test_missing_region_mapping_is_rejected(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            with self.assertRaises(ValueError):
+                GmshMeshGenerator(gmsh).generate(
+                    make_request(), geometry, output,
+                    lambda api, req: {"Fluid": [21]}, "mm")
+
+    def test_unresolved_entity_tag_is_rejected(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            with self.assertRaises(ValueError):
+                GmshMeshGenerator(gmsh).generate(
+                    make_request(), geometry, output,
+                    lambda api, req: {"Fluid": [999], "Inlet": [11],
+                                      "Outlet": [12], "Wall": [13]}, "mm")
+
+    def test_boundary_layer_not_silently_ignored(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            with self.assertRaises(NotImplementedError):
+                GmshMeshGenerator(gmsh).generate(
+                    make_request(2), geometry, output, lambda api, req: {}, "mm")
+
+    def test_existing_output_requires_overwrite(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            open(output, "w").close()
+            with self.assertRaises(FileExistsError):
+                GmshMeshGenerator(gmsh).generate(
+                    make_request(), geometry, output, lambda api, req: {}, "mm")
+
+
+if __name__ == "__main__":
+    unittest.main()
