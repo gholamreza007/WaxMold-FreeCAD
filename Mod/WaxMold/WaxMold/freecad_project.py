@@ -207,7 +207,7 @@ def update_project_metadata(doc, metadata):
     _json_dump(metadata)
     root.MetadataJSON = _json_dump(metadata)
     root.ProjectRevision = int(root.ProjectRevision) + 1
-    root.UpdatedUTC = ProjectDocument(name="timestamp").updated_utc
+    root.UpdatedUTC = _utc_now()
     doc.recompute()
     return root
 
