@@ -38,6 +38,9 @@ class FeedNetworkFillingResult:
     front_gas_path_flows_m3_s: dict
     gas_coupling_iterations: int
     shared_gas_network_diagnostics: dict
+    segment_viscosities_Pa_s: dict
+    rheology_coupling_iterations: int
+    rheology_relative_change: float
 
     def to_dict(self):
         return {
@@ -62,6 +65,9 @@ class FeedNetworkFillingResult:
                 sid: dict(values) for sid, values in self.front_gas_path_flows_m3_s.items()},
             "gas_coupling_iterations": self.gas_coupling_iterations,
             "shared_gas_network_diagnostics": dict(self.shared_gas_network_diagnostics),
+            "segment_viscosities_Pa_s": dict(self.segment_viscosities_Pa_s),
+            "rheology_coupling_iterations": self.rheology_coupling_iterations,
+            "rheology_relative_change": self.rheology_relative_change,
             "evidence": "quasi_steady_1d_wax_front_with_optional_compressible_vent_coupling_screening_not_cavity_3d_cfd",
         }
 
@@ -670,6 +676,9 @@ def simulate_feed_network_filling(
                 sid: dict(values) for sid, values in last_front_gas_path_flows.items()},
             "gas_coupling_iterations": gas_iterations,
             "shared_gas_network_diagnostics": dict(last_shared_gas_diagnostics),
+            "segment_viscosities_Pa_s": dict(viscosities),
+            "rheology_coupling_iterations": rheology_iterations,
+            "rheology_relative_change": rheology_relative_change,
             "gas_compartment_topology": gas_topology.to_dict(),
             "newly_filled_segments": list(newly_filled),
         })
