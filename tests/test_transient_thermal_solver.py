@@ -335,6 +335,23 @@ class TransientThermalSolverTests(unittest.TestCase):
             result["snapshots"],result["snapshots"][1:])))
         self.assertTrue(all(item["accepted"] for item in result["time_error_history"]))
 
+    def test_adaptive_uniform_adiabatic_state_is_conserved_while_step_grows(self):
+        h,k=material(); coords,cells=mesh()
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(300,"K") for n in coords},
+            {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+        result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"),adaptive=True,
+            minimum_time_step=Quantity(0.001,"s"),
+            maximum_time_step=Quantity(0.05,"s"),
+            absolute_temperature_tolerance=Quantity(0.001,"K"),
+            relative_temperature_tolerance=0.0)
+        self.assertGreater(max(result["time_step_history_s"]),0.01)
+        self.assertAlmostEqual(result["final_enthalpy_J"],result["initial_enthalpy_J"],places=8)
+        self.assertTrue(all(abs(value-300.0)<1e-7
+                            for value in result["final_temperatures_K"].values()))
+        self.assertLess(max(abs(item["balance_error_J"])
+                            for item in result["energy_balance"]),1e-8)
+
     def test_adaptive_solver_rejects_failed_trial_without_advancing_time(self):
         h,k=material(); coords,cells=mesh()
         solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
