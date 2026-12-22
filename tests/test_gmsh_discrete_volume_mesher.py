@@ -58,7 +58,9 @@ class FakeMesh:
     def removeNodes(self, dim, tag, node_tags):
         pass
 
-    def createGeometry(self, dim_tags):
+    def classifySurfaces(self, angle, boundary, for_reparametrization, curve_angle):
+        self.calls.append(("classifySurfaces", angle, boundary, for_reparametrization, curve_angle))
+\n    def createGeometry(self, dim_tags=()):
         self.calls.append(("createGeometry", list(dim_tags)))
 
     def generate(self, dimension):
@@ -112,7 +114,7 @@ class FakeModel:
 
 class FakeOption:
     def __init__(self):
-        self.values = {"Mesh.MshFileVersion": 2.2, "Mesh.Binary": 0.0}
+        self.values = {"Mesh.MshFileVersion": 2.2, "Mesh.Binary": 0.0,\n                         "Mesh.MeshSizeMin": 0.01, "Mesh.MeshSizeMax": 100.0}
 
     def getNumber(self, name):
         return self.values[name]
@@ -167,7 +169,7 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
 
     def test_generates_and_independently_reads_tetrahedral_artifact(self):
         result = self.mesher.generate(
-            self.surface, self.coordinates, self.output)
+            self.surface, self.coordinates, self.output,\n            mesh_size_min=0.2, mesh_size_max=1.0)
         self.assertEqual(result.status, "generated_unvalidated")
         self.assertEqual(result.tetrahedron_count, 1)
         self.assertEqual(result.node_count, 4)
@@ -186,11 +188,11 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
             self.surface, self.coordinates, self.output)
         self.assertEqual(result.status, "generated_unvalidated")
         self.assertEqual(self.gmsh.option.values["Mesh.MshFileVersion"], 2.2)
-        self.assertEqual(self.gmsh.option.values["Mesh.Binary"], 0.0)
+        self.assertEqual(self.gmsh.option.values["Mesh.Binary"], 0.0)\n        self.assertEqual(self.gmsh.option.values["Mesh.MeshSizeMin"], 0.01)\n        self.assertEqual(self.gmsh.option.values["Mesh.MeshSizeMax"], 100.0)
         self.assertEqual(self.gmsh.model.names, ["UserModel"])
         self.assertEqual(self.gmsh.model.current, "UserModel")
         self.assertTrue(self.gmsh.initialized)
-    def test_refuses_to_overwrite_existing_output(self):
+    def test_requires_explicit_positive_mesh_size_bounds(self):\n        with self.assertRaisesRegex(ValueError, "Explicit mesh_size_min"):\n            self.mesher.generate(self.surface, self.coordinates, self.output)\n        with self.assertRaisesRegex(ValueError, "finite, positive and ordered"):\n            self.mesher.generate(self.surface, self.coordinates, self.output,\n                                 mesh_size_min=2.0, mesh_size_max=1.0)\n        self.assertEqual(self.gmsh.model.names, [])\n    def test_refuses_to_overwrite_existing_output(self):
         with open(self.output, "w", encoding="ascii") as stream:
             stream.write("existing")
         with self.assertRaises(FileExistsError):
