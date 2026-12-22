@@ -76,7 +76,7 @@ class NodalL2ProjectionTests(unittest.TestCase):
                                 {tag:(float(tag),) for tag in source_nodes})
         target_nodes = {**source_nodes, 7:(0.2,0.2,0.2)}
         target_elements = {20:(7,1,2,5)}
-        with self.assertRaisesRegex(NotImplementedError, "contained in exactly one"):
+        with self.assertRaisesRegex(ValueError, "fully cover"):
             project_nodal_l2(field, [7], source_nodes, source_elements,
                              target_nodes, target_elements, constrained_node_tags=[1,2,5])
 
