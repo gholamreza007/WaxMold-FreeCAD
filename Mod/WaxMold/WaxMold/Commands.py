@@ -3295,7 +3295,7 @@ class CreateMultiPieceMoldBodyCommand:
             if stock_type == "polygonal":
                 polygon_sides, ok = QtGui.QInputDialog.getInt(
                     None, "WaxMold — Polygonal stock",
-                    "Number of polygon sides:", 6, 3, 10000, 1)
+                    "Number of polygon sides:", 6, 3, 2147483647, 1)
                 if not ok:
                     return
             direction = _ask_pull_direction()
@@ -3303,12 +3303,12 @@ class CreateMultiPieceMoldBodyCommand:
                 return
             margin, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Multi-piece body",
-                "Stock margin around pattern (mm):", 20.0, 0.1, 5000.0, 1)
+                "Stock margin around pattern (mm):", 20.0, 0.1, 1e9, 3)
             if not ok:
                 return
             thickness, ok = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Multi-piece body",
-                "Extra stock thickness beyond pattern (mm):", 20.0, 0.1, 5000.0, 1)
+                "Extra stock thickness beyond pattern (mm):", 20.0, 0.1, 1e9, 3)
             if not ok:
                 return
             group, pieces = create_multi_piece_mold_body(
@@ -3321,13 +3321,18 @@ class CreateMultiPieceMoldBodyCommand:
             QtGui.QMessageBox.information(
                 None, "WaxMold — Multi-piece body",
                 "Stock geometry: {}\\n"
+                "Stock bounding box (X/Y/Z): {:.3f} / {:.3f} / {:.3f} mm\\n"
+                "Stock volume: {:.3f} mm^3\\n"
                 "Generated main mold-body pieces: {}\\n"
                 "Selected parting planes: {}\\n"
                 "Effective stock splits: {}\\n\\n"
                 "This is a planar partition prototype. Inspect piece connectivity, "
                 "parting interfaces, cavity continuity, clearances and opening "
                 "sequence before manufacturing.".format(
-                    group.StockType, len(pieces), len(planes), group.EffectiveStockSplitCount))
+                    group.StockType, group.StockBoundingBoxX.Value,
+                    group.StockBoundingBoxY.Value, group.StockBoundingBoxZ.Value,
+                    group.StockVolume.Value, len(pieces), len(planes),
+                    group.EffectiveStockSplitCount))
         except Exception as exc:
             QtGui.QMessageBox.critical(None, "WaxMold — Multi-piece body", str(exc))
 
