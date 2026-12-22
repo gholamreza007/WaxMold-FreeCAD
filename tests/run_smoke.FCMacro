@@ -1380,6 +1380,14 @@ try:
               for item in flexible_joint_loaded["bolt_results"]),
           "Flexible joint unilateral springs must never carry tension/compression in the wrong direction")
 
+    check(flexible_joint_loaded["maximum_surface_von_mises_mpa"] > 0.0 and
+          flexible_joint_loaded["maximum_absolute_bending_moments_n_per_m"]["Mx"] > 0.0 and
+          flexible_joint_loaded["maximum_absolute_bending_moments_n_per_m"]["My"] > 0.0,
+          "Flexible plate solution should recover non-zero bending moments and surface stress")
+    check(len(flexible_joint_loaded["maximum_surface_von_mises_location_mm"]) == 2 and
+          len(flexible_joint_loaded["bending_moment_location_mm"]) == 2,
+          "Flexible plate stress and moment results should include grid locations")
+
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
     check(joint_at_separation["status"] == "separation_predicted_at_applied_load" and
