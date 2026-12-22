@@ -250,3 +250,6 @@ The shared-core test suite also covers casting/thermal unit conversions, project
 Run `tests/test_freecad_project.FCMacro` inside the supported FreeCAD 1.0.x runtime. It creates a project, adds linked engineering objects, checks metadata and link reconstruction, saves an `.FCStd` file, closes and reopens it, validates persistence, and checks safe object removal.
 
 The macro is syntax-checked in CI, but its FreeCAD runtime assertions are not executed by the hosted Python-only workflow. Record a runtime pass only after executing it in FreeCAD.
+
+
+The FreeCAD project integration macro also exercises typed material-library entry persistence through `add_material_to_project` / `read_material_from_project`, including property units and provenance. Syntax compilation in CI is not a substitute for running the macro inside FreeCAD and checking an actual `.FCStd` save/reopen cycle.
