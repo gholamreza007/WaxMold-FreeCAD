@@ -209,6 +209,23 @@ class GmshNativeMeshStitchTests(unittest.TestCase):
             self.stitch()
         self.assertFalse(os.path.exists(self.output))
 
+    def test_rejects_configured_maximum_aspect_ratio(self):
+        with self.assertRaisesRegex(ValueError, "inverted or degenerate"):
+            stitch_with_gmsh(
+                self.gmsh, self.source, self.replacement, self.output,
+                [100], self.interfaces, self.shell, 1e-9,
+                maximum_replacement_aspect_ratio=1.0,
+                session_factory=FakeSession)
+        self.assertFalse(os.path.exists(self.output))
+
+    def test_rejects_configured_minimum_volume(self):
+        with self.assertRaisesRegex(ValueError, "inverted or degenerate"):
+            stitch_with_gmsh(
+                self.gmsh, self.source, self.replacement, self.output,
+                [100], self.interfaces, self.shell, 1e-9,
+                minimum_replacement_volume=0.2,
+                session_factory=FakeSession)
+        self.assertFalse(os.path.exists(self.output))
     def test_rejects_unknown_coordinate_unit(self):
         with self.assertRaisesRegex(ValueError, "coordinate length unit"):
             stitch_with_gmsh(
