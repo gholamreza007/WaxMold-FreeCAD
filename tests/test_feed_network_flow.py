@@ -147,28 +147,6 @@ class FeedNetworkFlowTests(unittest.TestCase):
                 {"A": Quantity(100, "kPa"), "C": Quantity(0, "Pa"),
                  "D": Quantity(0, "Pa")})
 
-    def test_non_newtonian_surface_is_explicitly_unsupported(self):
-        model = WaxRheologyModel(
-            "Surface", "wax", "apparent_viscosity_surface",
-            [
-                RheologyPoint(Quantity(40, "degC"), Quantity(2, "Pa.s"),
-                    "Lab", DataStatus.MEASURED, Quantity(1, "1/s")),
-                RheologyPoint(Quantity(40, "degC"), Quantity(1, "Pa.s"),
-                    "Lab", DataStatus.MEASURED, Quantity(10, "1/s")),
-                RheologyPoint(Quantity(80, "degC"), Quantity(1, "Pa.s"),
-                    "Lab", DataStatus.MEASURED, Quantity(1, "1/s")),
-                RheologyPoint(Quantity(80, "degC"), Quantity(0.5, "Pa.s"),
-                    "Lab", DataStatus.MEASURED, Quantity(10, "1/s")),
-            ])
-        network = branch_network()
-        with self.assertRaises(NotImplementedError):
-            solve_feed_network_flow(network, model,
-                {key: Quantity(60, "degC") for key in network.segments},
-                Quantity(900, "kg/m3"),
-                {"A": Quantity(100, "kPa"), "C": Quantity(0, "Pa"),
-                 "D": Quantity(0, "Pa")})
-
-
     def test_apparent_viscosity_surface_is_coupled_to_segment_shear_rate(self):
         network = branch_network()
         result = solve_feed_network_flow(
