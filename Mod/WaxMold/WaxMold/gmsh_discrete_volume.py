@@ -50,7 +50,13 @@ class GmshDiscreteVolumeAdapter:
             )
         if not components[0]:
             raise ValueError("Discrete surface component cannot be empty.")
-        return entity_tag
+        raw_tags = get("boundary_surface_tags", (entity_tag,))
+        if not isinstance(raw_tags, (tuple, list)) or not raw_tags:
+            raise ValueError("At least one boundary surface tag is required.")
+        boundary_tags = tuple(int(tag) for tag in raw_tags)
+        if any(tag <= 0 for tag in boundary_tags) or len(set(boundary_tags)) != len(boundary_tags):
+            raise ValueError("Boundary surface tags must be positive and unique.")
+        return entity_tag, boundary_tags
 
     def create_volume_boundary(self, surface_result, volume_tag=None):
         """Create a dimension-3 discrete entity bounded by the imported surface.
@@ -59,11 +65,12 @@ class GmshDiscreteVolumeAdapter:
         implementation supports one outward-oriented shell and does not
         interpret nested shells as cavities.
         """
-        surface_tag = self._validate_surface(surface_result)
+        surface_tag, boundary_tags = self._validate_surface(surface_result)
         model = self.gmsh.model
         surfaces = {int(tag) for dim, tag in model.getEntities(2) if int(dim) == 2}
-        if surface_tag not in surfaces:
-            raise ValueError("Referenced discrete surface does not exist in the current Gmsh model.")
+        missing = set(boundary_tags) - surfaces
+        if missing:
+            raise ValueError("Referenced discrete boundary surfaces do not exist: " + repr(sorted(missing)))
 
         existing_volumes = {
             int(tag) for dim, tag in model.getEntities(3) if int(dim) == 3
@@ -76,7 +83,7 @@ class GmshDiscreteVolumeAdapter:
                 raise ValueError("Requested discrete volume entity tag already exists.")
 
         actual_tag = int(model.addDiscreteEntity(
-            3, -1 if volume_tag is None else volume_tag, [surface_tag]))
+            3, -1 if volume_tag is None else volume_tag, list(boundary_tags)))
         if actual_tag <= 0:
             raise RuntimeError("Gmsh returned an invalid discrete volume entity tag.")
         try:
@@ -96,7 +103,7 @@ class GmshDiscreteVolumeAdapter:
             raise
 
         return GmshDiscreteVolumeResult(
-            actual_tag, (surface_tag,), "discrete_volume_boundary_created",
+            actual_tag, boundary_tags, "discrete_volume_boundary_created",
             (
                 "The volume entity references one validated outward-oriented shell.",
                 "No CAD parametrization, tetrahedral generation, or geometric boundary-deviation check was performed.",
