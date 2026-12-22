@@ -151,7 +151,8 @@ def assess_bolted_plate_complete_limit_states(
         block_shear_net_tension_area_mm2,
         bolt_tensile_stress_area_mm2, bolt_shear_area_mm2,
         bolt_yield_strength_mpa, bolt_ultimate_strength_mpa,
-        safety_factor=1.5):
+        washer_outer_diameter_mm, thread_shear_area_mm2,
+        thread_material_ultimate_strength_mpa, safety_factor=1.5):
     """Extended screening including block shear, hole Kt and bolt interaction.
 
     Block-shear areas are explicit user-supplied effective areas from the
@@ -169,6 +170,13 @@ def assess_bolted_plate_complete_limit_states(
     av = _positive(bolt_shear_area_mm2, "Bolt shear area")
     bolt_fy = _positive(bolt_yield_strength_mpa, "Bolt yield strength")
     bolt_fu = _positive(bolt_ultimate_strength_mpa, "Bolt ultimate strength")
+    washer_d = _positive(washer_outer_diameter_mm, "Washer or head bearing diameter")
+    thread_area = _positive(thread_shear_area_mm2, "Effective thread stripping shear area")
+    thread_fu = _positive(thread_material_ultimate_strength_mpa, "Threaded member ultimate strength")
+    hole_d = base["geometry"]["hole_diameter_mm"]
+    if washer_d <= hole_d:
+        raise ValueError("Washer/head bearing diameter must exceed the hole diameter.")
+    washer_area = math.pi * 0.25 * (washer_d * washer_d - hole_d * hole_d)
     factor = base["material"]["safety_factor"]
     fy, fu = base["material"]["yield_strength_mpa"], base["material"]["ultimate_strength_mpa"]
     block_yield_capacity = 0.6 * fy * agv + fu * ant
@@ -187,6 +195,9 @@ def assess_bolted_plate_complete_limit_states(
     bolt_items = []
     max_bolt_interaction = 0.0
     max_bolt_rupture_utilization = 0.0
+    max_thread_strip_utilization = 0.0
+    max_pullthrough_utilization = 0.0
+    max_washer_bearing_utilization = 0.0
     for index, item in enumerate(bolt_results):
         tension = float(item["axial_tension_n"])
         shear = float(item["shear_resultant_n"])
@@ -197,6 +208,16 @@ def assess_bolted_plate_complete_limit_states(
         shear_allowable = 0.6 * bolt_fy / factor
         rupture_utilization = tensile_stress / tensile_rupture_allowable
         max_bolt_rupture_utilization = max(max_bolt_rupture_utilization, rupture_utilization)
+        thread_capacity = 0.6 * thread_fu * thread_area / factor
+        thread_utilization = tension / thread_capacity
+        pullthrough_capacity = 0.6 * fu * math.pi * washer_d * base["geometry"]["plate_thickness_mm"] / factor
+        pullthrough_utilization = tension / pullthrough_capacity
+        washer_stress = tension / washer_area
+        washer_allowable = fy / factor
+        washer_utilization = washer_stress / washer_allowable
+        max_thread_strip_utilization = max(max_thread_strip_utilization, thread_utilization)
+        max_pullthrough_utilization = max(max_pullthrough_utilization, pullthrough_utilization)
+        max_washer_bearing_utilization = max(max_washer_bearing_utilization, washer_utilization)
         interaction = (tensile_stress / tensile_allowable) ** 2 + (shear_stress / shear_allowable) ** 2
         max_bolt_interaction = max(max_bolt_interaction, interaction)
         bolt_items.append({
@@ -209,13 +230,22 @@ def assess_bolted_plate_complete_limit_states(
             "tensile_rupture_utilization": rupture_utilization,
             "shear_allowable_mpa": shear_allowable,
             "quadratic_interaction": interaction,
-            "interaction_pass": interaction <= 1.0
+            "interaction_pass": interaction <= 1.0,
+            "thread_stripping_capacity_n": thread_capacity,
+            "thread_stripping_utilization": thread_utilization,
+            "pullthrough_capacity_n": pullthrough_capacity,
+            "pullthrough_utilization": pullthrough_utilization,
+            "washer_bearing_stress_mpa": washer_stress,
+            "washer_bearing_utilization": washer_utilization
         })
     extended_checks = {
         "block_shear_screen": block_util <= 1.0,
         "finite_width_hole_elastic_yield_screen": local_yield_util <= 1.0,
         "bolt_tension_shear_interaction_screen": max_bolt_interaction <= 1.0,
-        "bolt_tensile_rupture_screen": max_bolt_rupture_utilization <= 1.0
+        "bolt_tensile_rupture_screen": max_bolt_rupture_utilization <= 1.0,
+        "thread_stripping_screen": max_thread_strip_utilization <= 1.0,
+        "plate_pullthrough_screen": max_pullthrough_utilization <= 1.0,
+        "washer_bearing_screen": max_washer_bearing_utilization <= 1.0
     }
     checks = dict(base["checks"])
     checks.update(extended_checks)
@@ -244,6 +274,12 @@ def assess_bolted_plate_complete_limit_states(
         "bolt_strength": bolt_items,
         "maximum_bolt_tension_shear_interaction": max_bolt_interaction,
         "maximum_bolt_tensile_rupture_utilization": max_bolt_rupture_utilization,
+        "maximum_thread_stripping_utilization": max_thread_strip_utilization,
+        "maximum_plate_pullthrough_utilization": max_pullthrough_utilization,
+        "maximum_washer_bearing_utilization": max_washer_bearing_utilization,
+        "washer_geometry": {"outer_diameter_mm": washer_d, "bearing_area_mm2": washer_area},
+        "thread_geometry": {"effective_stripping_shear_area_mm2": thread_area,
+                            "thread_material_ultimate_strength_mpa": thread_fu},
         "checks": checks,
         "overall_status": "PASS_SCREENING" if all(checks.values()) else "REVIEW_REQUIRED",
         "limitations": base["limitations"] + (
@@ -254,7 +290,7 @@ def assess_bolted_plate_complete_limit_states(
             "Bolt tension/shear interaction is a quadratic screening using user-entered "
             "effective areas and bolt yield strength; it is not a certified fastener "
             "interaction equation. No fatigue spectrum, preload relaxation, thread "
-            "stripping, pull-through, washer bearing, bolt bending, prying, slip-critical "
+            "bolt bending, prying, slip-critical "
             "friction, corrosion, temperature derating or code resistance factors are included."
         )
     })
