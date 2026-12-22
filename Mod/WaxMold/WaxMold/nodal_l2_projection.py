@@ -1,8 +1,8 @@
 """Consistent L2 projection of continuous P1 NodeData onto linear tetra meshes.
 
-Exact element integration is used when each target tetrahedron is wholly
-contained in one source tetrahedron. Target cells crossing source-element
-interiors are rejected rather than approximated with an unverified quadrature.
+Exact element integration is performed over convex intersections between
+source and target tetrahedra. Target cells may cross source-element interiors;
+intersection geometry is decomposed into tetrahedra for exact P1-product quadrature.
 Boundary/retained target nodes are Dirichlet-constrained to source interpolation.
 """
 from dataclasses import dataclass
@@ -100,9 +100,8 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
                      maximum_iterations=10000):
     """Project a continuous source P1 field onto target P1 nodes by consistent L2.
 
-    The four-point symmetric tetrahedral quadrature exactly integrates the
-    quadratic products N_i*u when the target cell lies inside one source cell.
-    Cells crossing source-cell boundaries are conservatively rejected.
+    The four-point symmetric tetrahedral quadrature exactly integrates N_i*u
+    on each tetrahedralized convex source/target intersection.
     """
     if getattr(dataset, "section", None) != "NodeData":
         raise ValueError("L2 projection requires a NodeData dataset.")
@@ -223,7 +222,7 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
                 piece_volume = tetrahedron_volume(piece)
                 for q in quadrature:
                     xyz = tuple(math.fsum(q[k] * piece[k][axis] for k in range(4))
-                                for axis in range(4))
+                                for axis in range(3))
                     target_weights = tetrahedron_barycentric_coordinates(
                         xyz, points, determinant_tolerance=determinant_tolerance)
                     source_weights = tetrahedron_barycentric_coordinates(
