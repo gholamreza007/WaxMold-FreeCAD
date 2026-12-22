@@ -65,7 +65,7 @@ class FakeModel:
     def __init__(self):
         self.mesh = FakeMesh()
         self.groups = []
-        self.entities = {2: [(2, 11), (2, 12), (2, 13)], 3: [(3, 21)]}
+        self.entities = {2: [(2, 11), (2, 12), (2, 13), (2, 14)], 3: [(3, 21)]}
 
     def getEntities(self, dimension):
         return self.entities[dimension]
