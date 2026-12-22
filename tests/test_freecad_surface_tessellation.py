@@ -2,7 +2,7 @@
 import os, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "WaxMold"))
 if ROOT not in sys.path: sys.path.insert(0, ROOT)
-from WaxMold.freecad_surface_tessellation import tessellate_freecad_shape
+from WaxMold.freecad_surface_tessellation import (\n    tessellate_freecad_shape, make_freecad_cad_surface_provider)
 
 class Vector:
     def __init__(self, x, y, z): self.values = (x, y, z)
@@ -22,6 +22,23 @@ class FreeCADSurfaceTessellationTests(unittest.TestCase):
         self.assertEqual(result["triangles"][0], ((0,0,0),(1,0,0),(0,1,0)))
         self.assertEqual(result["linear_deflection"], 0.02)
         self.assertEqual(shape.deflection, 0.02)
+    def test_provider_combines_referenced_shapes(self):
+        class Object:
+            Shape = Shape()
+        class Document:
+            def getObject(self, name): return Object() if name in ("PartA", "PartB") else None
+        provider = make_freecad_cad_surface_provider(Document(), 0.02)
+        request = type("Request", (), {"source_geometry_refs": ("PartA", "PartB")})()
+        preflight = type("Preflight", (), {"coordinate_unit": "mm"})()
+        result = provider(request, preflight, {})
+        self.assertEqual(result["source_geometry_refs"], ("PartA", "PartB"))
+        self.assertEqual(result["triangle_count"] if "triangle_count" in result else len(result["triangles"]), 2)
+    def test_provider_rejects_non_mm_coordinates(self):
+        provider = make_freecad_cad_surface_provider(object(), 0.02)
+        request = type("Request", (), {"source_geometry_refs": ("PartA",)})()
+        preflight = type("Preflight", (), {"coordinate_unit": "m"})()
+        with self.assertRaisesRegex(ValueError, "mm coordinates only"):
+            provider(request, preflight, {})
     def test_rejects_bad_deflection(self):
         with self.assertRaises(ValueError): tessellate_freecad_shape(Shape(), 0)
     def test_rejects_empty_facets(self):
