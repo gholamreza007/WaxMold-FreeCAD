@@ -713,7 +713,7 @@ The topology is only as complete as the feed-network geometry supplied. It does 
 
 `trapped_gas.py` adds a fixed-mass sealed-compartment calculator using an explicit polytropic law (pV^n=constant). The caller supplies initial absolute pressure, initial connected gas volume, gas temperature, specific gas constant, polytropic exponent and provenance. It reports absolute pressure, pressure rise, compression ratio, conserved gas mass and compression work. The isothermal case (n=1) uses the logarithmic work expression; higher exponents use the corresponding polytropic work integral.
 
-This primitive is deliberately not wired into transient filling yet. The solver continues to reject active trapped pockets because it does not yet maintain gas mass across time-varying compartment splits/merges, transfer mass between connected pockets, or infer complete cavity gas volume from CAD. Initial volume must represent the entire physically connected gas compartment; feed-segment residual volume alone is not enough for a validated pressure prediction.
+This polytropic utility remains a standalone screening calculator. The transient filling solver uses an isothermal ideal-gas law with tracked feed-network residual volume, not the caller-configured polytropic exponent. Neither path infers complete mold-cavity gas volume from CAD; feed-segment residual volume alone is not a validated cavity pressure prediction.
 
 
 ### Gas compartment mass-state transfer across topology changes
