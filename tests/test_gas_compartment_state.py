@@ -169,8 +169,40 @@ class GasCompartmentStateTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "trapped gas compartment disappeared"):
             state.update(filled)
 
+    def test_initialization_rejects_inconsistent_compartment_volume_manifest(self):
+        net = branch()
+        ids = list(net.segments)
+        initial = topology(
+            net, {sid: 0.0 for sid in ids}, {ids[0]}, {"A"})
+        compartment = initial.compartments[0]
+        corrupted = replace(compartment, gas_volume_m3=compartment.gas_volume_m3 * 1.1)
+        bad_topology = replace(initial, compartments=(corrupted,))
+        with self.assertRaisesRegex(ValueError, "does not match its segment volumes"):
+            tracker(bad_topology)
+
+    def test_update_rejects_duplicate_segment_ownership(self):
+        net = branch()
+        ids = list(net.segments)
+        initial = topology(
+            net, {ids[0]: 1.0, ids[1]: 0.25, ids[2]: 0.25},
+            {ids[1], ids[2]}, {"A", "B", "C", "D"})
+        compartment = initial.compartments[0]
+        duplicated = replace(
+            initial, compartments=(compartment, replace(
+                initial.compartments[1],
+                segment_ids=initial.compartments[1].segment_ids + (compartment.segment_ids[0],),
+                segment_gas_volumes_m3={
+                    **initial.compartments[1].segment_gas_volumes_m3,
+                    compartment.segment_ids[0]:
+                        compartment.segment_gas_volumes_m3[compartment.segment_ids[0]],
+                },
+            )))
+        with self.assertRaisesRegex(ValueError, "cannot belong to multiple"):
+            tracker(duplicated)
+
     def test_snapshot_serialization_preserves_mass_balance(self):
         import json
+from dataclasses import replace
         net = branch()
         ids = list(net.segments)
         initial = topology(
