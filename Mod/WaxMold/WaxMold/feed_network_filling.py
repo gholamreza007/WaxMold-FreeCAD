@@ -290,7 +290,6 @@ def simulate_feed_network_filling(
                     "Air ahead of front in segment {!r} has no declared vent path; "
                     "gas compression is not modelled.".format(
                         network.segments[sid].name))
-        _solve_front_pressures.fractions = fractions
         pressures, flows = _solve_front_pressures(
             network, filled, active, wet_nodes, inlets, set(vents), ambient,
             resistances, fractions, front_floor)
@@ -303,12 +302,16 @@ def simulate_feed_network_filling(
         if any(not math.isfinite(q) or q <= 0 for q in front_flows.values()):
             raise RuntimeError(
                 "One or more active wax fronts have no positive advancing flow.")
-        dt = min(
-            max_dt,
-            min(min(fraction_step, 1.0 - fractions[sid]) *
-                volumes[sid] / front_flows[sid]
-                for sid in active))
-        if dt < min_dt:
+        fraction_limited_dt = min(
+            fraction_step * volumes[sid] / front_flows[sid]
+            for sid in active)
+        event_limited_dt = min(
+            (1.0 - fractions[sid]) * volumes[sid] / front_flows[sid]
+            for sid in active)
+        dt = min(max_dt, fraction_limited_dt, event_limited_dt)
+        event_limited = event_limited_dt <= min(max_dt, fraction_limited_dt) * (
+            1.0 + 1e-12)
+        if dt < min_dt and not event_limited:
             raise RuntimeError(
                 "Required adaptive front-advance time step fell below minimum_time_step_s.")
         node_residual = {node: 0.0 for node in wet_nodes}
