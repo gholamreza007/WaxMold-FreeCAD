@@ -120,6 +120,8 @@ class MeshStitchTests(unittest.TestCase):
 
     def test_refuses_overwrite_and_input_alias(self):
         self.write_replacement()
+        with open(self.output, "w", encoding="ascii") as stream:
+            stream.write("existing")
         with self.assertRaises(FileExistsError):
             self.stitch()
         with self.assertRaisesRegex(ValueError, "distinct file"):
