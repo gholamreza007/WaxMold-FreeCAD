@@ -5122,11 +5122,13 @@ class VisualizeMeshDefectsCommand:
         }
 
     def IsActive(self):
-        return (App.ActiveDocument is not None and
-                len(Gui.Selection.getSelection()) == 1 and
-                all(hasattr(Gui.Selection.getSelection()[0], prop)
-                    for prop in ("DefectReportJSON", "NodeCoordinatesJSON",
-                                 "ElementConnectivityJSON")))
+        if App.ActiveDocument is None or len(Gui.Selection.getSelection()) != 1:
+            return False
+        source = Gui.Selection.getSelection()[0]
+        return (hasattr(source, "DiagnosticsURI") or
+                all(hasattr(source, prop) for prop in (
+                    "DefectReportJSON", "NodeCoordinatesJSON",
+                    "ElementConnectivityJSON")))
 
     def Activated(self):
         try:
