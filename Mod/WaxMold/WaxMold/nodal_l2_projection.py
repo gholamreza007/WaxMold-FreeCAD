@@ -42,7 +42,7 @@ def _solve_cg(matrix, rhs, tolerance, maximum_iterations):
     p = list(z)
     rz = _dot(r, z)
     rhs_norm = math.sqrt(_dot(rhs, rhs))
-    threshold = tolerance * max(rhs_norm, 1.0)
+    threshold = tolerance * rhs_norm
     residual = math.sqrt(_dot(r, r))
     if residual <= threshold:
         return x, residual, 0
@@ -302,7 +302,7 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
         solution, residual, iterations = _solve_cg(
             matrix, [row[component] for row in rhs], solver_tolerance, max_iter)
         rhs_norm = math.sqrt(math.fsum(row[component] ** 2 for row in rhs))
-        max_residual = max(max_residual, residual / max(rhs_norm, 1.0))
+        max_residual = max(max_residual, residual / rhs_norm if rhs_norm > 0 else residual)
         max_iterations = max(max_iterations, iterations)
         for node, value in zip(free_nodes, solution):
             projected.setdefault(node, [0.0] * dataset.component_count)[component] = value
