@@ -31,7 +31,8 @@ class UnitTests(unittest.TestCase):
         self.assertAlmostEqual(total.value, 20.0)
         self.assertAlmostEqual((total - Quantity(5, "mm")).value, 15.0)
 
-    def test_casting_and_thermal_units(self):
+    def test_casting_thermal_and_rheology_units(self):
+        self.assertAlmostEqual(convert(1000.0, "1/s", "1/s"), 1000.0)
         self.assertAlmostEqual(convert(1.0, "L/min", "m3/s"), 1.0 / 60000.0)
         self.assertAlmostEqual(convert(1.0, "kW", "W"), 1000.0)
         self.assertAlmostEqual(convert(1.0, "g/cm3", "kg/m3"), 1000.0)
