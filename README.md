@@ -99,3 +99,6 @@ The first FreeCAD persistence adapter is available in `WaxMold.freecad_project`.
 ### Versioned material library (initial data layer)
 
 `WaxMold.material_library` provides stable material IDs, per-entry revisions, JSON import/export, searchable categories (wax, alloy, ceramic, mold material, binder, tooling and equipment), provenance-status filtering, tags and reference-protected deletion. It deliberately contains no invented default material properties. Populate it only with sourced, measured or calibrated data and preserve the stated validity range and units.
+
+
+Material entries can also be stored inside a FreeCAD project: `WaxMold.freecad_project.add_material_to_project` and `read_material_from_project` preserve the material ID, revision and typed property provenance in the `.FCStd` document. The FreeCAD integration macro now covers this path, but must still be run inside FreeCAD for runtime verification.
