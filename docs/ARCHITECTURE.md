@@ -455,3 +455,7 @@ All connected components in the supplied surface are currently placed on one dis
 
 This is a topological association only. It does not create a parametrized CAD volume, classify or reparametrize the discrete surface, generate tetrahedra, prove geometric conformity to the original CAD, or validate nested cavity shells. Multi-shell regions are explicitly rejected until cavity orientation and shell containment are implemented. Fake-API contract tests cover tag allocation, missing surfaces, duplicate tags, multi-shell rejection and rollback. Live Gmsh behavior remains unverified.
 
+### Isolated Gmsh model lifecycle
+
+`gmsh_model_session.py` provides a context manager that creates a uniquely named temporary Gmsh model without clearing models already present in the process. On exit it removes only its own model and restores the previously active model. It initializes/finalizes Gmsh only when it owns that lifecycle, and setup rollback is attempted if model creation fails. Gmsh remains process-global and is not thread-safe; callers must serialize concurrent access. The manager has fake-API lifecycle tests, but no live Gmsh runtime test has yet been performed.
+
