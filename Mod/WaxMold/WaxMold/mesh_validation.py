@@ -59,8 +59,8 @@ def validate_tetrahedral_connectivity(node_tags, element_connectivity,
                                       expected_element_count=None):
     """Validate tetra corner-node connectivity and Gmsh SICN samples.
 
-    For quadratic tetrahedra, pass only the first four corner nodes; higher
-    order geometric quality must be evaluated separately by the mesher.
+    For quadratic tetrahedra, pass all ten nodes; the first four define
+    corner-face topology while all ten are counted as connected nodes.
     """
     criteria = criteria or MeshValidationCriteria()
     nodes = {int(tag) for tag in node_tags}
@@ -82,16 +82,17 @@ def validate_tetrahedral_connectivity(node_tags, element_connectivity,
     face_incidence = Counter()
     degenerate = 0
     for element in elements:
-        if len(element) != 4:
-            raise ValueError("Tetrahedral corner connectivity must contain exactly four node tags.")
-        if len(set(element)) != 4:
+        if len(element) not in (4, 10):
+            raise ValueError("Tetrahedral connectivity must contain four or ten node tags.")
+        corners = element[:4]
+        if len(set(corners)) != 4:
             degenerate += 1
         if any(tag not in nodes for tag in element):
             raise ValueError("Element connectivity references an unknown node tag.")
         used_nodes.update(element)
-        element_keys.append(tuple(sorted(element)))
+        element_keys.append(tuple(sorted(corners)))
         for face in _TETRA_FACES:
-            face_incidence[tuple(sorted(element[i] for i in face))] += 1
+            face_incidence[tuple(sorted(corners[i] for i in face))] += 1
     duplicates = len(element_keys) - len(set(element_keys))
     isolated = len(nodes - used_nodes)
     boundary = sum(1 for count in face_incidence.values() if count == 1)
