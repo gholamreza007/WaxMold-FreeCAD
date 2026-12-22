@@ -122,3 +122,8 @@ WaxMold now has traceable rheology datasets for Newtonian temperature curves and
 ### Wax-flow analysis request contract
 
 A solver-neutral request model now connects the feed network, wax material, rheology data and process recipe. It validates mesh sizing, inlet/outlet/wall boundary conditions, units and geometry tags, and persists with native dependencies in .FCStd. No mesh generation or flow solver is claimed yet; this contract prepares the external/embedded CAE adapter layer.
+
+
+### Mesh artifact contract
+
+WaxMold now has a typed mesh-artifact record with topology/format, generator provenance, source geometry references, physical groups, counts, checksum field and quality metrics. It rejects incomplete validated-mesh records and persists in FCStd. Mesh generation, file inspection and automatic quality measurement are not implemented yet; this is the data contract for those adapters.
