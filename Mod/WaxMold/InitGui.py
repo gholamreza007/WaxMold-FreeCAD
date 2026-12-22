@@ -49,6 +49,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             "WaxMold_AssessSliderPlateBending",
             "WaxMold_AnalyzeCoupledSliderPlateBolt",
             "WaxMold_AnalyzeFlexiblePreloadedJoint",
+            "WaxMold_AnalyzeCombinedSliderJoint",
             "WaxMold_AssessSliderThermalExpansion",
             "WaxMold_AssessSliderClearanceTolerances",
             "WaxMold_CalculateSliderActuatorSizing",
