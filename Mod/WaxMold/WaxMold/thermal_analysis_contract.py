@@ -229,10 +229,8 @@ class TransientThermalAnalysisRequest:
         if len(material_tags) != len(set(material_tags)):
             raise ValueError("Thermal material-region geometry tags must be unique.")
         contact_names = [x.name for x in contact_interfaces]
-        contact_sides = [tag for x in contact_interfaces
-                         for tag in (x.side_a_geometry_tag, x.side_b_geometry_tag)]
-        if len(contact_names) != len(set(contact_names)) or len(contact_sides) != len(set(contact_sides)):
-            raise ValueError("Contact names and geometry-side assignments must be unique.")
+        if len(contact_names) != len(set(contact_names)):
+            raise ValueError("Contact interface names must be unique.")
         if any(not str(x).strip() for x in self.geometry_object_refs):
             raise ValueError("Geometry object references cannot be empty.")
         object.__setattr__(self, "initial_conditions", initial)
