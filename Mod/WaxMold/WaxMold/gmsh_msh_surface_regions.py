@@ -1,8 +1,6 @@
 """Read named linear triangular surface groups and node coordinates from ASCII MSH."""
 import math
 import os
-import shlex
-
 from .gmsh_msh_reader import _sections, _required, _read_format
 from .gmsh_msh_regions import _physical_names, _v4_entity_physical_tags
 
@@ -92,6 +90,11 @@ class GmshMshSurfaceRegionReader:
                 seen_element_tags.add(tag)
                 if tag_count < 0 or len(fields) < 3 + tag_count:
                     raise ValueError("Malformed MSH element tags.")
+                physical_tag = int(fields[3]) if tag_count >= 1 else 0
+                named_surface = (2, physical_tag) in names
+                if named_surface and element_type != 2:
+                    raise NotImplementedError(
+                        "Named contact surfaces must use linear 3-node triangles only.")
                 if element_type not in _TRIANGLE_NODE_COUNTS:
                     if element_type in (9, 20, 21, 22, 23, 24, 25):
                         raise NotImplementedError("Higher-order surface triangles are not supported.")
@@ -122,10 +125,11 @@ class GmshMshSurfaceRegionReader:
                 cursor += 1
                 if size < 0:
                     raise ValueError("Invalid MSH 4.x element block size.")
-                if dim == 2 and etype in (9, 20, 21, 22, 23, 24, 25):
-                    raise NotImplementedError("Higher-order surface triangles are not supported.")
                 physical_tags = entities.get((dim, entity), ())
                 group_names = [names[(2, p)] for p in physical_tags if (2, p) in names] if dim == 2 else []
+                if group_names and etype != 2:
+                    raise NotImplementedError(
+                        "Named contact surfaces must use linear 3-node triangles only.")
                 for _ in range(size):
                     if cursor >= len(rows):
                         raise ValueError("Truncated MSH 4.x element block.")
@@ -169,7 +173,8 @@ _LENGTH_TO_M = {"m": 1.0, "cm": 1e-2, "mm": 1e-3, "um": 1e-6, "in": 0.0254}
 
 
 def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_region_map,
-                                   coordinate_unit, contact_conductance_models=None):
+                                   coordinate_unit, contact_conductance_models=None,
+                                   contact_surface_group_map=None):
     """Resolve two named surface groups into coincident duplicate-node solver faces.
 
     physical_region_map maps exact MSH Physical Group names to geometry-region IDs.
@@ -210,14 +215,31 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
 
     resolved = []
     used_group_pairs = set()
+    explicit_group_map = contact_surface_group_map or {}
+    if not isinstance(explicit_group_map, dict):
+        raise TypeError("contact_surface_group_map must be a mapping.")
     for interface in contact_interfaces:
         if not isinstance(interface, ThermalContactInterface):
             raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
         names_a = region_to_names.get(interface.side_a_geometry_tag, [])
         names_b = region_to_names.get(interface.side_b_geometry_tag, [])
-        if len(names_a) != 1 or len(names_b) != 1:
-            raise ValueError("Each contact side must map to exactly one named MSH surface group.")
-        name_a, name_b = names_a[0], names_b[0]
+        if interface.name in explicit_group_map:
+            selection = explicit_group_map[interface.name]
+            if isinstance(selection, dict):
+                if set(selection) != {"side_a", "side_b"}:
+                    raise ValueError("Explicit contact group selection requires side_a and side_b.")
+                name_a, name_b = selection["side_a"], selection["side_b"]
+            elif isinstance(selection, (tuple, list)) and len(selection) == 2:
+                name_a, name_b = selection
+            else:
+                raise ValueError("Explicit contact group selection must contain two group names.")
+            if name_a not in names_a or name_b not in names_b:
+                raise ValueError("Selected surface groups do not map to the declared contact geometry sides.")
+        else:
+            if len(names_a) != 1 or len(names_b) != 1:
+                raise ValueError("Each contact side must map to exactly one named MSH surface group; "
+                                 "provide contact_surface_group_map when a region has multiple contact patches.")
+            name_a, name_b = names_a[0], names_b[0]
         if name_a not in groups or name_b not in groups:
             raise ValueError("A declared contact surface group is absent from the MSH artifact.")
         group_key = tuple(sorted((name_a, name_b)))
@@ -238,8 +260,6 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
                     raise ValueError("Contact triangles must have three distinct node tags.")
                 mapping = match(nodes_a, nodes_b, tolerance)
                 if mapping == ():
-                    candidates.append((triangle_b, nodes_b))
-                elif mapping is not None:
                     candidates.append((triangle_b, nodes_b))
             if len(candidates) != 1:
                 raise ValueError("Contact triangle must have exactly one coincident counterpart.")
