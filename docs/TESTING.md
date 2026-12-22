@@ -291,3 +291,8 @@ Mesh specification tests cover local-refinement paired-input requirements, size 
 
 
 `test_mesh_validation.py` covers valid tetrahedra, shared/boundary faces, non-manifold faces, duplicate elements, isolated nodes, repeated-node degeneracy and low SICN. Gmsh backend tests exercise connectivity extraction and artifact status. These unit tests use deterministic API doubles; actual STEP/Gmsh output still requires the live integration macro and inspection of a representative production geometry.
+
+
+### Geometric mesh checks
+
+`test_mesh_geometry_quality.py` covers positive/inverted orientation, an explicit minimum-volume threshold, aspect-ratio screening and missing node coordinates. The Gmsh API double now supplies actual coordinates so backend integration exercises the geometric checks. Live Gmsh/FreeCAD execution is still required to validate API behavior and mesh results on exported CAD.
