@@ -570,7 +570,12 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                     raise ValueError("Conservation specification references an unknown source field dataset.")
                 field_conservation_audit = audit_field_conservation(
                     conservation_specs, affected, inserted_element_tag_set,
-                    transfer.get("conservation_integrals"))
+                    transfer.get("conservation_integrals"),
+                    source_datasets=source_field_datasets, merged_datasets=merged_fields,
+                    source_nodes=source_nodes,
+                    source_elements={tag: item[2] for tag, item in source_elements.items()},
+                    merged_nodes=merged_artifact.nodes, merged_elements=merged_artifact.elements,
+                    coordinate_unit=coordinate_unit)
             elif transfer.get("conservation_integrals"):
                 raise ValueError("Provider returned conservation integrals without declared conservation specifications.")
             replace_msh_field_sections(temporary_path, merged_fields)
