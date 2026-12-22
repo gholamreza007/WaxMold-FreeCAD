@@ -434,3 +434,10 @@ No concrete repair backend is registered yet. The contracts and coordinator are 
 `mesh_repair_boundary.py` extracts the topological boundary of a selected tetrahedral repair region: faces shared with unaffected elements, external boundary faces, and faces internal to the selected region. It supports linear and quadratic tetrahedral incidence using corner nodes; quadratic midside-node geometry is explicitly not reconstructed.
 
 `gmsh_repair_preflight.py` consumes the compressed, checksummed diagnostics sidecar produced by `gmsh_backend.py`. It verifies the sidecar checksum and source MSH checksum, confirms repair-plan interface faces against the actual element connectivity, rejects overlapping repair zones, and gathers the boundary-node coordinates required by a future local remesher. This is a deterministic preflight artifact only. It does not call Gmsh to generate replacement elements, project nodes to CAD surfaces, or modify the source mesh.
+
+
+### Oriented repair-region surface
+
+`mesh_repair_surface.py` reconstructs the triangular boundary of a selected region made of linear tetrahedra. It orients each face outward from its owning selected cell, omits faces internal to the selected region, and validates that every boundary edge is incident to exactly two triangles with opposite directed use. It also reports connected surface components, minimum triangle area and enclosed signed volume. Degenerate tetrahedra, non-manifold faces, open/inconsistently oriented shells and non-positive enclosed volume are rejected.
+
+The Gmsh repair preflight now includes this oriented surface manifest per zone. This establishes a closed, consistently oriented *mesh boundary*, not a CAD-conforming replacement surface. Quadratic tetrahedra are explicitly unsupported by this surface reconstruction until midside-node curvature is handled. No remeshing, CAD projection or source mutation occurs in this stage.
