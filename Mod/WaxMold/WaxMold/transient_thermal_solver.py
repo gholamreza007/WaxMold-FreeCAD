@@ -494,11 +494,17 @@ class TransientThermalSolver:
               relative_temperature_tolerance=1e-4, safety_factor=0.9,
               maximum_growth=2.0, minimum_shrink=0.2,
               maximum_rejections=12, maximum_steps=100000):
+        if isinstance(end_time, Quantity) and end_time.dimension != "time":
+            raise ValueError("End time must have time dimensions.")
+        if isinstance(time_step, Quantity) and time_step.dimension != "time":
+            raise ValueError("Time step must have time dimensions.")
         end_time = end_time.base_value if isinstance(end_time, Quantity) else float(end_time)
         time_step = time_step.base_value if isinstance(time_step, Quantity) else float(time_step)
         if not math.isfinite(end_time) or end_time <= 0 or not math.isfinite(time_step) or time_step <= 0:
             raise ValueError("End time and time step must be finite and positive SI seconds.")
         if output_interval is not None:
+            if isinstance(output_interval, Quantity) and output_interval.dimension != "time":
+                raise ValueError("Output interval must have time dimensions.")
             output_interval = output_interval.base_value if isinstance(output_interval, Quantity) else float(output_interval)
             if not math.isfinite(output_interval) or output_interval <= 0:
                 raise ValueError("Output interval must be finite and positive SI seconds.")
@@ -507,6 +513,9 @@ class TransientThermalSolver:
         if adaptive:
             if minimum_time_step is None or maximum_time_step is None:
                 raise ValueError("Adaptive integration requires explicit minimum and maximum time steps.")
+            if ((isinstance(minimum_time_step, Quantity) and minimum_time_step.dimension != "time")
+                    or (isinstance(maximum_time_step, Quantity) and maximum_time_step.dimension != "time")):
+                raise ValueError("Adaptive minimum and maximum steps must have time dimensions.")
             minimum_time_step = (minimum_time_step.base_value if isinstance(minimum_time_step, Quantity)
                                  else float(minimum_time_step))
             maximum_time_step = (maximum_time_step.base_value if isinstance(maximum_time_step, Quantity)
@@ -515,6 +524,8 @@ class TransientThermalSolver:
                     or minimum_time_step <= 0.0 or maximum_time_step < minimum_time_step
                     or time_step < minimum_time_step or time_step > maximum_time_step):
                 raise ValueError("Adaptive time-step bounds must be finite and satisfy min <= initial <= max.")
+            if absolute_temperature_tolerance is None:
+                absolute_temperature_tolerance = 1e-3
             if isinstance(absolute_temperature_tolerance, Quantity):
                 if absolute_temperature_tolerance.unit != "K":
                     raise ValueError("Absolute adaptive temperature tolerance must use kelvin (K).")
