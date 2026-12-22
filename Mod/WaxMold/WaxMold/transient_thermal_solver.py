@@ -105,8 +105,9 @@ class TransientThermalSolver:
         if set(self.initial_temperature) != set(self.coordinates):
             raise ValueError("Initial temperature must be supplied for every mesh node.")
         for value in self.initial_temperature.values():
-            if not isinstance(value, Quantity) or value.dimension != "temperature":
-                raise ValueError("Initial temperatures must be temperature quantities.")
+            if (not isinstance(value, Quantity) or value.dimension != "temperature"
+                    or value.base_value <= 0.0):
+                raise ValueError("Initial temperatures must be positive absolute-temperature quantities.")
         if not self.boundary_conditions:
             raise ValueError("At least one explicit boundary-face condition is required.")
         if self.cg_tolerance <= 0 or not math.isfinite(self.cg_tolerance):
