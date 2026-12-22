@@ -144,18 +144,27 @@ def solve_isothermal_vent_network(
     if q_required == 0:
         flows = {path.path_id: 0.0 for path in paths}
         p_in = p_out
+        gauge_rise = 0.0
         iterations = 0
     else:
-        equivalent_conductance = math.fsum(
-            1.0 / factor for factor in factors.values())
+        conductances = {
+            path_id: 1.0 / factor for path_id, factor in factors.items()}
+        equivalent_conductance = math.fsum(conductances.values())
         equivalent_resistance = 1.0 / equivalent_conductance
         pressure_flow_product = equivalent_resistance * q_required
-        p_in = 0.5 * (
-            pressure_flow_product +
-            math.hypot(pressure_flow_product, 2.0 * p_out))
+        root = math.hypot(pressure_flow_product, 2.0 * p_out)
+        # Rationalized quadratic root avoids cancellation when the pressure
+        # rise is tiny relative to atmospheric absolute pressure.
+        gauge_rise = (
+            0.5 * pressure_flow_product +
+            0.5 * pressure_flow_product * pressure_flow_product /
+            (root + 2.0 * p_out))
+        p_in = p_out + gauge_rise
+        # Exact parallel-path flow split; do not reconstruct tiny flows from
+        # subtracting nearly equal absolute pressures.
         flows = {
-            path_id: _path_flow_at_pressure(p_in, p_out, factor)
-            for path_id, factor in factors.items()}
+            path_id: q_required * conductance / equivalent_conductance
+            for path_id, conductance in conductances.items()}
         iterations = 1
 
     residual = math.fsum(flows.values()) - q_required
@@ -174,7 +183,7 @@ def solve_isothermal_vent_network(
         raise ValueError(
             "Laminar vent model is invalid at Reynolds number >= 2000.")
     return GasVentingResult(
-        p_in - p_out, p_in, p_out, q_required, flows, path_reynolds, residual,
+        gauge_rise, p_in, p_out, q_required, flows, path_reynolds, residual,
         temp_k, mu, gas_r, "screening_estimate",
         (
             "Steady, isothermal, ideal-gas, laminar, fully developed flow in circular ducts.",
