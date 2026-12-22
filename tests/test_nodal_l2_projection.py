@@ -37,6 +37,8 @@ class NodalL2ProjectionTests(unittest.TestCase):
         self.assertAlmostEqual(values[5][0], expected, places=10)
         self.assertAlmostEqual(values[5][1], 2*expected, places=10)
         self.assertEqual(report.status, "consistent_l2_projection_completed")
+        self.assertGreater(report.intersection_pair_count, 0)
+        self.assertLessEqual(report.maximum_intersection_volume_relative_error, 1e-8)
         self.assertLess(report.relative_linear_residual, 1e-10)
 
     def test_constant_field_is_preserved(self):
@@ -69,7 +71,7 @@ class NodalL2ProjectionTests(unittest.TestCase):
         expected = 2.0 + 3*0.2 - 4*0.2 + 5*0.2
         self.assertAlmostEqual(values[6][0], expected, places=8)
         self.assertEqual(report.status, "consistent_l2_projection_completed")
-    def test_rejects_target_cell_crossing_source_interface(self):
+    def test_rejects_target_region_outside_source_coverage(self):
         source_nodes = {**self.nodes, 5:(0,0,-1), 6:(0.5,0,0)}
         source_elements = {10:(1,2,3,4), 11:(1,3,2,5)}
         field = MshFieldDataset("NodeData", ("u",), (0.0,), (0,1,5),
