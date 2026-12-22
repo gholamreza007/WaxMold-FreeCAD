@@ -83,8 +83,9 @@ class GmshDiscreteVolumeMesher:
         mesh = gmsh.model.mesh
         previous_options = {}
         option_names = ("Mesh.MshFileVersion", "Mesh.Binary")
-        for name in option_names:
-            previous_options[name] = gmsh.option.getNumber(name)
+        if gmsh.isInitialized():
+            for name in option_names:
+                previous_options[name] = gmsh.option.getNumber(name)
 
         created_output = False
         try:
