@@ -130,6 +130,7 @@ class GmshBackendTests(unittest.TestCase):
             self.assertEqual(report.artifact.element_count, 2)
             self.assertEqual(report.artifact.quality.minimum_scaled_jacobian, 0.45)
             self.assertEqual(report.artifact.status.value, "generated")
+            self.assertIn("growth_rate", report.artifact.metadata["unapplied_controls"])
             self.assertEqual(len(report.artifact.checksum_sha256), 64)
             self.assertFalse(gmsh.initialized)
 
