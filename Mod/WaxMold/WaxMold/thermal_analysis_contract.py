@@ -91,12 +91,16 @@ class ThermalContactInterface:
     coordinate_tolerance: Quantity
     conductance: Quantity = None
     conductance_model_id: str = ""
+    side_a_surface_group: str = ""
+    side_b_surface_group: str = ""
 
     def __post_init__(self):
         if not str(self.name).strip() or not str(self.side_a_geometry_tag).strip() or not str(self.side_b_geometry_tag).strip():
             raise ValueError("Contact name and both geometry-side tags are required.")
         if self.side_a_geometry_tag == self.side_b_geometry_tag:
             raise ValueError("Contact sides must reference distinct geometry regions.")
+        if bool(str(self.side_a_surface_group).strip()) != bool(str(self.side_b_surface_group).strip()):
+            raise ValueError("Specify both contact surface-group names or neither.")
         if not isinstance(self.coordinate_tolerance, Quantity) or self.coordinate_tolerance.dimension != "length" or self.coordinate_tolerance.base_value <= 0.0:
             raise ValueError("Contact coordinate tolerance must be a positive length quantity.")
         has_constant = self.conductance is not None
@@ -113,14 +117,18 @@ class ThermalContactInterface:
                 "side_b_geometry_tag": self.side_b_geometry_tag,
                 "coordinate_tolerance": self.coordinate_tolerance.to_dict(),
                 "conductance": self.conductance.to_dict() if self.conductance else None,
-                "conductance_model_id": self.conductance_model_id}
+                "conductance_model_id": self.conductance_model_id,
+                "side_a_surface_group": self.side_a_surface_group,
+                "side_b_surface_group": self.side_b_surface_group}
 
     @classmethod
     def from_dict(cls, data):
         return cls(data["name"], data["side_a_geometry_tag"], data["side_b_geometry_tag"],
                    Quantity.from_dict(data["coordinate_tolerance"]),
                    Quantity.from_dict(data["conductance"]) if data.get("conductance") else None,
-                   data.get("conductance_model_id", ""))
+                   data.get("conductance_model_id", ""),
+                   data.get("side_a_surface_group", ""),
+                   data.get("side_b_surface_group", ""))
 
 
 @dataclass(frozen=True)
