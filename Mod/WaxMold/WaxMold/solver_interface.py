@@ -44,6 +44,8 @@ class MeshSpecification:
     boundary_layer_count: int = 0
     boundary_layer_growth: float = 1.2
     geometry_tolerance: Quantity = None
+    local_refinement_size: Quantity = None
+    local_refinement_distance: Quantity = None
 
     def __post_init__(self):
         for name, value in (("target element size", self.target_element_size),
@@ -63,6 +65,17 @@ class MeshSpecification:
         if self.geometry_tolerance is not None:
             if self.geometry_tolerance.dimension != "length" or self.geometry_tolerance.base_value <= 0:
                 raise ValueError("Geometry tolerance must be a positive length.")
+        if (self.local_refinement_size is None) != (self.local_refinement_distance is None):
+            raise ValueError("Local refinement size and distance must be supplied together.")
+        if self.local_refinement_size is not None:
+            if (self.local_refinement_size.dimension != "length" or
+                self.local_refinement_size.base_value <= 0 or
+                self.local_refinement_size.base_value < self.minimum_element_size.base_value or
+                self.local_refinement_size.base_value > self.target_element_size.base_value):
+                raise ValueError("Local refinement size must be within minimum and target element sizes.")
+            if (self.local_refinement_distance.dimension != "length" or
+                self.local_refinement_distance.base_value <= 0):
+                raise ValueError("Local refinement distance must be a positive length.")
 
     def to_dict(self):
         return {
@@ -74,6 +87,10 @@ class MeshSpecification:
             "boundary_layer_growth": self.boundary_layer_growth,
             "geometry_tolerance": self.geometry_tolerance.to_dict()
                 if self.geometry_tolerance else None,
+            "local_refinement_size": self.local_refinement_size.to_dict()
+                if self.local_refinement_size else None,
+            "local_refinement_distance": self.local_refinement_distance.to_dict()
+                if self.local_refinement_distance else None,
         }
 
     @classmethod
@@ -87,6 +104,10 @@ class MeshSpecification:
             data.get("boundary_layer_growth", 1.2),
             Quantity.from_dict(data["geometry_tolerance"])
                 if data.get("geometry_tolerance") else None,
+            Quantity.from_dict(data["local_refinement_size"])
+                if data.get("local_refinement_size") else None,
+            Quantity.from_dict(data["local_refinement_distance"])
+                if data.get("local_refinement_distance") else None,
         )
 
 
