@@ -43,6 +43,14 @@ class TetrahedronIntersectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             tetrahedra_overlap_positive_volume(self.base, self.base, -1)
 
+    def test_translation_far_from_origin_does_not_change_overlap(self):
+        shift = 1e9
+        first = tuple((x + shift, y + shift, z + shift) for x, y, z in self.base)
+        inner = ((0.1, 0.1, 0.1), (0.2, 0.1, 0.1),
+                 (0.1, 0.2, 0.1), (0.1, 0.1, 0.2))
+        inner = tuple((x + shift, y + shift, z + shift) for x, y, z in inner)
+        self.assertTrue(tetrahedra_overlap_positive_volume(first, inner))
+
     def test_aabb_pruning(self):
         first = tetrahedron_aabb(self.base)
         other = tuple((x + 2, y, z) for x, y, z in self.base)
