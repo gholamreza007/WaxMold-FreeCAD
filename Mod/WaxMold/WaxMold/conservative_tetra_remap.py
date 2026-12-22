@@ -274,3 +274,56 @@ def conservative_remap_element_density(dataset, source_element_tags,
         max(source_errors.values()), max(replacement_errors.values()),
         source_integrals, replacement_integrals, transferred,
         "conservative_remap_completed")
+
+
+def make_conservative_element_density_provider(dataset_keys,
+                                               coordinate_tolerance=0.0,
+                                               coverage_relative_tolerance=1e-8,
+                                               coverage_absolute_tolerance=0.0):
+    """Build a field_data_provider callback for selected ElementData datasets.
+
+    This provider intentionally handles only ElementData piecewise-constant
+    densities. If the source artifact contains NodeData or ElementNodeData,
+    or any unselected dataset, it fails rather than inventing a transfer.
+    """
+    keys = tuple(dataset_keys)
+    if not keys or any(not isinstance(key, str) or not key for key in keys):
+        raise ValueError("At least one non-empty field dataset_key is required.")
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate conservative remap dataset_key.")
+    coordinate_tolerance = float(coordinate_tolerance)
+    coverage_relative_tolerance = float(coverage_relative_tolerance)
+    coverage_absolute_tolerance = float(coverage_absolute_tolerance)
+
+    def provider(**kwargs):
+        datasets = tuple(kwargs.get("datasets", ()))
+        by_key = {dataset.dataset_key: dataset for dataset in datasets}
+        if len(by_key) != len(datasets) or set(by_key) != set(keys):
+            raise ValueError("Conservative density provider requires exact dataset-key coverage.")
+        if any(dataset.section != "ElementData" for dataset in datasets):
+            raise NotImplementedError(
+                "Built-in conservative density provider supports ElementData only.")
+        source_elements = kwargs["source_elements"]
+        retained_tags = set(kwargs["retained_element_tags"])
+        source_tags = set(source_elements) - retained_tags
+        replacement_tags = set(kwargs["inserted_element_tags"])
+        inserted_values = {}
+        reports = {}
+        for key in keys:
+            report = conservative_remap_element_density(
+                by_key[key], source_tags, replacement_tags,
+                kwargs["source_nodes"], source_elements,
+                kwargs["merged_nodes"], kwargs["merged_elements"],
+                coordinate_tolerance=coordinate_tolerance,
+                coverage_relative_tolerance=coverage_relative_tolerance,
+                coverage_absolute_tolerance=coverage_absolute_tolerance)
+            inserted_values[key] = report.inserted_element_values
+            reports[key] = report.to_dict()
+        return {
+            "inserted_node_values": {},
+            "inserted_element_values": inserted_values,
+            "inserted_element_node_values": {},
+            "conservative_remap_reports": reports,
+        }
+
+    return provider
