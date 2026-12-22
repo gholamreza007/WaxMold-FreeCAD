@@ -93,6 +93,22 @@ class FeedNetworkFillingTests(unittest.TestCase):
         self.assertAlmostEqual(result.inlet_volume_m3,
                                net.total_volume_m3, delta=1e-12)
 
+    def test_completed_branch_remains_vented_and_volume_is_conserved(self):
+        net = branch()
+        ids = list(net.segments)
+        net.segments[ids[2]].sections = [circle(3)]
+        result = simulate(net, {
+            "C": Quantity(0, "Pa"), "D": Quantity(0, "Pa")})
+        self.assertGreater(result.vented_volume_m3, 0.0)
+        self.assertAlmostEqual(
+            result.inlet_volume_m3,
+            result.filled_volume_m3 + result.vented_volume_m3,
+            delta=1e-12)
+        self.assertAlmostEqual(result.filled_volume_m3, net.total_volume_m3,
+                               delta=1e-12)
+        self.assertTrue(any(item["vented_volume_m3"] > 0
+                            for item in result.time_history))
+
     def test_adaptive_time_step_respects_fraction_increment(self):
         net, sid = straight()
         result = simulate(net, {"B": Quantity(0, "Pa")},
@@ -165,6 +181,9 @@ class FeedNetworkFillingTests(unittest.TestCase):
     def test_rejects_unreachable_segment_and_invalid_time_controls(self):
         net, _ = straight()
         net.add_node(FeedNode("Isolated", (200, 0, 0), node_id="X"))
+        net.add_node(FeedNode("Isolated end", (300, 0, 0), node_id="Y"))
+        net.add_segment(FeedSegment("Unreachable", "runner", "X", "Y",
+                                    [(200, 0, 0), (300, 0, 0)], [circle(6)]))
         with self.assertRaisesRegex(ValueError, "directionally reachable"):
             simulate(net, {"B": Quantity(0, "Pa")})
         net, _ = straight()
