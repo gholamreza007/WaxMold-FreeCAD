@@ -11,6 +11,7 @@ from WaxMold.units import Quantity, convert
 from WaxMold.engineering_data import (
     DataStatus, MaterialProperty, MaterialRecord, ValidityRange,
 )
+from WaxMold.project_model import ProjectDocument, ProjectObject
 from WaxMold.engineering_results import (
     EngineeringResult, ResultLevel, ResultStatus,
 )
@@ -29,6 +30,11 @@ class UnitTests(unittest.TestCase):
         total = Quantity(10, "mm") + Quantity(1, "cm")
         self.assertAlmostEqual(total.value, 20.0)
         self.assertAlmostEqual((total - Quantity(5, "mm")).value, 15.0)
+
+    def test_casting_and_thermal_units(self):
+        self.assertAlmostEqual(convert(1.0, "L/min", "m3/s"), 1.0 / 60000.0)
+        self.assertAlmostEqual(convert(1.0, "kW", "W"), 1000.0)
+        self.assertAlmostEqual(convert(1.0, "g/cm3", "kg/m3"), 1000.0)
 
     def test_reject_incompatible_and_unknown_units(self):
         with self.assertRaises(ValueError):
@@ -93,6 +99,37 @@ class ResultTests(unittest.TestCase):
             ResultStatus.COMPLETE, evidence=["trial-report-001"],
         )
         self.assertEqual(result.to_dict()["evidence"], ["trial-report-001"])
+
+
+class ProjectModelTests(unittest.TestCase):
+    def test_project_round_trip_and_revision(self):
+        project = ProjectDocument("Investment casting job")
+        material = ProjectObject("material", {"grade": "example"})
+        project.add_object(material)
+        design = ProjectObject("mold_design", {"state": "draft"},
+                               links=[material.object_id])
+        project.add_object(design)
+        self.assertEqual(project.revision, 3)
+        restored = ProjectDocument.from_json(project.to_json())
+        self.assertEqual(restored.name, project.name)
+        self.assertTrue(restored.validate_links())
+        self.assertEqual(restored.objects[design.object_id].links,
+                         [material.object_id])
+
+    def test_project_rejects_broken_links_and_referenced_deletion(self):
+        project = ProjectDocument("Link integrity")
+        with self.assertRaises(ValueError):
+            project.add_object(ProjectObject("bad", {}, links=["missing"]))
+        first = ProjectObject("material", {})
+        project.add_object(first)
+        second = ProjectObject("process", {}, links=[first.object_id])
+        project.add_object(second)
+        with self.assertRaises(ValueError):
+            project.remove_object(first.object_id)
+
+    def test_project_rejects_unsupported_schema(self):
+        with self.assertRaises(ValueError):
+            ProjectDocument.from_dict({"schema_version": 999})
 
 
 if __name__ == "__main__":
