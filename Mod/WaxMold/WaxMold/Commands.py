@@ -5005,7 +5005,7 @@ class AssessBoltedPlateLimitStatesCommand:
             thickness = ask("Plate thickness (mm):", 10.0)
             hole = ask("Hole diameter (mm):", 10.5)
             count = ask_int("Number of holes crossing critical net section:", 2)
-            edge = ask("Minimum clear edge distance from hole center (mm):", 20.0)
+            edge = ask("Hole-center to free-edge distance (mm):", 20.0)
             fy = ask("Plate material yield strength (MPa):", 250.0)
             fu = ask("Plate material ultimate strength (MPa):", 400.0)
             factor = ask("Screening safety factor:", 1.5)
