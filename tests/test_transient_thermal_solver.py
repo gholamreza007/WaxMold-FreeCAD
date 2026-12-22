@@ -36,6 +36,8 @@ class TransientThermalSolverTests(unittest.TestCase):
         result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
         for n in (1,2,3): self.assertAlmostEqual(result["final_temperatures_K"][n],400)
         self.assertGreater(result["final_temperatures_K"][4],300)
+        self.assertGreater(result["energy_balance"][-1]["fixed_temperature_energy_J"],0.0)
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-6)
 
     def test_inward_heat_flux_increases_energy(self):
         h,k=material(); coords,cells=mesh()
@@ -54,6 +56,8 @@ class TransientThermalSolverTests(unittest.TestCase):
         result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
         self.assertLess(sum(result["final_temperatures_K"].values()),1600)
         self.assertLess(result["final_enthalpy_J"],result["initial_enthalpy_J"])
+        self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-6)
+        self.assertLess(result["energy_balance"][-1]["convection_energy_J"],0.0)
 
     def test_rejects_internal_boundary_and_isolated_node(self):
         h,k=material(); coords,cells=mesh()
