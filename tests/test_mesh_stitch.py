@@ -129,6 +129,15 @@ class MeshStitchTests(unittest.TestCase):
                 self.source, self.replacement, self.source,
                 [100], self.interfaces, self.shell)
 
+    def test_refuses_to_drop_source_physical_groups(self):
+        self.write_replacement()
+        data = open(self.source, encoding="ascii").read()
+        data = data.replace("$Nodes", "$PhysicalNames\\n1\\n2 1 \\"Wall\\"\\n$EndPhysicalNames\\n$Nodes")
+        with open(self.source, "w", encoding="ascii") as stream:
+            stream.write(data)
+        with self.assertRaisesRegex(NotImplementedError, "physical groups"):
+            self.stitch()
+        self.assertFalse(os.path.exists(self.output))
     def test_rejects_negative_coordinate_tolerance(self):
         self.write_replacement()
         with self.assertRaisesRegex(ValueError, "coordinate_tolerance"):
