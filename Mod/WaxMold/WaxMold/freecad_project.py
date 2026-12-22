@@ -255,6 +255,43 @@ def read_wax_rheology_model_from_project(doc, model_id):
     return WaxRheologyModel.from_dict(obj.data)
 
 
+def add_wax_flow_analysis_request_to_project(doc, request):
+    """Persist a solver-neutral WaxFlowAnalysisRequest with native dependencies."""
+    from .solver_interface import WaxFlowAnalysisRequest
+    if not isinstance(request, WaxFlowAnalysisRequest):
+        raise TypeError("Expected WaxFlowAnalysisRequest.")
+    existing = {obj.ObjectId: obj for obj in project_objects(doc)}
+    expected = {
+        request.feed_network_id: "wax_feed_network",
+        request.wax_material_id: "material",
+        request.rheology_model_id: "wax_rheology_model",
+        request.process_recipe_id: "wax_process_recipe",
+    }
+    missing = [object_id for object_id, kind in expected.items()
+               if object_id not in existing or existing[object_id].DomainType != kind]
+    if missing:
+        raise ValueError("Analysis request dependencies are missing or have wrong types: " +
+                         ", ".join(missing))
+    return add_project_object(
+        doc, "wax_flow_analysis_request", request.to_dict(),
+        label=request.name, links=list(expected),
+        object_id=request.request_id, revision=request.revision,
+    )
+
+
+def read_wax_flow_analysis_request_from_project(doc, request_id):
+    """Reconstruct a typed solver-neutral wax-flow request from the project."""
+    from .solver_interface import WaxFlowAnalysisRequest
+    model = read_project(doc)
+    try:
+        obj = model.objects[request_id]
+    except KeyError:
+        raise KeyError("Unknown wax-flow analysis request ID: " + str(request_id))
+    if obj.object_type != "wax_flow_analysis_request":
+        raise ValueError("Project object is not a wax-flow analysis request.")
+    return WaxFlowAnalysisRequest.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
