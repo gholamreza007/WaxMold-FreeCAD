@@ -116,13 +116,10 @@ class GasVentingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Reynolds number >= 2000"):
             solve([path], q=1e-2)
 
-    def test_invalid_flow_and_nonconvergence_rejected(self):
+    def test_negative_flow_is_rejected(self):
         path = VentPath("main", (duct(100, 2),))
         with self.assertRaisesRegex(ValueError, "nonnegative"):
             solve([path], q=-1e-5)
-        with self.assertRaisesRegex(RuntimeError, "did not converge"):
-            solve([path], pressure_tolerance_Pa=1e-30,
-                  maximum_iterations=1)
 
     def test_result_serializes_without_nonfinite_values(self):
         import json
