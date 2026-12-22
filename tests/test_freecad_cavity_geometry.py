@@ -11,7 +11,9 @@ if MODULE_DIR not in sys.path:
 
 from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
 from WaxMold.units import Quantity
-from WaxMold.freecad_cavity_geometry import extract_freecad_cavity_geometry
+from WaxMold.freecad_cavity_geometry import (
+    extract_freecad_cavity_geometry, CavityGeometryManifest,
+)
 
 
 class Vector:
@@ -101,7 +103,12 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
                          "geometry_and_feed_node_links_consistent")
         self.assertEqual(manifest.to_dict()["coordinate_unit"], "m")
         self.assertEqual(len(manifest.manifest_sha256), 64)
-        json.loads(manifest.to_json())
+        payload = json.loads(manifest.to_json())
+        restored = CavityGeometryManifest.from_json(manifest.to_json())
+        self.assertEqual(restored.manifest_sha256, manifest.manifest_sha256)
+        payload["total_volume_m3"] *= 2
+        with self.assertRaisesRegex(ValueError, "total volume"):
+            CavityGeometryManifest.from_dict(payload)
 
     def test_multiple_solids_are_separate_regions(self):
         doc = Document({"Cavity": Object(Shape([Solid(), Solid()]))})
