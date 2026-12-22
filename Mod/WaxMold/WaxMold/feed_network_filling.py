@@ -1,10 +1,8 @@
 """Transient 1-D free-surface advancement in a vented wax feed network.
 
-This is a quasi-steady, pressure-driven network filling model. It advances
-liquid fronts through directed feed segments while treating every front as
-connected to a low-resistance gas vent through the remaining dry network.
-Gas compression, finite vent resistance, cavity geometry and 3-D flow are not
-modelled. The model is restricted to Newtonian temperature-curve rheology.
+The quasi-steady Newtonian wax solver can use either ideal fixed-pressure
+vents or explicit compressible laminar vent paths coupled to each moving
+front. This remains a network model, not cavity-resolved 3-D filling.
 """
 from dataclasses import dataclass
 import math
@@ -57,7 +55,7 @@ class FeedNetworkFillingResult:
             "provenance": dict(self.provenance),
             "front_gas_pressures_Pa": dict(self.front_gas_pressures_Pa),
             "gas_coupling_iterations": self.gas_coupling_iterations,
-            "evidence": "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd",
+            "evidence": "quasi_steady_1d_wax_front_with_optional_compressible_vent_coupling_screening_not_cavity_3d_cfd",
         }
 
 
@@ -278,7 +276,7 @@ def simulate_feed_network_filling(
     volumes = {}
     warnings = [
         "Quasi-steady laminar pressure is solved at each front-advance step; fluid inertia and water-hammer effects are omitted.",
-        "Each active wax front is assumed to have negligible-resistance communication with a declared vent; gas pressure is uniform and fixed.",
+        ("Each front uses explicit finite vent-path resistance and compressible gas pressure coupling." if finite_venting else "Each active wax front is assumed to have negligible-resistance communication with a declared vent; gas pressure is uniform and fixed."),
         "Air compression and finite vent resistance are omitted unless explicit per-front vent paths and gas properties are supplied; air traps and gas dissolution remain outside scope.",
         "The model fills only the supplied feed-network segments; it does not include the mold cavity unless cavity passages are explicitly represented as segments.",
         "Circular constant-section segment resistance is exact for fully developed laminar flow; tapered and non-circular resistance uses a hydraulic-diameter approximation.",
@@ -509,7 +507,7 @@ def simulate_feed_network_filling(
         tuple(history), tuple(warnings),
         ("Directed acyclic feed network with prescribed inlet and vent pressures.",
          "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation.",
-         "Every moving front is assumed gas-vented at uniform declared vent pressure.",
+         ("Each moving front is coupled to its explicitly supplied finite gas vent paths." if finite_venting else "Every moving front is assumed gas-vented at uniform declared vent pressure."),
          "Quasi-steady one-dimensional laminar resistance governs instantaneous flow.",
          "A small minimum liquid-column fraction regularizes the zero-length front at startup.",
          "The result is feed-network filling screening, not mold-cavity filling or a validated prediction."),
