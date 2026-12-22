@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .thermal_analysis_contract import TransientThermalAnalysisRequest, ThermalMaterialRegion
 from .units import Quantity
+from .gmsh_msh_regions import GmshMshRegionReader
 
 
 @dataclass(frozen=True)
@@ -151,3 +152,19 @@ def resolve_element_geometry_regions_from_msh(region_metadata, physical_region_m
             raise ValueError("Multiple physical regions per tetrahedron are not supported.")
         result[int(raw_element_tag)] = next(iter(mapped))
     return result
+
+
+
+def resolve_element_material_assignments_from_msh(
+        request, msh_path, physical_region_map, enthalpy_models,
+        conductivity_models, region_reader=None):
+    """Resolve a complete thermal element-material map directly from an MSH artifact."""
+    reader = region_reader or GmshMshRegionReader()
+    if not callable(reader):
+        raise TypeError("region_reader must be callable.")
+    metadata = reader(msh_path)
+    geometry_regions = resolve_element_geometry_regions_from_msh(
+        metadata, physical_region_map)
+    return resolve_element_material_assignments(
+        request, geometry_regions, tuple(metadata), enthalpy_models,
+        conductivity_models)
