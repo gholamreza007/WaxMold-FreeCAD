@@ -194,10 +194,11 @@ class MshFieldDataTests(unittest.TestCase):
                 inserted_element_node_values={},
                 required_inserted_element_node_tags=[20])
 
-    def test_element_node_data_is_rejected_not_silently_dropped(self):
+    def test_empty_element_node_data_section_is_recognized(self):
         with open(self.path, "a", encoding="ascii") as stream:
             stream.write("$ElementNodeData\n0\n0\n3\n0\n1\n0\n$EndElementNodeData\n")
-        with self.assertRaisesRegex(NotImplementedError, "ElementNodeData"):
-            read_msh_field_data(self.path)
+        datasets = read_msh_field_data(self.path)
+        self.assertEqual(datasets[-1].section, "ElementNodeData")
+        self.assertEqual(datasets[-1].values, {})
 
 if __name__ == "__main__": unittest.main()
