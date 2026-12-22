@@ -176,9 +176,10 @@ class GasCompartmentStateTests(unittest.TestCase):
         initial = topology(
             net, {sid: 0.0 for sid in ids}, {ids[0]}, {"A"})
         state = tracker(initial)
-        payload = state.snapshot.to_dict()
+        payload = state.to_dict()
         self.assertEqual(payload["evidence"],
                          "feed_network_gas_compartment_mass_tracking_screening")
+        self.assertEqual(payload["snapshot"]["step_index"], 0)
         json.dumps(payload, allow_nan=False)
 
 
