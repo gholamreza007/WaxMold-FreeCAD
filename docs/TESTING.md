@@ -243,3 +243,10 @@ These tests do not replace the FreeCAD integration macro. They verify the shared
 
 
 The shared-core test suite also covers casting/thermal unit conversions, project JSON round trips, revision increments, broken-link rejection, referenced-object deletion protection and unsupported schema rejection. The Python syntax workflow runs this suite automatically on pushes and pull requests.
+
+
+## FreeCAD project persistence integration macro
+
+Run `tests/test_freecad_project.FCMacro` inside the supported FreeCAD 1.0.x runtime. It creates a project, adds linked engineering objects, checks metadata and link reconstruction, saves an `.FCStd` file, closes and reopens it, validates persistence, and checks safe object removal.
+
+The macro is syntax-checked in CI, but its FreeCAD runtime assertions are not executed by the hosted Python-only workflow. Record a runtime pass only after executing it in FreeCAD.
