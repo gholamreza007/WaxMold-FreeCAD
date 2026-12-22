@@ -53,6 +53,11 @@ class MeshModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             artifact(quality=MeshQualityMetrics(inverted_element_count=1))
 
+    def test_validated_mesh_rejects_isolated_nodes_and_nonmanifold_faces(self):
+        with self.assertRaises(ValueError):
+            artifact(quality=MeshQualityMetrics(isolated_node_count=1))
+        with self.assertRaises(ValueError):
+            artifact(quality=MeshQualityMetrics(nonmanifold_face_count=1))
     def test_quality_ranges_and_count_consistency(self):
         with self.assertRaises(ValueError):
             MeshQualityMetrics(maximum_skewness=1.2)
