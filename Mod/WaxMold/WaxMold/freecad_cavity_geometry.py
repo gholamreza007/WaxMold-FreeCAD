@@ -313,3 +313,30 @@ def extract_freecad_cavity_geometry(document, geometry_document_ref,
         feed_network.network_id, feed_network.revision, tuple(regions))
     manifest.validate_against_feed_network(feed_network)
     return manifest
+
+
+
+def add_cavity_geometry_manifest_to_project(document, manifest, links=None):
+    """Persist the manifest as a native versioned WaxMold project object."""
+    if not isinstance(manifest, CavityGeometryManifest):
+        raise TypeError("A CavityGeometryManifest is required.")
+    from .freecad_project import add_project_object
+    return add_project_object(
+        document, "cavity_geometry_manifest", manifest.to_dict(),
+        label="Cavity Geometry: " + manifest.manifest_id,
+        links=links, object_id=manifest.manifest_id,
+        revision=manifest.revision,
+    )
+
+
+def read_cavity_geometry_manifest_from_project(document, manifest_id):
+    """Read and validate a persisted cavity geometry manifest from FCStd."""
+    from .freecad_project import read_project
+    project = read_project(document)
+    try:
+        record = project.objects[manifest_id]
+    except KeyError as exc:
+        raise KeyError("Unknown cavity geometry manifest: " + str(manifest_id)) from exc
+    if record.object_type != "cavity_geometry_manifest":
+        raise ValueError("Project object is not a cavity geometry manifest.")
+    return CavityGeometryManifest.from_dict(record.data)
