@@ -97,3 +97,37 @@ def create_mesh_defect_visualization(document, source_object, defect_report,
         except Exception:
             pass
         raise
+
+
+def create_mesh_diagnostic_source(document, source_mesh, generation_report):
+    """Persist Gmsh localization data in a FreeCAD feature for later review."""
+    if document is None or source_mesh is None:
+        raise ValueError("A document and source mesh object are required.")
+    required = ("defect_report", "node_coordinates", "element_connectivity", "artifact")
+    if any(not hasattr(generation_report, name) for name in required):
+        raise TypeError("Expected a GmshGenerationReport with localization data.")
+    import FreeCAD as App
+    obj = document.addObject("App::FeaturePython", "MeshDiagnosticSource")
+    obj.Label = "Mesh Diagnostics — {}".format(source_mesh.Label)
+    obj.addProperty("App::PropertyLink", "SourceMesh", "WaxMold")
+    obj.SourceMesh = source_mesh
+    obj.addProperty("App::PropertyString", "DefectReportJSON", "WaxMold")
+    obj.DefectReportJSON = json.dumps(generation_report.defect_report, sort_keys=True)
+    obj.addProperty("App::PropertyString", "NodeCoordinatesJSON", "WaxMold")
+    obj.NodeCoordinatesJSON = json.dumps(
+        {str(tag): list(point) for tag, point in generation_report.node_coordinates.items()},
+        sort_keys=True)
+    obj.addProperty("App::PropertyString", "ElementConnectivityJSON", "WaxMold")
+    obj.ElementConnectivityJSON = json.dumps(
+        {str(tag): list(nodes) for tag, nodes in generation_report.element_connectivity.items()},
+        sort_keys=True)
+    obj.addProperty("App::PropertyString", "CoordinateUnit", "WaxMold")
+    obj.CoordinateUnit = generation_report.artifact.coordinate_unit
+    obj.addProperty("App::PropertyString", "MeshArtifactJSON", "WaxMold")
+    obj.MeshArtifactJSON = generation_report.artifact.to_json()
+    obj.addProperty("App::PropertyInteger", "DefectCount", "WaxMold")
+    obj.DefectCount = generation_report.defect_report.get("defective_element_count", 0)
+    obj.addProperty("App::PropertyString", "MeshChecksum", "WaxMold")
+    obj.MeshChecksum = generation_report.artifact.checksum_sha256
+    document.recompute()
+    return obj
