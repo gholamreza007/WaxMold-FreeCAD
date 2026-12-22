@@ -6,6 +6,7 @@ import FreeCAD as App
 import FreeCADGui as Gui
 
 _ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "Resources", "icons", "cimatron_style")
+_TOOL_ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "Resources", "icons", "tools")
 from .analysis import analyze_shape, format_report
 from .cam_planner import create_tool_definition, build_integrated_cam_plan, TOOL_KINDS
 from .validation import validate_shape
@@ -116,7 +117,7 @@ def _ask_pull_direction():
 
 class AnalyzePatternCommand:
     def GetResources(self):
-        return {"MenuText": "Analyze Pattern", "ToolTip": "Analyze the selected pattern geometry", "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+        return {"MenuText": "Analyze Pattern", "ToolTip": "Analyze the selected pattern geometry", "Pixmap": os.path.join(_TOOL_ICON_DIR, "pattern-inspect.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -130,7 +131,7 @@ class AnalyzePatternCommand:
 
 class ValidateShapeCommand:
     def GetResources(self):
-        return {"MenuText": "Validate Shape", "ToolTip": "Run basic B-rep and solid checks", "Pixmap": os.path.join(_ICON_DIR, "validate.svg")}
+        return {"MenuText": "Validate Shape", "ToolTip": "Run basic B-rep and solid checks", "Pixmap": os.path.join(_TOOL_ICON_DIR, "shape-validation.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -147,7 +148,7 @@ class ValidateShapeCommand:
 
 class AnalyzeDraftCommand:
     def GetResources(self):
-        return {"MenuText": "Analyze Draft", "ToolTip": "Screen face orientation and low-draft candidates", "Pixmap": os.path.join(_ICON_DIR, "draft.svg")}
+        return {"MenuText": "Analyze Draft", "ToolTip": "Screen face orientation and low-draft candidates", "Pixmap": os.path.join(_TOOL_ICON_DIR, "draft-angle.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -172,7 +173,7 @@ class AnalyzeDraftCommand:
 
 class CreatePartingPlaneCommand:
     def GetResources(self):
-        return {"MenuText": "Create Parting Plane Proposal", "ToolTip": "Create a reviewable bounding-box mid-projection plane", "Pixmap": os.path.join(_ICON_DIR, "mold.svg")}
+        return {"MenuText": "Create Parting Plane Proposal", "ToolTip": "Create a reviewable bounding-box mid-projection plane", "Pixmap": os.path.join(_TOOL_ICON_DIR, "parting-plane.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -201,7 +202,7 @@ class CreateSilhouetteCandidatesCommand:
     def GetResources(self):
         return {"MenuText": "Find Silhouette Edge Candidates",
                 "ToolTip": "Highlight B-rep edges classified from adjacent face normals",
-                "Pixmap": os.path.join(_ICON_DIR, "mold.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "silhouette-edges.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -223,7 +224,7 @@ These are B-rep edge candidates based on adjacent-face normals. Curved-face silh
 
 class CreateMoldBlankCommand:
     def GetResources(self):
-        return {"MenuText": "Create Experimental Mold Blank", "ToolTip": "Create a two-plate prototype normal to a chosen pull direction", "Pixmap": os.path.join(_ICON_DIR, "mold.svg")}
+        return {"MenuText": "Create Experimental Mold Blank", "ToolTip": "Create a two-plate prototype normal to a chosen pull direction", "Pixmap": os.path.join(_TOOL_ICON_DIR, "mold-blank.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -257,7 +258,7 @@ class CreateMoldBlankCommand:
 
 class CreateMoldBlankFromPartingPlaneCommand:
     def GetResources(self):
-        return {"MenuText": "Create Mold Blank from Parting Plane", "ToolTip": "Generate mold halves using a selected WaxMold parting-plane proposal", "Pixmap": os.path.join(_ICON_DIR, "mold.svg")}
+        return {"MenuText": "Create Mold Blank from Parting Plane", "ToolTip": "Generate mold halves using a selected WaxMold parting-plane proposal", "Pixmap": os.path.join(_TOOL_ICON_DIR, "parting-blank.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
     def Activated(self):
@@ -285,7 +286,7 @@ class CreateMoldBlankFromPartingPlaneCommand:
 
 class AnalyzeUndercutsCommand:
     def GetResources(self):
-        return {"MenuText": "Screen Potential Undercuts", "ToolTip": "Run directional ray-occlusion screening on the selected pattern", "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+        return {"MenuText": "Screen Potential Undercuts", "ToolTip": "Run directional ray-occlusion screening on the selected pattern", "Pixmap": os.path.join(_TOOL_ICON_DIR, "undercut-rays.svg")}
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
     def Activated(self):
@@ -326,7 +327,7 @@ class AnalyzeUndercutsCommand:
 
 class CreatePlanarCoreCommand:
     def GetResources(self):
-        return {"MenuText": "Create Core from Selected Face", "ToolTip": "Extrude a planar selected face into a core insert and travel envelope", "Pixmap": os.path.join(_ICON_DIR, "core.svg")}
+        return {"MenuText": "Create Core from Selected Face", "ToolTip": "Extrude a planar selected face into a core insert and travel envelope", "Pixmap": os.path.join(_TOOL_ICON_DIR, "planar-core.svg")}
     def IsActive(self):
         if App.ActiveDocument is None:
             return False
@@ -368,7 +369,7 @@ class AnalyzeCoreTravelCommand:
     def GetResources(self):
         return {"MenuText": "Check Core Travel vs Obstacles",
                 "ToolTip": "Check a selected core travel envelope against selected obstacle solids",
-                "Pixmap": os.path.join(_ICON_DIR, "core.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "core-travel.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -414,7 +415,7 @@ class CreateSliderGuideRodsCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Guide Rod Layout",
                 "ToolTip": "Create conceptual guide-rod envelopes for a generated slider core",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "guide-rods.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -456,7 +457,7 @@ class CreateSliderRearRetainerCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Rear Retainer Plate",
                 "ToolTip": "Create a conceptual rear cross-plate for a slider guide layout",
-                "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "rear-retainer.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -516,7 +517,7 @@ class CreateSliderCarriageCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Carriage Plate",
                 "ToolTip": "Create a conceptual carriage plate with two guide bores",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-carriage.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -563,7 +564,7 @@ class CreateSliderGuideBushingsCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Guide Bushings",
                 "ToolTip": "Create two conceptual plain bushings for the carriage guide bores",
-                "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "guide-bushings.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -610,7 +611,7 @@ class CreateSliderStopCollarsCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Stroke Stop Collars",
                 "ToolTip": "Create a pair of conceptual adjustable stop collars on slider guide rods",
-                "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "stroke-stops.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -655,7 +656,7 @@ class CreateSplitSliderStopCollarsCommand:
     def GetResources(self):
         return {"MenuText": "Create Split-Clamp Slider Stops",
                 "ToolTip": "Create split stop collars with schematic clamp fasteners",
-                "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "split-clamp-stops.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -705,7 +706,7 @@ class CreateCoreMountCarriageCommand:
     def GetResources(self):
         return {"MenuText": "Add Core-Mount Bolt Pattern",
                 "ToolTip": "Create a derivative carriage with a four-hole core-mount pattern",
-                "Pixmap": os.path.join(_ICON_DIR, "core.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "core-bolt-pattern.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -752,7 +753,7 @@ class CreateCoreMountFlangeCommand:
     def GetResources(self):
         return {"MenuText": "Create Matching Core-Mount Flange",
                 "ToolTip": "Create a frame flange with a bolt pattern matching the selected carriage",
-                "Pixmap": os.path.join(_ICON_DIR, "core.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "core-flange.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -795,7 +796,7 @@ class CreateCoreMountFastenersCommand:
     def GetResources(self):
         return {"MenuText": "Create Core-Mount Bolts and Nuts",
                 "ToolTip": "Create four schematic hex-head bolts and nuts for a matching flange/carriage pair",
-                "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "core-fasteners.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
@@ -845,7 +846,7 @@ class AnalyzeSliderAssemblyMotionCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Full Slider Motion",
                 "ToolTip": "Check all moving assembly parts against the fixed frame at sampled stroke positions",
-                "Pixmap": os.path.join(_ICON_DIR, "motion.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-motion-analysis.svg")}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -916,7 +917,7 @@ class AssessSliderStructuralCapacityCommand:
         return {
             "MenuText": "Assess Slider Structural Capacity",
             "ToolTip": "Screen guide-rod bending, deflection, bushing pressure and mounting-bolt stresses",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-strength.svg")
         }
 
     def IsActive(self):
@@ -1039,7 +1040,7 @@ class AssessSliderThermalExpansionCommand:
         return {
             "MenuText": "Assess Slider Thermal Expansion",
             "ToolTip": "Screen hot guide/bushing clearance, support pitch mismatch and core axial drift",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "thermal-expansion.svg")
         }
 
     def IsActive(self):
@@ -1117,7 +1118,7 @@ class AssessSliderClearanceToleranceCommand:
         return {
             "MenuText": "Assess Slider Clearance Tolerances",
             "ToolTip": "Calculate worst-case and statistical guide/bushing clearance including optional thermal shift",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "clearance-tolerance.svg")
         }
 
     def IsActive(self):
@@ -1251,7 +1252,7 @@ class CalculateSliderActuatorSizingCommand:
         return {
             "MenuText": "Calculate Slider Actuator Requirements",
             "ToolTip": "Estimate slider drive force, power, screw torque and ideal cylinder bore from a saved S-curve profile",
-            "Pixmap": os.path.join(_ICON_DIR, "motion.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "actuator-sizing.svg")
         }
 
     def IsActive(self):
@@ -1330,7 +1331,7 @@ class CreateSliderSCurveMotionProfileCommand:
         return {
             "MenuText": "Create Jerk-Limited S-Curve Motion Profile",
             "ToolTip": "Calculate and store a symmetric seven-phase jerk-limited motion profile for a selected slider core",
-            "Pixmap": os.path.join(_ICON_DIR, "motion.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "s-curve-profile.svg")
         }
 
     def IsActive(self):
@@ -1396,7 +1397,7 @@ class CreateSliderMotionSetupCommand:
     def GetResources(self):
         return {"MenuText": "Configure Slider Home / Working Positions",
                 "ToolTip": "Set mechanical travel limits and operating positions without moving the model",
-                "Pixmap": os.path.join(_ICON_DIR, "motion.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "motion-setup.svg")}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -1443,7 +1444,7 @@ class CreateSliderAssemblySnapshotCommand:
     def GetResources(self):
         return {"MenuText": "Create Slider Assembly / Exploded Snapshot",
                 "ToolTip": "Create safe visual copies of selected slider components in assembled or exploded layout",
-                "Pixmap": os.path.join(_ICON_DIR, "motion.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "assembly-exploded.svg")}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -1487,7 +1488,7 @@ class CreateSliderMotionStateSnapshotsCommand:
     def GetResources(self):
         return {"MenuText": "Create Closed / Open Slider States",
                 "ToolTip": "Create static geometry snapshots of the configured home and working positions",
-                "Pixmap": os.path.join(_ICON_DIR, "motion.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "motion-states.svg")}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -1536,7 +1537,7 @@ class ExportSliderAssemblySTEPCommand:
     def GetResources(self):
         return {"MenuText": "Export Slider Assembly as STEP",
                 "ToolTip": "Export selected slider components or groups as separate STEP solids",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "step-export.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -1571,7 +1572,7 @@ class SliderLiveMotionPreviewCommand:
     def GetResources(self):
         return {"MenuText": "Live Slider Motion Preview",
                 "ToolTip": "Animate display-only slider copies between configured home and working positions",
-                "Pixmap": os.path.join(_ICON_DIR, "motion.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "live-motion.svg")}
 
     def IsActive(self):
         selected = Gui.Selection.getSelection()
@@ -1735,7 +1736,7 @@ class AnalyzeSliderHardwareInterferenceCommand:
     def GetResources(self):
         return {"MenuText": "Validate Slider Hardware Interference",
                 "ToolTip": "Check selected slider hardware groups using recognized pair-specific guide fit clearances and a global fallback",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "hardware-interference.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -1773,7 +1774,7 @@ class AnalyzeSliderGuideAlignmentCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Slider Guide Alignment",
                 "ToolTip": "Check guide rod parallelism, centerline spacing and nominal rod geometry",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "guide-alignment.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1808,7 +1809,7 @@ class AnalyzeCoreMountFastenerFitCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core-Mount Fastener Fit",
                 "ToolTip": "Check bolt-hole geometry, shank clearance and nut-bore alignment",
-                "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "fastener-fit.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 3
@@ -1860,7 +1861,7 @@ class AnalyzeInternalRadiusCandidatesCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Internal Corner Radii",
                 "ToolTip": "Screen concave partial cylindrical faces against cutter radius",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "corner-radii.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1913,7 +1914,7 @@ class AnalyzeNarrowMachiningGapsCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Narrow Machining Gaps",
                 "ToolTip": "Find opposing planar gaps narrower than the selected cutter",
-                "Pixmap": os.path.join(_ICON_DIR, "machining.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "narrow-gaps.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -1951,7 +1952,7 @@ class AnalyzeCylindricalMachiningFeaturesCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Cylindrical Machining Features",
                 "ToolTip": "Find cylindrical faces and screen likely bore depth/diameter ratios",
-                "Pixmap": os.path.join(_ICON_DIR, "machining.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "cylindrical-features.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -2004,7 +2005,7 @@ class AnalyzePlanarMachiningAccessCommand:
     def GetResources(self):
         return {"MenuText": "Screen Planar Machining Access",
                 "ToolTip": "Screen planar faces for straight axial cutter access",
-                "Pixmap": os.path.join(_ICON_DIR, "machining.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "planar-access.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2160,7 +2161,7 @@ class AnalyzePlanarMachiningDirectionsCommand:
     def GetResources(self):
         return {"MenuText": "Compare Six Machining Directions",
                 "ToolTip": "Compare cutter and holder access from the six principal axes",
-                "Pixmap": os.path.join(_ICON_DIR, "machining.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "machining-directions.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2327,7 +2328,7 @@ class CreateHelicalFlutePreviewCommand:
     def GetResources(self):
         return {"MenuText": "Create Helical Flute Centerline Preview",
                 "ToolTip": "Display helical flute reference curves for a machining report",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "helical-centerline.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -2377,7 +2378,7 @@ class CreateHelicalFlutedCutterCommand:
     def GetResources(self):
         return {"MenuText": "Create Approximate Helical-Fluted Cutter",
                 "ToolTip": "Create a flat-end cutter B-rep with swept helical groove cuts",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "helical-cutter.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -2422,7 +2423,7 @@ class AnalyzeHelicalFlutedCutterCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Helical-Fluted Cutter",
                 "ToolTip": "Check B-rep integrity and volume removal of the approximate cutter",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "cutter-analysis.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -2452,7 +2453,7 @@ class CreateConservativeToolEnvelopeCommand:
     def GetResources(self):
         return {"MenuText": "Create Conservative Tool Collision Envelope",
                 "ToolTip": "Create a full-radius cutter envelope with radial clearance",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "tool-collision-envelope.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -2480,7 +2481,7 @@ class CreateConservativeToolAssemblyEnvelopeCommand:
     def GetResources(self):
         return {"MenuText": "Create Conservative Tool Assembly Envelope",
                 "ToolTip": "Create a full-radius final-position envelope including cutter, shank, neck and holder",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "tool-assembly-envelope.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
@@ -2509,7 +2510,7 @@ class AnalyzeToolAssemblyApproachSweepCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Approach Sweep",
                 "ToolTip": "Check cutter, shank, neck and holder along a straight axial approach",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "approach-sweep.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2557,7 +2558,7 @@ class AnalyzeToolAssemblyPolylineFeedCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Polyline Feed",
                 "ToolTip": "Check cutter, shank, neck and holder along a connected feed wire, including discretized curves",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "polyline-feed.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -2612,7 +2613,7 @@ class AnalyzeToolAssemblyRotarySweepCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Rotary Sweep",
                 "ToolTip": "Check continuous rotation of the tool assembly about one fixed pivot and axis",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "rotary-sweep.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2671,7 +2672,7 @@ class AnalyzeToolAssemblyPoseSequenceCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Tool Assembly Pose Sequence",
                 "ToolTip": "Check discrete tool positions and orientations against the source part and selected obstacles",
-                "Pixmap": os.path.join(_ICON_DIR, "toolpath.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "pose-sequence.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2731,7 +2732,7 @@ class AnalyzeCoreRemovalServiceabilityCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core Removal / Serviceability",
                 "ToolTip": "Check a straight-line core extraction path after mount fasteners are removed",
-                "Pixmap": os.path.join(_ICON_DIR, "core.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "core-serviceability.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2791,7 +2792,7 @@ class AnalyzeAssemblyServiceSequenceCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Assembly / Service Sequence",
                 "ToolTip": "Check a selected installation order and reverse disassembly path",
-                "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "assembly-service.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -2851,7 +2852,7 @@ class AnalyzeCoreMountSocketAccessCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Core-Mount Socket Access",
                 "ToolTip": "Check socket access envelopes around bolt heads and nuts",
-                "Pixmap": os.path.join(_ICON_DIR, "core.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "socket-access.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 3
@@ -2922,7 +2923,7 @@ class RunComprehensiveMachiningAssessmentCommand:
     def GetResources(self):
         return {"MenuText": "Run Comprehensive Machining Assessment",
                 "ToolTip": "Screen the part from a full-sphere field of tool directions and summarize machining features",
-                "Pixmap": os.path.join(_ICON_DIR, "machining.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "machining-assessment.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 1
@@ -2995,7 +2996,7 @@ class CreateCAMToolDefinitionCommand:
     def GetResources(self):
         return {"MenuText": "Create CAM Tool Definition",
                 "ToolTip": "Create a user-dimensioned WaxMold cutter-library entry",
-                "Pixmap": os.path.join(_ICON_DIR, "cam.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "cam-tool-definition.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None
@@ -3138,7 +3139,7 @@ class BuildIntegratedCAMPlanCommand:
     def GetResources(self):
         return {"MenuText": "Build Integrated CAM Plan",
                 "ToolTip": "Select target solid first, then WaxMold tools and optional stock/obstacles; generate an integrated 3/5-axis CAM candidate plan",
-                "Pixmap": os.path.join(_ICON_DIR, "cam.svg")}
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "integrated-cam.svg")}
 
     def IsActive(self):
         return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) >= 2
@@ -3248,7 +3249,7 @@ class CreateMultiPieceMoldBodyCommand:
         return {
             "MenuText": "Create Multi-piece Main Mold Body",
             "ToolTip": "Partition the main mold stock using one or more selected WaxMold parting-plane proposals",
-            "Pixmap": os.path.join(_ICON_DIR, "mold.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "multi-piece-mold.svg")
         }
 
     def IsActive(self):
@@ -3346,7 +3347,7 @@ class CreateManualPartingPlaneFromFaceCommand:
         return {
             "MenuText": "Create Manual Parting from Face",
             "ToolTip": "Select one planar face on the pattern to define a manual mold-body split plane",
-            "Pixmap": os.path.join(_ICON_DIR, "mold.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "manual-parting-face.svg")
         }
 
     def IsActive(self):
@@ -3396,7 +3397,7 @@ class RankAutomaticPartingCandidatesCommand:
         return {
             "MenuText": "Rank Automatic Parting Candidates",
             "ToolTip": "Generate and rank planar split candidates along a chosen pull direction",
-            "Pixmap": os.path.join(_ICON_DIR, "mold.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "parting-ranking.svg")
         }
 
     def IsActive(self):
@@ -3453,7 +3454,7 @@ class RankAutomaticPullDirectionsCommand:
         return {
             "MenuText": "Rank Automatic Pull Directions",
             "ToolTip": "Evaluate world axes and normals from every planar and curved face without a fixed candidate cap",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "pull-direction-ranking.svg")
         }
 
     def IsActive(self):
@@ -3521,7 +3522,7 @@ class AnalyzeMoldTranslationMotionCommand:
         return {
             "MenuText": "Analyze Mold Piece Opening Motion",
             "ToolTip": "Sample a selected moving solid along a straight opening path against fixed mold obstacles",
-            "Pixmap": os.path.join(_ICON_DIR, "motion.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "mold-opening-motion.svg")
         }
 
     def IsActive(self):
@@ -3604,7 +3605,7 @@ class AnalyzeMoldPolylineMotionCommand:
         return {
             "MenuText": "Analyze Multi-stage Mold Opening Path",
             "ToolTip": "Analyze a piecewise-linear multi-direction opening path against fixed mold obstacles",
-            "Pixmap": os.path.join(_ICON_DIR, "motion.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "multi-stage-opening.svg")
         }
 
     def IsActive(self):
@@ -3703,7 +3704,7 @@ class PlanMoldOpeningSequenceCommand:
         return {
             "MenuText": "Plan Mold Piece Opening Order",
             "ToolTip": "Infer a removable-first order from exact linear swept envelopes for each selected mold component",
-            "Pixmap": os.path.join(_ICON_DIR, "motion.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "opening-order.svg")
         }
 
     def IsActive(self):
@@ -3834,7 +3835,7 @@ class AssessSliderAssemblyStiffnessCommand:
         return {
             "MenuText": "Assess Complete Slider Assembly Stiffness",
             "ToolTip": "Estimate combined guide, support plate, bushing and bolt compliance",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-stiffness.svg")
         }
 
     def IsActive(self):
@@ -3925,7 +3926,7 @@ class AnalyzeSliderBushingSupportRigidityCommand:
         return {
             "MenuText": "Analyze Slider Support Rigidity (5 constrained DOF)",
             "ToolTip": "Solve two transverse translations and three rotations; axial translation remains free",
-            "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "bushing-rigidity.svg")
         }
 
     def IsActive(self):
@@ -4062,7 +4063,7 @@ class AnalyzeSliderBoltGroupCommand:
         return {
             "MenuText": "Analyze Slider Plate Bolt Group (6-DOF)",
             "ToolTip": "Solve elastic axial and shear load distribution across a plate bolt pattern",
-            "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "bolt-group.svg")
         }
 
     def IsActive(self):
@@ -4209,7 +4210,7 @@ class AnalyzePreloadedSliderJointCommand:
         return {
             "MenuText": "Analyze Preloaded Joint Separation",
             "ToolTip": "Estimate bolt/member load sharing and first local clamp-loss threshold",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "joint-separation.svg")
         }
 
     def IsActive(self):
@@ -4322,7 +4323,7 @@ class AssessSliderPlateBendingCommand:
         return {
             "MenuText": "Assess Slider Support Plate Bending",
             "ToolTip": "Navier-series thin-plate bending and surface-stress screening under a finite load patch",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "plate-bending.svg")
         }
 
     def IsActive(self):
@@ -4448,7 +4449,7 @@ class AnalyzeCoupledSliderPlateBoltCommand:
         return {
             "MenuText": "Analyze Coupled Flexible Plate + Bolt Springs",
             "ToolTip": "Coupled Navier plate bending and discrete axial bolt spring reactions",
-            "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "plate-bolt-coupling.svg")
         }
 
     def IsActive(self):
@@ -4654,7 +4655,7 @@ class AnalyzeFlexiblePreloadedJointCommand:
         return {
             "MenuText": "Analyze Flexible Preloaded Joint Contact",
             "ToolTip": "Couple nonlinear bolt/member contact with flexible support-plate bending",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "flexible-joint-contact.svg")
         }
 
     def IsActive(self):
@@ -4859,7 +4860,7 @@ class AnalyzeCombinedSliderJointCommand:
         return {
             "MenuText": "Analyze Combined Plate and Bolt Joint",
             "ToolTip": "Combined flexible axial contact, plate bending and elastic bolt shear screening",
-            "Pixmap": os.path.join(_ICON_DIR, "analysis.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "combined-joint.svg")
         }
 
     def IsActive(self):
@@ -5001,7 +5002,7 @@ class AssessBoltedPlateLimitStatesCommand:
         return {
             "MenuText": "Assess Bolted Plate Limit States",
             "ToolTip": "Screen net-section tension, bolt-hole bearing and edge tear-out",
-            "Pixmap": os.path.join(_ICON_DIR, "fastener.svg")
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "plate-limit-states.svg")
         }
 
     def IsActive(self):
