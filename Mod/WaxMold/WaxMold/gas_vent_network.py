@@ -100,6 +100,24 @@ class GasVentNetwork:
             "outlet_node_ids": list(self.outlet_node_ids),
         }
 
+    @classmethod
+    def from_dict(cls, data):
+        if data.get("schema_version") != 1:
+            raise ValueError("Unsupported gas vent network schema version.")
+        nodes = [GasVentNode(item["node_id"]) for item in data["nodes"]]
+        edges = []
+        for item in data["edges"]:
+            duct_data = item["duct"]
+            duct = VentDuct(
+                Quantity.from_dict(duct_data["length"]),
+                Quantity.from_dict(duct_data["diameter"]))
+            edges.append(GasVentEdge(
+                item["edge_id"], item["start_node_id"],
+                item["end_node_id"], duct))
+        return cls(
+            data["name"], nodes, edges, data["outlet_node_ids"],
+            network_id=data["network_id"])
+
 
 @dataclass(frozen=True)
 class SharedGasVentingResult:
