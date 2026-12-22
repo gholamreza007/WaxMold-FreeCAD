@@ -9,7 +9,8 @@ if ROOT not in sys.path:
     sys.path.insert(0,ROOT)
 
 from WaxMold.gmsh_msh_surface_regions import (
-    GmshMshSurfaceRegionReader, resolve_contact_surface_pairs)
+    GmshMshSurfaceRegionReader, resolve_contact_surface_pairs,
+    resolve_contact_surface_pairs_from_msh)
 from WaxMold.thermal_analysis_contract import ThermalContactInterface
 from WaxMold.units import Quantity
 
@@ -103,6 +104,56 @@ class GmshSurfaceRegionTests(unittest.TestCase):
             "wax-ceramic", "wax-region", "ceramic-region",
             Quantity(tolerance, "m"),
             conductance=Quantity(250.0, "W/(m2.K)"))
+
+    def write_fixture(self, payload=MSH22):
+        stream=tempfile.NamedTemporaryFile("w",encoding="ascii",delete=False)
+        stream.write(payload)
+        stream.close()
+        self.addCleanup(lambda: os.path.exists(stream.name) and os.unlink(stream.name))
+        return stream.name
+
+    def test_msh_contact_resolution_validates_volume_boundary_ownership(self):
+        path=self.write_fixture()
+        interface=ThermalContactInterface(
+            "wax-ceramic","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact")
+        result=resolve_contact_surface_pairs_from_msh(
+            path,[interface],
+            {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
+            {"Wax":"wax-region","Ceramic":"ceramic-region"},"m")
+        self.assertEqual(result["audit"]["status"],
+                         "contact_surface_volume_ownership_validated")
+        self.assertEqual(result["audit"]["validated_contact_triangle_count"],2)
+        self.assertEqual(len(result["contacts"]),1)
+
+    def test_msh_contact_resolution_rejects_wrong_volume_ownership(self):
+        path=self.write_fixture()
+        interface=ThermalContactInterface(
+            "wax-ceramic","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact")
+        with self.assertRaisesRegex(ValueError,"external face of exactly one tetrahedron"):
+            resolve_contact_surface_pairs_from_msh(
+                path,[interface],
+                {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
+                {"Wax":"wrong-region","Ceramic":"ceramic-region"},"m")
+
+    def test_msh_contact_resolution_checks_request_mesh_checksum(self):
+        path=self.write_fixture()
+        interface=ThermalContactInterface(
+            "wax-ceramic","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250,"W/(m2.K)"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact")
+        with self.assertRaisesRegex(ValueError,"checksum"):
+            resolve_contact_surface_pairs_from_msh(
+                path,[interface],
+                {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
+                {"Wax":"wax-region","Ceramic":"ceramic-region"},"m",
+                expected_mesh_checksum_sha256="0"*64)
 
     def test_reads_named_linear_surface_groups_and_coordinates(self):
         data=self.load()
