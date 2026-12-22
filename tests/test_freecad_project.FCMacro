@@ -17,12 +17,14 @@ from WaxMold.freecad_project import (
     add_material_to_project, read_material_from_project,
     add_wax_process_recipe_to_project, read_wax_process_recipe_from_project,
     add_feed_network_to_project, read_feed_network_from_project,
+    add_wax_rheology_model_to_project, read_wax_rheology_model_from_project,
 )
 from WaxMold.units import Quantity
 from WaxMold.engineering_data import DataStatus, MaterialProperty, MaterialRecord
 from WaxMold.material_library import MaterialLibraryEntry
 from WaxMold.wax_process import ProcessParameter, WaxProcessRecipe
 from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
+from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel
 
 
 def check(condition, message):
@@ -74,17 +76,33 @@ try:
     check(len(restored_network.segments) == 1 and
           abs(restored_network.total_length_m - 0.1) < 1e-9,
           "Typed feed network must round-trip through the project adapter")
+    rheology = WaxRheologyModel(
+        "Integration wax rheology", material.ObjectId,
+        "newtonian_temperature_curve", [
+            RheologyPoint(Quantity(50, "degC"), Quantity(2, "Pa.s"),
+                          "Integration-test measured viscosity", DataStatus.MEASURED),
+            RheologyPoint(Quantity(100, "degC"), Quantity(1, "Pa.s"),
+                          "Integration-test measured viscosity", DataStatus.MEASURED),
+        ])
+    rheology_obj = add_wax_rheology_model_to_project(doc, rheology)
+    restored_rheology = read_wax_rheology_model_from_project(doc, rheology_obj.ObjectId)
+    check(abs(restored_rheology.viscosity_at(
+        Quantity(75, "degC")).to("Pa.s").value - 1.5) < 1e-9,
+        "Wax rheology model must round-trip through project persistence")
     material_id = material.ObjectId
     process_id = process.ObjectId
     feed_id = feed.ObjectId
+    rheology_id = rheology_obj.ObjectId
     check(validate_document(doc), "New FreeCAD project must validate")
     model = read_project(doc)
     check(model.name == "Investment Casting Validation", "Project name must round-trip")
-    check(len(model.objects) == 3, "Material, wax-process and feed-network objects must be reconstructed")
+    check(len(model.objects) == 4, "Material, process, feed and rheology objects must be reconstructed")
     check(model.objects[process_id].links == [material_id],
           "Recipe links must be reconstructed from native FreeCAD links")
     check(model.objects[feed_id].links == [material_id],
           "Feed network material links must be reconstructed")
+    check(model.objects[rheology_id].links == [material_id],
+          "Rheology material link must be reconstructed")
 
     update_project_metadata(doc, {"customer": "updated", "units": "SI"})
     check(read_project(doc).metadata["customer"] == "updated",
@@ -99,16 +117,19 @@ try:
     reopened_model = read_project(reopened)
     check(reopened_model.metadata["customer"] == "updated",
           "Project metadata must survive FCStd save/reopen")
-    check(len(reopened_model.objects) == 3,
-          "Material, wax-process and feed-network objects must survive FCStd save/reopen")
+    check(len(reopened_model.objects) == 4,
+          "Material, process, feed and rheology objects must survive FCStd save/reopen")
     reopened_process = reopened_model.objects[process_id]
     check(reopened_process.links == [material_id],
           "Recipe dependencies must survive FCStd save/reopen")
     check(reopened_model.objects[feed_id].links == [material_id],
           "Feed network dependencies must survive FCStd save/reopen")
+    check(reopened_model.objects[rheology_id].links == [material_id],
+          "Rheology dependencies must survive FCStd save/reopen")
 
     remove_project_object(reopened, process_id)
     remove_project_object(reopened, feed_id)
+    remove_project_object(reopened, rheology_id)
     check(len(read_project(reopened).objects) == 1,
           "Unreferenced engineering object must be removable")
     App.closeDocument(reopened.Name)
