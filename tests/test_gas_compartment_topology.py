@@ -137,6 +137,29 @@ class GasCompartmentTopologyTests(unittest.TestCase):
         self.assertAlmostEqual(
             comp.gas_volume_m3, 0.5 * net.segments[ids[0]].volume_m3)
 
+    def test_wetted_endpoint_seals_partial_gas_from_a_neighbouring_vent(self):
+        nodes = [
+            FeedNode("Inlet", (0, 0, 0), node_id="A"),
+            FeedNode("Wet junction", (0, 0, 100), node_id="B"),
+            FeedNode("Vent", (0, 0, 200), node_id="C"),
+        ]
+        segments = [
+            FeedSegment("Pocket branch", "runner", "A", "B",
+                        [(0, 0, 0), (0, 0, 100)], [circle(8)]),
+            FeedSegment("Open vent branch", "runner", "B", "C",
+                        [(0, 0, 100), (0, 0, 200)], [circle(8)]),
+        ]
+        net = FeedNetwork("Wetted gas seal", nodes, segments)
+        ids = list(net.segments)
+        result = analyze_gas_compartments(
+            net, {ids[0]: 0.5, ids[1]: 0.0}, {"C"},
+            {ids[0], ids[1]}, wet_node_ids={"B"})
+        self.assertEqual(len(result.compartments), 2)
+        self.assertNotEqual(result.component_by_front[ids[0]],
+                            result.component_by_front[ids[1]])
+        self.assertTrue(any(item.is_trapped for item in result.compartments))
+        self.assertTrue(any(item.is_vented for item in result.compartments))
+
     def test_fully_filled_network_has_no_residual_gas_compartments(self):
         net = branch()
         fractions = {sid: 1.0 for sid in net.segments}
