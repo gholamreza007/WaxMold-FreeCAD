@@ -177,8 +177,19 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
         calls = self.gmsh.model.mesh.calls
         self.assertLess(calls.index(("createGeometry", [(2, 1)])),
                         calls.index(("generate", 3)))
-        self.assertEqual(self.gmsh.option.values["Mesh.MshFileVersion"], 2.2)
 
+    def test_restores_options_and_existing_model_when_gmsh_is_already_initialized(self):
+        self.gmsh.initialized = True
+        self.gmsh.model.names = ["UserModel"]
+        self.gmsh.model.current = "UserModel"
+        result = self.mesher.generate(
+            self.surface, self.coordinates, self.output)
+        self.assertEqual(result.status, "generated_unvalidated")
+        self.assertEqual(self.gmsh.option.values["Mesh.MshFileVersion"], 2.2)
+        self.assertEqual(self.gmsh.option.values["Mesh.Binary"], 0.0)
+        self.assertEqual(self.gmsh.model.names, ["UserModel"])
+        self.assertEqual(self.gmsh.model.current, "UserModel")
+        self.assertTrue(self.gmsh.initialized)
     def test_refuses_to_overwrite_existing_output(self):
         with open(self.output, "w", encoding="ascii") as stream:
             stream.write("existing")
