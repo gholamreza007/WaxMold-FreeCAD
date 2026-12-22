@@ -7,9 +7,11 @@ ElementNodeData transfer. Every source dataset must be handled exactly once.
 
 from .conservative_tetra_remap import conservative_remap_element_density
 from .linear_nodal_remap import interpolate_nodal_dataset
+from .nodal_l2_projection import project_nodal_l2
 
 
 def make_composite_field_provider(nodal_dataset_keys=(),
+                                  l2_projection_dataset_keys=(),
                                   conservative_density_dataset_keys=(),
                                   element_node_transfer=None,
                                   barycentric_tolerance=1e-10,
@@ -27,18 +29,21 @@ def make_composite_field_provider(nodal_dataset_keys=(),
     implementation rather than inventing a generic interpolation.
     """
     nodal_keys = tuple(nodal_dataset_keys)
+    l2_keys = tuple(l2_projection_dataset_keys)
     density_keys = tuple(conservative_density_dataset_keys)
-    if any(not isinstance(key, str) or not key for key in nodal_keys + density_keys):
+    if any(not isinstance(key, str) or not key for key in nodal_keys + l2_keys + density_keys):
         raise ValueError("Dataset keys must be non-empty strings.")
-    if len(set(nodal_keys)) != len(nodal_keys) or len(set(density_keys)) != len(density_keys):
+    if (len(set(nodal_keys)) != len(nodal_keys) or len(set(l2_keys)) != len(l2_keys)
+            or len(set(density_keys)) != len(density_keys)):
         raise ValueError("Duplicate dataset keys are not allowed.")
-    if set(nodal_keys).intersection(density_keys):
+    if (set(nodal_keys).intersection(l2_keys) or set(nodal_keys).intersection(density_keys)
+            or set(l2_keys).intersection(density_keys)):
         raise ValueError("A dataset cannot use two transfer operators.")
     element_node_transfer = dict(element_node_transfer or {})
     if any(not isinstance(key, str) or not key or not callable(callback)
            for key, callback in element_node_transfer.items()):
         raise ValueError("ElementNodeData transfer entries must map dataset keys to callables.")
-    configured = set(nodal_keys) | set(density_keys) | set(element_node_transfer)
+    configured = set(nodal_keys) | set(l2_keys) | set(density_keys) | set(element_node_transfer)
     if not configured:
         raise ValueError("At least one dataset transfer operator must be configured.")
 
@@ -53,6 +58,8 @@ def make_composite_field_provider(nodal_dataset_keys=(),
             raise ValueError("Composite provider dataset coverage mismatch; unhandled={}, absent={}".format(missing, extra))
         if any(by_key[key].section != "NodeData" for key in nodal_keys):
             raise ValueError("P1 interpolation keys must identify NodeData datasets.")
+        if any(by_key[key].section != "NodeData" for key in l2_keys):
+            raise ValueError("L2 projection keys must identify NodeData datasets.")
         if any(by_key[key].section != "ElementData" for key in density_keys):
             raise ValueError("Conservative density keys must identify ElementData datasets.")
         if any(by_key[key].section != "ElementNodeData" for key in element_node_transfer):
@@ -65,6 +72,7 @@ def make_composite_field_provider(nodal_dataset_keys=(),
         inserted_element_values = {}
         inserted_element_node_values = {}
         nodal_reports = {}
+        l2_reports = {}
         remap_reports = {}
 
         for key in nodal_keys:
@@ -76,6 +84,19 @@ def make_composite_field_provider(nodal_dataset_keys=(),
                 determinant_tolerance=determinant_tolerance)
             inserted_node_values[key] = values
             nodal_reports[key] = report.to_dict()
+
+        inserted_element_map = {
+            tag: kwargs["merged_elements"][tag] for tag in inserted_elements
+        }
+        target_region_nodes = set(node for cell in inserted_element_map.values() for node in cell)
+        constrained_region_nodes = target_region_nodes - inserted_nodes
+        for key in l2_keys:
+            projected, report = project_nodal_l2(
+                by_key[key], inserted_nodes, kwargs["source_nodes"],
+                source_elements, kwargs["merged_nodes"], inserted_element_map,
+                constrained_node_tags=constrained_region_nodes)
+            inserted_node_values[key] = projected
+            l2_reports[key] = report.to_dict()
 
         retained_elements = set(kwargs["retained_element_tags"])
         affected_tags = set(source_elements) - retained_elements
@@ -101,6 +122,7 @@ def make_composite_field_provider(nodal_dataset_keys=(),
             "inserted_element_values": inserted_element_values,
             "inserted_element_node_values": inserted_element_node_values,
             "nodal_interpolation_reports": nodal_reports,
+            "nodal_l2_projection_reports": l2_reports,
             "conservative_remap_reports": remap_reports,
         }
 
