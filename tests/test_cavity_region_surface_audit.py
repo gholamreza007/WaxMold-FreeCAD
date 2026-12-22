@@ -78,4 +78,58 @@ class RegionalSurfaceAuditTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"not found"): self.run_audit(self.fixture(),Empty())
     def test_rejects_invalid_tessellation_tolerance(self):
         with self.assertRaises(ValueError): self.run_audit(self.fixture(),limit=-1)
+
+    def test_selects_only_the_explicit_solid_from_a_multi_solid_compound(self):
+        class CompoundShape:
+            def __init__(self):
+                self.Solids=(Shape(0.0),Shape(10.0))
+                self.isNull=lambda:False
+                self.isValid=lambda:True
+        class CompoundDoc:
+            def getObject(self,name):
+                return Obj(CompoundShape()) if name=="Cavity" else None
+        result=audit_cavity_region_surfaces_from_msh(self.fixture(),CompoundDoc(),
+            {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity::Solid1"},
+            "mm",1e-9,0.01,{"Cavity Volume":"cavity-1"})
+        self.assertTrue(result["regions"][0]["passed"])
+        self.assertEqual(result["regions"][0]["solid_index"],0)
+        self.assertEqual(result["regions"][0]["object_name"],"Cavity")
+    def test_explicit_solid_reference_does_not_compare_the_whole_compound(self):
+        class CompoundShape:
+            def __init__(self):
+                self.Solids=(Shape(0.0),Shape(10.0))
+                self.isNull=lambda:False
+                self.isValid=lambda:True
+        class CompoundDoc:
+            def getObject(self,name):
+                return Obj(CompoundShape()) if name=="Cavity" else None
+        result=audit_cavity_region_surfaces_from_msh(self.fixture(),CompoundDoc(),
+            {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity::Solid2"},
+            "mm",1e-4,0.01,{"Cavity Volume":"cavity-1"})
+        self.assertFalse(result["regions"][0]["passed"])
+        self.assertAlmostEqual(result["regions"][0]["sampled_maximum_deviation_m"],0.01)
+        self.assertEqual(result["regions"][0]["solid_index"],1)
+    def test_rejects_stale_solid_reference(self):
+        class CompoundShape:
+            Solids=(Shape(),)
+            def isNull(self): return False
+            def isValid(self): return True
+        class CompoundDoc:
+            def getObject(self,name): return Obj(CompoundShape()) if name=="Cavity" else None
+        with self.assertRaisesRegex(ValueError,"stale or out of range"):
+            audit_cavity_region_surfaces_from_msh(self.fixture(),CompoundDoc(),
+                {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity::Solid2"},
+                "mm",1e-9,0.01,{"Cavity Volume":"cavity-1"})
+    def test_requires_explicit_solid_index_for_multi_solid_object(self):
+        class CompoundShape:
+            Solids=(Shape(),Shape())
+            def isNull(self): return False
+            def isValid(self): return True
+        class CompoundDoc:
+            def getObject(self,name): return Obj(CompoundShape()) if name=="Cavity" else None
+        with self.assertRaisesRegex(ValueError,"explicit ObjectName::SolidN"):
+            audit_cavity_region_surfaces_from_msh(self.fixture(),CompoundDoc(),
+                {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity"},
+                "mm",1e-9,0.01,{"Cavity Volume":"cavity-1"})
+
 if __name__=="__main__": unittest.main()
