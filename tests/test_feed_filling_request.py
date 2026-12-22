@@ -148,7 +148,7 @@ class FeedFillingRequestTests(unittest.TestCase):
                               Quantity(1, "1/s")),
                 RheologyPoint(Quantity(40, "degC"), Quantity(0.5, "Pa.s"),
                               "Measured rheometer", DataStatus.MEASURED,
-                              Quantity(1000, "1/s")),
+                              Quantity(1000000, "1/s")),
                 RheologyPoint(Quantity(80, "degC"), Quantity(0.8, "Pa.s"),
                               "Measured rheometer", DataStatus.MEASURED,
                               Quantity(1, "1/s")),
