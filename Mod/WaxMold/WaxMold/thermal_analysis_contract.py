@@ -83,6 +83,47 @@ class ThermalMaterialRegion:
 
 
 @dataclass(frozen=True)
+class ThermalContactInterface:
+    """Geometry-level contact definition; mesh-face resolution is a separate adapter step."""
+    name: str
+    side_a_geometry_tag: str
+    side_b_geometry_tag: str
+    coordinate_tolerance: Quantity
+    conductance: Quantity = None
+    conductance_model_id: str = ""
+
+    def __post_init__(self):
+        if not str(self.name).strip() or not str(self.side_a_geometry_tag).strip() or not str(self.side_b_geometry_tag).strip():
+            raise ValueError("Contact name and both geometry-side tags are required.")
+        if self.side_a_geometry_tag == self.side_b_geometry_tag:
+            raise ValueError("Contact sides must reference distinct geometry regions.")
+        if not isinstance(self.coordinate_tolerance, Quantity) or self.coordinate_tolerance.dimension != "length" or self.coordinate_tolerance.base_value <= 0.0:
+            raise ValueError("Contact coordinate tolerance must be a positive length quantity.")
+        has_constant = self.conductance is not None
+        has_model = bool(str(self.conductance_model_id).strip())
+        if has_constant == has_model:
+            raise ValueError("Specify exactly one constant conductance or contact conductance model ID.")
+        if has_constant and (not isinstance(self.conductance, Quantity)
+                             or self.conductance.dimension != "heat_transfer_coefficient"
+                             or self.conductance.base_value <= 0.0):
+            raise ValueError("Constant contact conductance must be positive W/(m2.K).")
+
+    def to_dict(self):
+        return {"name": self.name, "side_a_geometry_tag": self.side_a_geometry_tag,
+                "side_b_geometry_tag": self.side_b_geometry_tag,
+                "coordinate_tolerance": self.coordinate_tolerance.to_dict(),
+                "conductance": self.conductance.to_dict() if self.conductance else None,
+                "conductance_model_id": self.conductance_model_id}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data["name"], data["side_a_geometry_tag"], data["side_b_geometry_tag"],
+                   Quantity.from_dict(data["coordinate_tolerance"]),
+                   Quantity.from_dict(data["conductance"]) if data.get("conductance") else None,
+                   data.get("conductance_model_id", ""))
+
+
+@dataclass(frozen=True)
 class ThermalTimeControl:
     end_time: Quantity
     time_step: Quantity
@@ -149,6 +190,7 @@ class TransientThermalAnalysisRequest:
     solver_preferences: dict = field(default_factory=dict)
     metadata: dict = field(default_factory=dict)
     material_regions: tuple = ()
+    contact_interfaces: tuple = ()
 
     def __post_init__(self):
         for name in ("name", "mesh_artifact_uri", "material_id", "enthalpy_model_id", "conductivity_model_id", "request_id"):
@@ -167,6 +209,9 @@ class TransientThermalAnalysisRequest:
         initial = tuple(self.initial_conditions)
         boundaries = tuple(self.boundaries)
         material_regions = tuple(self.material_regions)
+        contact_interfaces = tuple(self.contact_interfaces)
+        if any(not isinstance(x, ThermalContactInterface) for x in contact_interfaces):
+            raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
         if any(not isinstance(x, ThermalMaterialRegion) for x in material_regions):
             raise TypeError("material_regions must contain ThermalMaterialRegion records.")
         if not initial or any(not isinstance(x, InitialTemperatureRegion) for x in initial):
@@ -183,11 +228,17 @@ class TransientThermalAnalysisRequest:
         material_tags = [x.geometry_tag for x in material_regions]
         if len(material_tags) != len(set(material_tags)):
             raise ValueError("Thermal material-region geometry tags must be unique.")
+        contact_names = [x.name for x in contact_interfaces]
+        contact_sides = [tag for x in contact_interfaces
+                         for tag in (x.side_a_geometry_tag, x.side_b_geometry_tag)]
+        if len(contact_names) != len(set(contact_names)) or len(contact_sides) != len(set(contact_sides)):
+            raise ValueError("Contact names and geometry-side assignments must be unique.")
         if any(not str(x).strip() for x in self.geometry_object_refs):
             raise ValueError("Geometry object references cannot be empty.")
         object.__setattr__(self, "initial_conditions", initial)
         object.__setattr__(self, "boundaries", boundaries)
         object.__setattr__(self, "material_regions", material_regions)
+        object.__setattr__(self, "contact_interfaces", contact_interfaces)
         object.__setattr__(self, "geometry_object_refs", tuple(self.geometry_object_refs))
 
     def to_dict(self):
@@ -200,7 +251,8 @@ class TransientThermalAnalysisRequest:
                 "boundaries": [x.to_dict() for x in self.boundaries], "time_control": self.time_control.to_dict(),
                 "geometry_document_ref": self.geometry_document_ref, "geometry_object_refs": list(self.geometry_object_refs),
                 "solver_preferences": dict(self.solver_preferences), "metadata": dict(self.metadata),
-                "material_regions": [x.to_dict() for x in self.material_regions]}
+                "material_regions": [x.to_dict() for x in self.material_regions],
+                "contact_interfaces": [x.to_dict() for x in self.contact_interfaces]}
 
     def to_json(self, indent=2):
         return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True, indent=indent, allow_nan=False)
@@ -218,7 +270,8 @@ class TransientThermalAnalysisRequest:
                    data["revision"], data.get("geometry_document_ref", ""),
                    tuple(data.get("geometry_object_refs", [])), data.get("solver_preferences", {}),
                    data.get("metadata", {}),
-                   tuple(ThermalMaterialRegion.from_dict(x) for x in data.get("material_regions", [])))
+                   tuple(ThermalMaterialRegion.from_dict(x) for x in data.get("material_regions", [])),
+                   tuple(ThermalContactInterface.from_dict(x) for x in data.get("contact_interfaces", [])))
 
     @classmethod
     def from_json(cls, payload):
@@ -231,4 +284,5 @@ class TransientThermalAnalysisRequest:
                 "conductivity_model_id": self.conductivity_model_id,
                 "boundary_count": len(self.boundaries), "initial_region_count": len(self.initial_conditions),
                 "material_region_count": len(self.material_regions),
+                "contact_interface_count": len(self.contact_interfaces),
                 "time_control": self.time_control.to_dict(), "status": "inputs_declared_not_solved"}
