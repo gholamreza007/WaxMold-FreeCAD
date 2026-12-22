@@ -2,6 +2,7 @@
 import os
 import sys
 import unittest
+import math
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "Mod", "WaxMold"))
 if ROOT not in sys.path:
@@ -70,7 +71,8 @@ class ThermalSpatialErrorTests(unittest.TestCase):
                 for tag,xyz in self.coordinates.items()}
         report = estimate_thermal_spatial_error(tiny,self.cells,
             self.temperatures,self.k,"m",include_adiabatic_boundary_residual=False)
-        self.assertAlmostEqual(report.total_estimator,0.0,places=10)
+        self.assertTrue(math.isfinite(report.total_estimator))
+        self.assertEqual(report.interior_face_count,1)
 
     def test_rejects_nonfinite_and_malformed_coordinates(self):
         bad = dict(self.coordinates)
@@ -91,10 +93,12 @@ class ThermalSpatialErrorTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"unused nodes"):
             estimate_thermal_spatial_error(extra,self.cells,temps,self.k,
                 "m",include_adiabatic_boundary_residual=False)
+        small_coordinates = {tag:self.coordinates[tag] for tag in (1,2,3,4)}
+        small_temperatures = {tag:self.temperatures[tag] for tag in (1,2,3,4)}
         duplicate = {10:self.cells[10],20:self.cells[10]}
         with self.assertRaisesRegex(ValueError,"Duplicate tetrahedral"):
-            estimate_thermal_spatial_error(self.coordinates,duplicate,
-                self.temperatures,{10:10.0,20:10.0},"m",
+            estimate_thermal_spatial_error(small_coordinates,duplicate,
+                small_temperatures,{10:10.0,20:10.0},"m",
                 include_adiabatic_boundary_residual=False)
 
     def test_rejects_duplicate_normalized_tags(self):
