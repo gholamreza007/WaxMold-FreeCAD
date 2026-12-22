@@ -117,6 +117,22 @@ class GmshDiscreteSurfaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cover every"):
             self.adapter.import_surface(surface, self.coordinates)
 
+    def test_rejects_disconnected_shells_claimed_as_one_component(self):
+        triangles = [list(face) for face in self.surface["triangles"]]
+        triangles.extend([[node + 4 for node in face] for face in self.surface["triangles"]])
+        coordinates = dict(self.coordinates)
+        coordinates.update({
+            str(node + 4): [point[0] + 3.0, point[1], point[2]]
+            for node, point in ((int(key), value) for key, value in self.coordinates.items())
+        })
+        surface = {
+            "status": "closed_oriented_surface",
+            "triangles": triangles,
+            "connected_components": [list(range(8))],
+        }
+        with self.assertRaisesRegex(ValueError, "not edge-connected"):
+            self.adapter.import_surface(surface, coordinates)
+
     def test_rejects_existing_node_tag_collision_before_mutation(self):
         self.gmsh.model.mesh.nodes.append(1)
         with self.assertRaisesRegex(ValueError, "already contains source node"):
