@@ -1,5 +1,6 @@
 """Tests for coupled steady wax feed thermo-hydraulic analysis."""
 import os
+import json
 import sys
 import unittest
 
@@ -79,6 +80,12 @@ class CoupledFeedNetworkTests(unittest.TestCase):
             self.assertAlmostEqual(value, 450.0, places=6)
         self.assertEqual(result.to_dict()["evidence"],
             "steady_1d_thermo_hydraulic_fixed_point_screening_not_transient_3d_cfd")
+        payload = result.to_dict()
+        self.assertIn("rheology_model", payload["provenance"])
+        self.assertIn("enthalpy_model", payload["provenance"])
+        self.assertEqual(payload["provenance"]["feed_network"]["network_id"],
+                         net.network_id)
+        json.dumps(payload, allow_nan=False)
 
     def test_cooling_and_temperature_dependent_viscosity_are_coupled(self):
         net = network()
