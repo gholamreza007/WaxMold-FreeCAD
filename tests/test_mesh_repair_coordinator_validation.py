@@ -29,7 +29,21 @@ class FixtureBackend(MeshRepairBackend):
         return True
 
     def repair(self, request):
-        self.output.write_bytes(b"replacement artifact")
+        self.output.write_text("""$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$Nodes
+4
+1 0 0 0
+2 1 0 0
+3 0 1 0
+4 0 0 1
+$EndNodes
+$Elements
+1
+100 4 0 1 2 3 4
+$EndElements
+""", encoding="ascii")
         digest = hashlib.sha256(self.output.read_bytes()).hexdigest()
         return MeshRepairResult(
             request.request_id, MeshRepairStatus.VALIDATED,
@@ -75,11 +89,7 @@ class MeshRepairCoordinatorValidationTests(unittest.TestCase):
             connectivity or {100: (1, 2, 3, 4)},
         )
 
-    def test_validated_requires_independent_reader(self):
-        with self.assertRaisesRegex(RuntimeError, "independent output connectivity reader"):
-            MeshRepairCoordinator().execute(self.request, self.backend())
-
-    def test_validated_runs_independent_boundary_check(self):
+    def test_default_reader_parses_real_msh_artifact(self):,        result = MeshRepairCoordinator().execute(self.request, self.backend()),        self.assertEqual(result.status, MeshRepairStatus.VALIDATED),    def test_validated_runs_independent_boundary_check(self):
         coordinator = MeshRepairCoordinator(
             connectivity_reader=lambda path: {100: (1, 2, 3, 4)})
         result = coordinator.execute(self.request, self.backend())
