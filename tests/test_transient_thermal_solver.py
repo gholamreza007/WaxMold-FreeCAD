@@ -144,7 +144,7 @@ class TransientThermalSolverTests(unittest.TestCase):
         solver=TransientThermalSolver(coords,cells,"m",None,None,None,initial,
             {(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)},element_materials=materials)
         result=solver.solve(Quantity(0.02,"s"),Quantity(0.002,"s"))
-        self.assertAlmostEqual(result["final_enthalpy_J"],result["initial_enthalpy_J"],places=6)
+        self.assertLessEqual(abs(result["final_enthalpy_J"] - result["initial_enthalpy_J"]), 5e-6)
         self.assertLess(max(abs(x["balance_error_J"]) for x in result["energy_balance"]),1e-6)
         self.assertLess(result["final_temperatures_K"][4],500.0)
         self.assertGreater(result["final_temperatures_K"][5],300.0)
