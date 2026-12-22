@@ -409,3 +409,5 @@ Gmsh generation writes a deterministic gzip-JSON diagnostics sidecar beside the 
 - Rollback does not overwrite or delete any mesh. It appends a new revision whose artifact reference and checksum point to the selected historical mesh, while its parent points to the revision being rolled back from. This preserves a complete audit trail.
 - Verification detects missing or modified artifacts. The manifest and referenced mesh files must be kept together; moving a project requires relocating artifacts and updating stored URIs. Stale lock files left by an interrupted process may require manual removal after confirming no writer is active.
 - This is revision bookkeeping, not an automatic repair/remeshing algorithm. No claim is made that a mesh is improved until a new artifact is generated and independently validated.
+
+- The history comparison API reports raw changes in node/element counts, topology, units, source references and numeric quality fields. It deliberately does not label a result as improved; engineering interpretation requires consistent criteria, mesh strategy and geometry identity.
