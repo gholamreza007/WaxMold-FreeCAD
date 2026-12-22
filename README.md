@@ -102,3 +102,8 @@ The first FreeCAD persistence adapter is available in `WaxMold.freecad_project`.
 
 
 Material entries can also be stored inside a FreeCAD project: `WaxMold.freecad_project.add_material_to_project` and `read_material_from_project` preserve the material ID, revision and typed property provenance in the `.FCStd` document. The FreeCAD integration macro now covers this path, but must still be run inside FreeCAD for runtime verification.
+
+
+### Wax injection process model (initial data contract)
+
+WaxMold now includes `WaxProcessRecipe` and `ProcessParameter` for traceable wax-injection cycle definitions. Settings are unit-checked and retain provenance, data status, uncertainty and optional operating ranges. Drafts can be incomplete and explicitly report missing required settings. Recipes can be saved into a FreeCAD project and linked to material records. This is process-data management only; it does not yet simulate wax flow, heat transfer, air traps, solidification or ejection.
