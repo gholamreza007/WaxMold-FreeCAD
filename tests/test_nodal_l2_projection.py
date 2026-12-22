@@ -15,7 +15,7 @@ class NodalL2ProjectionTests(unittest.TestCase):
     def setUp(self):
         self.nodes = {1:(0,0,0), 2:(1,0,0), 3:(0,1,0), 4:(0,0,1)}
         self.elements = {10:(1,2,3,4)}
-        self.targets = dict(self.nodes, **{5:(0.25,0.25,0.25)})
+        self.targets = {**self.nodes, 5:(0.25,0.25,0.25)}
         self.refined = {
             20:(5,2,3,4), 21:(1,5,3,4),
             22:(1,2,5,4), 23:(1,2,3,5),
@@ -49,11 +49,11 @@ class NodalL2ProjectionTests(unittest.TestCase):
         self.assertAlmostEqual(values[5][0], 7.5, places=11)
 
     def test_rejects_target_cell_crossing_source_interface(self):
-        source_nodes = dict(self.nodes, **{5:(0,0,-1), 6:(0.5,0,0)})
+        source_nodes = {**self.nodes, 5:(0,0,-1), 6:(0.5,0,0)}
         source_elements = {10:(1,2,3,4), 11:(1,3,2,5)}
         field = MshFieldDataset("NodeData", ("u",), (0.0,), (0,1,5),
                                 {tag:(float(tag),) for tag in source_nodes})
-        target_nodes = dict(source_nodes, **{7:(0.2,0.2,0.2)})
+        target_nodes = {**source_nodes, 7:(0.2,0.2,0.2)}
         target_elements = {20:(7,1,2,5)}
         with self.assertRaisesRegex(NotImplementedError, "contained in exactly one"):
             project_nodal_l2(field, [7], source_nodes, source_elements,
