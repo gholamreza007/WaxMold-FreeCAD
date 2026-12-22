@@ -44,8 +44,49 @@ def _normalize_integrals(values, expected_tags, component_count, label):
     return normalized
 
 
+_LENGTH_TO_METRES = {"m": 1.0, "cm": 1e-2, "mm": 1e-3, "um": 1e-6, "in": 0.0254}
+
+
+def _element_constant_density_integrals(dataset, element_tags, elements, nodes, coordinate_unit):
+    if dataset.section != "ElementData":
+        raise ValueError("element_constant_volume_density requires an ElementData dataset.")
+    if coordinate_unit not in _LENGTH_TO_METRES:
+        raise ValueError("Unsupported coordinate unit for volume integration.")
+    if not isinstance(elements, dict) or not isinstance(nodes, dict):
+        raise TypeError("Element and node geometry manifests must be dictionaries.")
+    scale = _LENGTH_TO_METRES[coordinate_unit] ** 3
+    result = {}
+    for raw_tag in element_tags:
+        tag = int(raw_tag)
+        if tag not in elements or tag not in dataset.values:
+            raise ValueError("ElementData or geometry is missing a required integration element.")
+        cell = tuple(int(node) for node in elements[tag])
+        if len(cell) != 4:
+            raise NotImplementedError("Built-in density integration supports linear tetrahedra only.")
+        try:
+            p0, p1, p2, p3 = (tuple(float(v) for v in nodes[node]) for node in cell)
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("Tetrahedron references missing or malformed node coordinates.")
+        if any(len(point) != 3 or not all(math.isfinite(v) for v in point)
+               for point in (p0, p1, p2, p3)):
+            raise ValueError("Tetrahedron contains invalid node coordinates.")
+        a = tuple(p1[i] - p0[i] for i in range(3))
+        b = tuple(p2[i] - p0[i] for i in range(3))
+        c = tuple(p3[i] - p0[i] for i in range(3))
+        determinant = (a[0] * (b[1] * c[2] - b[2] * c[1])
+                       - a[1] * (b[0] * c[2] - b[2] * c[0])
+                       + a[2] * (b[0] * c[1] - b[1] * c[0]))
+        volume_m3 = abs(determinant) * scale / 6.0
+        if not math.isfinite(volume_m3) or volume_m3 <= 0:
+            raise ValueError("Cannot integrate a degenerate tetrahedron.")
+        values = dataset.values[tag]
+        result[tag] = tuple(value * volume_m3 for value in values)
+    return result
+
 def audit_field_conservation(specs, source_element_tags, replacement_element_tags,
-                             conservation_integrals):
+                             conservation_integrals, source_datasets=None, merged_datasets=None,
+                             source_nodes=None, source_elements=None, merged_nodes=None,
+                             merged_elements=None, coordinate_unit=None):
     """Compare provider-integrated source and replacement quantities.
 
     Each dataset entry must contain source_element_integrals and
