@@ -158,8 +158,8 @@ class ConservativeTetraRemapReport:
             "replacement_region_volume": self.replacement_region_volume,
             "maximum_source_coverage_error": self.maximum_source_coverage_error,
             "maximum_replacement_coverage_error": self.maximum_replacement_coverage_error,
-            "component_source_integrals": [list(v) for v in self.component_source_integrals],
-            "component_replacement_integrals": [list(v) for v in self.component_replacement_integrals],
+            "component_source_integrals": list(self.component_source_integrals),
+            "component_replacement_integrals": list(self.component_replacement_integrals),
             "inserted_element_values": {
                 str(tag): list(values) for tag, values in self.inserted_element_values.items()
             },
