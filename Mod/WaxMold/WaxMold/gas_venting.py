@@ -62,6 +62,7 @@ class GasVentingResult:
     outlet_absolute_pressure_Pa: float
     required_inlet_volume_flow_m3_s: float
     path_volume_flows_m3_s: dict
+    path_reynolds_numbers: dict
     flow_balance_residual_m3_s: float
     gas_temperature_K: float
     gas_dynamic_viscosity_Pa_s: float
@@ -77,6 +78,8 @@ class GasVentingResult:
             "outlet_absolute_pressure_Pa": self.outlet_absolute_pressure_Pa,
             "required_inlet_volume_flow_m3_s": self.required_inlet_volume_flow_m3_s,
             "path_volume_flows_m3_s": dict(self.path_volume_flows_m3_s),
+            "path_reynolds_numbers": {
+                key: list(values) for key, values in self.path_reynolds_numbers.items()},
             "flow_balance_residual_m3_s": self.flow_balance_residual_m3_s,
             "gas_temperature_K": self.gas_temperature_K,
             "gas_dynamic_viscosity_Pa_s": self.gas_dynamic_viscosity_Pa_s,
@@ -184,8 +187,20 @@ def solve_isothermal_vent_network(
     residual = math.fsum(flows.values()) - q_required
     if abs(residual) > max(1e-15, 1e-9 * max(q_required, 1e-30)):
         raise RuntimeError("Parallel vent-path flow balance failed.")
+    path_reynolds = {}
+    for path in paths:
+        mass_flow = p_in * flows[path.path_id] / (gas_r * temp_k)
+        values = [
+            4.0 * mass_flow /
+            (math.pi * mu * duct.diameter.to("m").value)
+            for duct in path.ducts]
+        path_reynolds[path.path_id] = values
+    if any(value >= 2000.0 for values in path_reynolds.values()
+           for value in values):
+        raise ValueError(
+            "Laminar vent model is invalid at Reynolds number >= 2000.")
     return GasVentingResult(
-        p_in - p_out, p_in, p_out, q_required, flows, residual,
+        p_in - p_out, p_in, p_out, q_required, flows, path_reynolds, residual,
         temp_k, mu, gas_r, "screening_estimate",
         (
             "Steady, isothermal, ideal-gas, laminar, fully developed flow in circular ducts.",
