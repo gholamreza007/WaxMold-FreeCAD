@@ -1481,7 +1481,7 @@ try:
           "washer_bearing_screen" in complete_plate_result["checks"],
           "Complete plate assessment should check every bolt for tension/shear interaction and rupture")
     check(len(complete_plate_result["checks"]) == 13,
-          "Complete plate assessment should expose seven distinct screening checks")
+          "Complete plate assessment should expose all thirteen screening checks")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
