@@ -189,7 +189,7 @@ def assess_bolted_plate_complete_limit_states(
     block_yield_capacity = 0.6 * fy * agv + fu * ant
     block_rupture_capacity = 0.6 * fu * anv + fu * ant
     block_capacity = min(block_yield_capacity, block_rupture_capacity) / factor
-    block_demand = base["geometry"]["applied_plate_inplane_shear_force_n"]
+    block_demand = base["net_section"]["applied_plate_inplane_shear_force_n"]
     block_util = block_demand / block_capacity
     width, diameter = base["geometry"]["plate_width_mm"], base["geometry"]["hole_diameter_mm"]
     ratio = diameter / width
