@@ -366,3 +366,8 @@ The current resolver assumes FreeCAD STEP geometry and Gmsh imported coordinates
 The bridge requires the FreeCAD `Part` module at runtime and does not itself invoke Gmsh. A checksum mismatch may leave the exported file for inspection; it must not be used for analysis. STEP export/import can alter topology identifiers, which is why the geometric resolver independently validates the mapped entities.
 
 The current Gmsh adapter applies target/minimum element sizes, curvature refinement, geometry tolerance and element order. The request's growth-rate control is recorded in artifact metadata as unapplied because this backend does not yet translate it to a calibrated Gmsh size field. It must not be interpreted as enforced mesh gradation.
+
+
+### Explicit local mesh refinement
+
+`MeshSpecification` now supports an optional pair of unit-aware controls: `local_refinement_size` and `local_refinement_distance`. Both must be supplied together; the local size must lie between the global minimum and target sizes, and the transition distance must be positive. The Gmsh backend applies these controls through a `Distance` field on the resolved inlet and outlet surfaces and a `Threshold` background field. This gives a user-controlled refinement zone near injection and vent boundaries while preserving the global target size farther away. The artifact records whether the field was applied and which region roles were selected. Curvature refinement remains a separate Gmsh size source. The global growth-rate parameter remains explicitly unapplied; it is not the same as the distance-field transition and is not silently inferred from it.
