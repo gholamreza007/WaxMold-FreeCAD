@@ -93,6 +93,7 @@ class ThermalContactInterface:
     conductance_model_id: str = ""
     side_a_surface_group: str = ""
     side_b_surface_group: str = ""
+    contact_mode: str = "finite_resistance"
 
     def __post_init__(self):
         if not str(self.name).strip() or not str(self.side_a_geometry_tag).strip() or not str(self.side_b_geometry_tag).strip():
@@ -103,14 +104,19 @@ class ThermalContactInterface:
             raise ValueError("Specify both contact surface-group names or neither.")
         if not isinstance(self.coordinate_tolerance, Quantity) or self.coordinate_tolerance.dimension != "length" or self.coordinate_tolerance.base_value <= 0.0:
             raise ValueError("Contact coordinate tolerance must be a positive length quantity.")
+        if self.contact_mode not in ("perfect_bonded", "finite_resistance", "undefined"):
+            raise ValueError("Contact mode must be perfect_bonded, finite_resistance or undefined.")
         has_constant = self.conductance is not None
         has_model = bool(str(self.conductance_model_id).strip())
-        if has_constant == has_model:
-            raise ValueError("Specify exactly one constant conductance or contact conductance model ID.")
-        if has_constant and (not isinstance(self.conductance, Quantity)
-                             or self.conductance.dimension != "heat_transfer_coefficient"
-                             or self.conductance.base_value <= 0.0):
-            raise ValueError("Constant contact conductance must be positive W/(m2.K).")
+        if self.contact_mode == "finite_resistance":
+            if has_constant == has_model:
+                raise ValueError("Finite-resistance contact requires exactly one conductance or model ID.")
+            if has_constant and (not isinstance(self.conductance, Quantity)
+                                 or self.conductance.dimension != "heat_transfer_coefficient"
+                                 or self.conductance.base_value <= 0.0):
+                raise ValueError("Constant contact conductance must be positive W/(m2.K).")
+        elif has_constant or has_model:
+            raise ValueError("Perfect-bonded and undefined contacts cannot carry a conductance definition.")
 
     def to_dict(self):
         return {"name": self.name, "side_a_geometry_tag": self.side_a_geometry_tag,
@@ -119,7 +125,8 @@ class ThermalContactInterface:
                 "conductance": self.conductance.to_dict() if self.conductance else None,
                 "conductance_model_id": self.conductance_model_id,
                 "side_a_surface_group": self.side_a_surface_group,
-                "side_b_surface_group": self.side_b_surface_group}
+                "side_b_surface_group": self.side_b_surface_group,
+                "contact_mode": self.contact_mode}
 
     @classmethod
     def from_dict(cls, data):
@@ -128,7 +135,8 @@ class ThermalContactInterface:
                    Quantity.from_dict(data["conductance"]) if data.get("conductance") else None,
                    data.get("conductance_model_id", ""),
                    data.get("side_a_surface_group", ""),
-                   data.get("side_b_surface_group", ""))
+                   data.get("side_b_surface_group", ""),
+                   data.get("contact_mode", "finite_resistance"))
 
 
 @dataclass(frozen=True)
@@ -139,35 +147,73 @@ class ThermalTimeControl:
     minimum_time_step: Quantity = None
     maximum_time_step: Quantity = None
     adaptive: bool = False
+    absolute_temperature_tolerance: Quantity = None
+    relative_temperature_tolerance: float = 1e-4
+    safety_factor: float = 0.9
+    maximum_growth: float = 2.0
+    minimum_shrink: float = 0.2
+    maximum_rejections: int = 12
+    maximum_steps: int = 100000
 
     def __post_init__(self):
-        values = (("end_time", self.end_time), ("time_step", self.time_step), ("output_interval", self.output_interval))
+        values = (("end_time", self.end_time), ("time_step", self.time_step),
+                  ("output_interval", self.output_interval))
         for name, value in values:
-            if not isinstance(value, Quantity) or value.dimension != "time" or value.base_value <= 0:
-                raise ValueError(name + " must be a positive time quantity.")
+            if not isinstance(value, Quantity) or value.dimension != "time" or not math.isfinite(value.base_value) or value.base_value <= 0:
+                raise ValueError(name + " must be a finite positive time quantity.")
         if self.output_interval.base_value > self.end_time.base_value:
             raise ValueError("Output interval cannot exceed analysis end time.")
-        if self.minimum_time_step is not None:
-            if self.minimum_time_step.dimension != "time" or self.minimum_time_step.base_value <= 0:
-                raise ValueError("Minimum time step must be positive.")
-            if self.minimum_time_step.base_value > self.time_step.base_value:
-                raise ValueError("Minimum time step cannot exceed nominal time step.")
-        if self.maximum_time_step is not None:
-            if self.maximum_time_step.dimension != "time" or self.maximum_time_step.base_value <= 0:
-                raise ValueError("Maximum time step must be positive.")
-            if self.maximum_time_step.base_value < self.time_step.base_value:
-                raise ValueError("Maximum time step cannot be below nominal time step.")
+        for name, value in (("minimum_time_step", self.minimum_time_step),
+                            ("maximum_time_step", self.maximum_time_step)):
+            if value is not None and (not isinstance(value, Quantity) or value.dimension != "time"
+                                      or not math.isfinite(value.base_value) or value.base_value <= 0):
+                raise ValueError(name + " must be a finite positive time quantity.")
+        if self.minimum_time_step is not None and self.minimum_time_step.base_value > self.time_step.base_value:
+            raise ValueError("Minimum time step cannot exceed nominal time step.")
+        if self.maximum_time_step is not None and self.maximum_time_step.base_value < self.time_step.base_value:
+            raise ValueError("Maximum time step cannot be below nominal time step.")
         if self.minimum_time_step and self.maximum_time_step and self.minimum_time_step.base_value > self.maximum_time_step.base_value:
             raise ValueError("Minimum time step exceeds maximum time step.")
         if self.adaptive and (self.minimum_time_step is None or self.maximum_time_step is None):
             raise ValueError("Adaptive stepping requires explicit minimum and maximum time steps.")
+        tolerance = self.absolute_temperature_tolerance
+        if tolerance is not None and (not isinstance(tolerance, Quantity)
+                or tolerance.dimension != "temperature" or not math.isfinite(tolerance.base_value)
+                or tolerance.base_value <= 0.0):
+            raise ValueError("Absolute temperature tolerance must be a finite positive temperature difference.")
+        relative = float(self.relative_temperature_tolerance)
+        if not math.isfinite(relative) or relative < 0.0:
+            raise ValueError("Relative temperature tolerance must be finite and non-negative.")
+        if tolerance is None and relative <= 0.0:
+            raise ValueError("At least one adaptive temperature tolerance must be positive.")
+        for name, value, lower, upper, lower_open in (
+                ("safety_factor", self.safety_factor, 0.05, 1.0, True),
+                ("maximum_growth", self.maximum_growth, 1.0, 10.0, True),
+                ("minimum_shrink", self.minimum_shrink, 0.01, 1.0, True)):
+            number = float(value)
+            if not math.isfinite(number) or (number <= lower if lower_open else number < lower) or number > upper:
+                raise ValueError(name + " is outside its stable controller range.")
+        if isinstance(self.maximum_rejections, bool) or int(self.maximum_rejections) != self.maximum_rejections or self.maximum_rejections < 1:
+            raise ValueError("Maximum rejected-step count must be a positive integer.")
+        if isinstance(self.maximum_steps, bool) or int(self.maximum_steps) != self.maximum_steps or self.maximum_steps < 1:
+            raise ValueError("Maximum step count must be a positive integer.")
+        object.__setattr__(self, "relative_temperature_tolerance", relative)
+        object.__setattr__(self, "safety_factor", float(self.safety_factor))
+        object.__setattr__(self, "maximum_growth", float(self.maximum_growth))
+        object.__setattr__(self, "minimum_shrink", float(self.minimum_shrink))
 
     def to_dict(self):
         return {"end_time": self.end_time.to_dict(), "time_step": self.time_step.to_dict(),
                 "output_interval": self.output_interval.to_dict(),
                 "minimum_time_step": self.minimum_time_step.to_dict() if self.minimum_time_step else None,
                 "maximum_time_step": self.maximum_time_step.to_dict() if self.maximum_time_step else None,
-                "adaptive": self.adaptive}
+                "adaptive": self.adaptive,
+                "absolute_temperature_tolerance": self.absolute_temperature_tolerance.to_dict()
+                    if self.absolute_temperature_tolerance else None,
+                "relative_temperature_tolerance": self.relative_temperature_tolerance,
+                "safety_factor": self.safety_factor, "maximum_growth": self.maximum_growth,
+                "minimum_shrink": self.minimum_shrink, "maximum_rejections": self.maximum_rejections,
+                "maximum_steps": self.maximum_steps}
 
     @classmethod
     def from_dict(cls, data):
@@ -175,7 +221,13 @@ class ThermalTimeControl:
                    Quantity.from_dict(data["output_interval"]),
                    Quantity.from_dict(data["minimum_time_step"]) if data.get("minimum_time_step") else None,
                    Quantity.from_dict(data["maximum_time_step"]) if data.get("maximum_time_step") else None,
-                   data.get("adaptive", False))
+                   data.get("adaptive", False),
+                   Quantity.from_dict(data["absolute_temperature_tolerance"])
+                       if data.get("absolute_temperature_tolerance") else None,
+                   data.get("relative_temperature_tolerance", 1e-4),
+                   data.get("safety_factor", 0.9), data.get("maximum_growth", 2.0),
+                   data.get("minimum_shrink", 0.2), data.get("maximum_rejections", 12),
+                   data.get("maximum_steps", 100000))
 
 
 @dataclass(frozen=True)
