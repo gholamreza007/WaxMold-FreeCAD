@@ -138,7 +138,7 @@ def create_plate_limit_state_assessment_object(doc, source_assessment, result):
     obj.addProperty("App::PropertyFloat", "MaximumEdgeTearoutUtilization", "WaxMold Plate Limit States")
     obj.MaximumEdgeTearoutUtilization = result["maximum_edge_tearout_utilization"]
     obj.addProperty("App::PropertyFloat", "NetSectionUtilization", "WaxMold Plate Limit States")
-    obj.NetSectionUtilization = max(result["net_section"]["yield_utilization"],
+    obj.NetSectionUtilization = max(result["net_section"]["gross_section_yield_utilization"],
                                     result["net_section"]["rupture_screen_utilization"])
     obj.addProperty("App::PropertyString", "AssessmentJSON", "WaxMold Plate Limit States")
     obj.AssessmentJSON = json.dumps(result, sort_keys=True)
