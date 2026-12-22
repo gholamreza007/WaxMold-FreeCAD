@@ -87,10 +87,10 @@ def _directed_order(network, inlet_nodes):
     return outgoing
 
 
-def _dry_path_to_vent(network, start_node, filled, vent_nodes):
+def _dry_path_to_vent(network, start_node, filled, vent_nodes, front_segment_id):
     adjacency = {node: set() for node in network.nodes}
     for sid, segment in network.segments.items():
-        if sid not in filled:
+        if sid not in filled and sid != front_segment_id:
             adjacency[segment.start_node_id].add(segment.end_node_id)
             adjacency[segment.end_node_id].add(segment.start_node_id)
     seen = {start_node}
@@ -285,7 +285,7 @@ def simulate_feed_network_filling(
                 ", ".join(remaining))
         for sid in active:
             end_node = network.segments[sid].end_node_id
-            if not _dry_path_to_vent(network, end_node, filled, set(vents)):
+            if not _dry_path_to_vent(network, end_node, filled, set(vents), sid):
                 raise ValueError(
                     "Air ahead of front in segment {!r} has no declared vent path; "
                     "gas compression is not modelled.".format(
