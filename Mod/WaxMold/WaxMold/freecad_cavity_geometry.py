@@ -30,6 +30,32 @@ class CavityRegionGeometry:
     vertex_count: int
     source_document_ref: str
 
+    def __post_init__(self):
+        if not self.region_id.strip() or not self.object_name.strip():
+            raise ValueError("Cavity region and object identifiers are required.")
+        if not self.feed_connection_node_id.strip() or not self.source_document_ref.strip():
+            raise ValueError("Cavity feed-node and source-document references are required.")
+        if isinstance(self.solid_index, bool) or not isinstance(self.solid_index, int) or self.solid_index < 0:
+            raise ValueError("Solid index must be a non-negative integer.")
+        for name in ("volume_m3", "surface_area_m2"):
+            value = float(getattr(self, name))
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(name + " must be finite and positive.")
+        if len(self.centroid_m) != 3 or len(self.bounds_m) != 6:
+            raise ValueError("Cavity centroid and bounds must be 3D.")
+        centroid = tuple(float(v) for v in self.centroid_m)
+        bounds = tuple(float(v) for v in self.bounds_m)
+        if not all(math.isfinite(v) for v in centroid + bounds):
+            raise ValueError("Cavity coordinates must be finite.")
+        if any(bounds[i] > bounds[i + 3] for i in range(3)):
+            raise ValueError("Cavity bounds are inverted.")
+        object.__setattr__(self, "centroid_m", centroid)
+        object.__setattr__(self, "bounds_m", bounds)
+        for name in ("face_count", "edge_count", "vertex_count"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(name + " must be a positive integer.")
+
     def to_dict(self):
         return {
             "region_id": self.region_id,
