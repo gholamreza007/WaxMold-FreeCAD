@@ -259,3 +259,6 @@ The pure-Python test suite includes wax-process schema, dimensional validation, 
 
 
 Pure-Python feed-network tests cover branched topology, section areas, variable-section volume integration, explicit coordinate units, JSON round-tripping, duplicate IDs, endpoint/node consistency and disconnected/isolated-node diagnostics. The FreeCAD integration macro additionally exercises feed-network project persistence and native material dependencies; it still requires execution inside FreeCAD to validate FCStd runtime behaviour.
+
+
+Wax rheology tests cover unit validation, provenance, positive viscosity, unique coordinates, complete temperature/shear grids, bounded interpolation, extrapolation rejection and JSON round-tripping. The FreeCAD persistence macro checks the wax rheology object's material dependency and project save/reopen path; actual macro execution remains a separate FreeCAD runtime test.
