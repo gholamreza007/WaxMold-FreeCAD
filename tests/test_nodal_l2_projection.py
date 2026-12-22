@@ -43,6 +43,9 @@ class NodalL2ProjectionTests(unittest.TestCase):
         self.assertLess(report.relative_l2_error_by_component[0], 1e-10)
         self.assertLess(report.maximum_constrained_boundary_error, 1e-12)
         self.assertEqual(report.overshoot_node_count, 0)
+        self.assertLess(report.relative_l2_error_by_component[0], 1e-10)
+        self.assertLess(report.maximum_constrained_boundary_error, 1e-12)
+        self.assertEqual(report.overshoot_node_count, 0)
 
     def test_constant_field_is_preserved(self):
         base = self.dataset()
