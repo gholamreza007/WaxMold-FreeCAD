@@ -350,3 +350,10 @@ This remains an adapter contract: it does not inspect FreeCAD topology, prove fa
 This backend deliberately refuses boundary-layer requests and unsupported topology/format choices rather than silently ignoring them. The entity resolver is a required integration seam: the backend does not infer that a stale FreeCAD `FaceN` still identifies the same geometric face after CAD edits. A future FreeCAD bridge must resolve references against the live B-rep and verify geometry revision/checksum before returning Gmsh tags. Gmsh must be installed in the Python environment used by FreeCAD; no bundled Gmsh binary or automatic installation is provided.
 
 Generated quality metrics are diagnostic samples, not a full mesh acceptance certificate. The backend reports status `generated`, never `validated`; engineering validation must add domain-specific criteria and topology checks.
+
+
+### Live FreeCAD geometry resolver
+
+`freecad_gmsh_resolver.py` implements a strict resolver for live FreeCAD documents. It resolves named objects and `FaceN` subelements to B-rep faces/solids, computes area or volume, center of mass and bounding box, then compares those signatures with imported Gmsh OCC entities. The caller must provide a positive geometric match tolerance. A match is accepted only when exactly one Gmsh entity satisfies the measure, center and bounding-box tolerances; missing and ambiguous matches fail closed. This is intended for STEP round-trip mapping, where original FreeCAD `FaceN` names do not equal Gmsh entity tags.
+
+The current resolver assumes FreeCAD STEP geometry and Gmsh imported coordinates use millimetres. It supports face and single-solid references; edges, multi-solid objects, healing-induced geometric changes and non-mm import conventions are rejected/not supported. Matching by geometric signature is not a persistent topological naming solution: symmetric or duplicate faces may be ambiguous, intentionally. The full integration must compare geometry revisions/checksums and let the user repair mappings rather than guess.
