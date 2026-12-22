@@ -21,7 +21,7 @@ class FixtureBackend(MeshRepairBackend):
     name = "fixture"
     version = "1"
 
-    def __init__(self, output, connectivity):
+    def __init__(self, output, connectivity=None):
         self.output = output
         self.connectivity = connectivity
 
@@ -84,12 +84,13 @@ class MeshRepairCoordinatorValidationTests(unittest.TestCase):
         self.temp.cleanup()
 
     def backend(self, connectivity=None):
-        return FixtureBackend(
-            self.output,
-            connectivity or {100: (1, 2, 3, 4)},
-        )
+        return FixtureBackend(self.output, connectivity)
 
-    def test_default_reader_parses_real_msh_artifact(self):,        result = MeshRepairCoordinator().execute(self.request, self.backend()),        self.assertEqual(result.status, MeshRepairStatus.VALIDATED),    def test_validated_runs_independent_boundary_check(self):
+    def test_default_reader_parses_real_msh_artifact(self):
+        result = MeshRepairCoordinator().execute(self.request, self.backend())
+        self.assertEqual(result.status, MeshRepairStatus.VALIDATED)
+
+    def test_custom_reader_can_validate_an_alternate_artifact_contract(self):
         coordinator = MeshRepairCoordinator(
             connectivity_reader=lambda path: {100: (1, 2, 3, 4)})
         result = coordinator.execute(self.request, self.backend())
@@ -112,14 +113,14 @@ class MeshRepairCoordinatorValidationTests(unittest.TestCase):
             coordinator.execute(self.request, self.backend())
 
     def test_supports_callback_cannot_mutate_source(self):
-        class MutatingSupportBackend(self.backend().__class__):
+        class MutatingSupportBackend(FixtureBackend):
             def supports(inner, request):
                 Path(request.source_mesh_uri).write_bytes(b"tampered")
                 return True
 
-        with self.assertRaisesRegex(RuntimeError, "supports\(\) modified"):
+        with self.assertRaisesRegex(RuntimeError, r"supports\(\) modified"):
             MeshRepairCoordinator(connectivity_reader=lambda path: {}).execute(
-                self.request, MutatingSupportBackend(self.output, {}))
+                self.request, MutatingSupportBackend(self.output))
 
 
 if __name__ == "__main__":
