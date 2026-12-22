@@ -4,7 +4,7 @@ The backend meshes an already-exported CAD geometry. A caller-supplied entity
 resolver must map named physical regions to Gmsh entity tags after the CAD
 file is opened. It never guesses FaceN mappings from stale FreeCAD references.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import os
 
@@ -13,6 +13,7 @@ from .mesh_model import (
 )
 from .mesh_adapter import MeshGenerationRequest, RegionRole
 from .mesh_geometry_quality import validate_tetrahedral_geometry
+from .mesh_defect_localization import localize_tetrahedral_defects
 from .mesh_validation import (
     MeshValidationCriteria, validate_tetrahedral_connectivity,
 )
@@ -23,6 +24,9 @@ class GmshGenerationReport:
     artifact: MeshArtifact
     physical_group_tags: dict
     gmsh_version: str
+    defect_report: dict = field(default_factory=dict)
+    node_coordinates: dict = field(default_factory=dict)
+    element_connectivity: dict = field(default_factory=dict)
 
 
 class GmshMeshGenerator:
@@ -145,6 +149,7 @@ class GmshMeshGenerator:
             element_counts = {}
             quality_values = []
             tetra_connectivity = []
+            tetra_element_tags = []
             inverted = 0
             for element_type, element_tags, node_block in zip(element_types, element_tag_blocks, element_node_blocks):
                 count = len(element_tags)
@@ -164,6 +169,7 @@ class GmshMeshGenerator:
                         )
                     if len(node_block) != count * nodes_per_element:
                         raise ValueError("Gmsh tetrahedral connectivity block has an invalid length.")
+                    tetra_element_tags.extend(int(tag) for tag in element_tags)
                     for index in range(count):
                         start = index * nodes_per_element
                         tetra_connectivity.append(tuple(
@@ -190,6 +196,17 @@ class GmshMeshGenerator:
                 coordinates, tetra_connectivity,
                 maximum_aspect_ratio=validation_criteria.maximum_aspect_ratio,
             )
+            defect_report = localize_tetrahedral_defects(
+                coordinates, tetra_element_tags, tetra_connectivity,
+                quality_values,
+                minimum_sicn=validation_criteria.minimum_gmsh_sicn,
+                minimum_volume=0.0,
+                maximum_aspect_ratio=validation_criteria.maximum_aspect_ratio,
+            )
+            connectivity_by_tag = {
+                int(tag): tuple(int(node) for node in cell)
+                for tag, cell in zip(tetra_element_tags, tetra_connectivity)
+            }
             geometry_passed = (
                 geometry_quality.inverted_element_count == 0 and
                 geometry_quality.degenerate_element_count == 0 and
@@ -243,12 +260,16 @@ class GmshMeshGenerator:
                     "quality_sample_count": len(quality_values),
                     "mesh_validation": validation.to_dict(),
                     "geometry_quality": geometry_quality.to_dict(),
+                    "defect_report": defect_report.to_dict(),
                     "validation_scope": "tetrahedral_connectivity_and_gmsh_sicn_screening",
                 },
             )
             return GmshGenerationReport(
                 artifact=artifact, physical_group_tags=group_tags,
                 gmsh_version=str(gmsh.option.getString("General.Version")),
+                defect_report=defect_report.to_dict(),
+                node_coordinates=coordinates,
+                element_connectivity=connectivity_by_tag,
             )
         finally:
             if not was_initialized and gmsh.isInitialized():
