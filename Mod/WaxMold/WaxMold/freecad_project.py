@@ -7,7 +7,6 @@ import json
 from datetime import datetime, timezone
 import uuid
 
-import FreeCAD as App
 
 from .project_model import (
     ProjectDocument, ProjectObject, PROJECT_SCHEMA_VERSION,
