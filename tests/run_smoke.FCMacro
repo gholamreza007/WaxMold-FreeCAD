@@ -1407,6 +1407,24 @@ try:
     check("decoupled" in combined_joint["limitations"].lower(),
           "Combined joint report must disclose decoupled axial/contact and shear assumptions")
 
+    combined_local = [(20.0, 20.0), (80.0, 20.0),
+                      (20.0, 60.0), (80.0, 60.0)]
+    combined_world = [(x, y, 0.0) for x, y in combined_local]
+    combined_result = analyze_combined_slider_joint(
+        100.0, 80.0, 1.0, 20.0, 0.30, 20.0, 20.0,
+        combined_local, combined_world, (0.0, 0.0, 1.0),
+        (10000.0, 0.0, 60000.0), (0.0, 0.0, 0.0),
+        10000.0, 1000.0, 4000.0, 1000.0,
+        series_terms_x=8, series_terms_y=8, evaluation_grid=15)
+    check(len(combined_result["per_bolt_combined"]) == 4 and
+          combined_result["maximum_combined_force_resultant_n"] > 0.0,
+          "Combined joint should report axial and shear resultants for every bolt")
+    check(combined_result["applied_wrench"]["normal_opening_load_n"] == 60000.0 and
+          combined_result["elastic_bolt_group"]["maximum_bolt_resultant_n"] > 0.0,
+          "Combined joint should preserve normal load and resolve bolt-group shear")
+    check("decoupled" in combined_result["limitations"].lower(),
+          "Combined joint report should disclose decoupled model assumptions")
+
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
     check(joint_at_separation["status"] == "separation_predicted_at_applied_load" and
