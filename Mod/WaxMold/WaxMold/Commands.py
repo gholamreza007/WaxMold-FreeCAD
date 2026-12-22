@@ -5107,3 +5107,59 @@ Gui.addCommand("WaxMold_AssessBoltedPlateLimitStates",
                AssessBoltedPlateLimitStatesCommand())
 
 
+
+
+from .freecad_mesh_defects import create_mesh_defect_visualization
+
+
+class VisualizeMeshDefectsCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Visualize Mesh Defects",
+            "ToolTip": "Create selectable highlight geometry from a localized mesh defect report",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "mesh-quality.svg")
+        }
+
+    def IsActive(self):
+        return (App.ActiveDocument is not None and
+                len(Gui.Selection.getSelection()) == 1 and
+                all(hasattr(Gui.Selection.getSelection()[0], prop)
+                    for prop in ("DefectReportJSON", "NodeCoordinatesJSON",
+                                 "ElementConnectivityJSON")))
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            if len(selected) != 1:
+                raise ValueError("Select one mesh result object.")
+            source = selected[0]
+            required = ("DefectReportJSON", "NodeCoordinatesJSON",
+                        "ElementConnectivityJSON")
+            missing = [name for name in required if not hasattr(source, name)]
+            if missing:
+                raise ValueError(
+                    "Selected object is missing mesh diagnostic data: " +
+                    ", ".join(missing))
+            report = json.loads(source.DefectReportJSON)
+            nodes_raw = json.loads(source.NodeCoordinatesJSON)
+            connectivity_raw = json.loads(source.ElementConnectivityJSON)
+            nodes = {int(tag): tuple(values) for tag, values in nodes_raw.items()}
+            connectivity = {int(tag): tuple(values)
+                            for tag, values in connectivity_raw.items()}
+            unit = getattr(source, "CoordinateUnit", "mm")
+            group, objects = create_mesh_defect_visualization(
+                App.ActiveDocument, source, report, nodes, connectivity, unit)
+            Gui.activeDocument().activeView().fitAll()
+            Gui.Selection.clearSelection()
+            Gui.Selection.addSelection(group)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Mesh defects",
+                "Created {} selectable defect objects.\\n"
+                "Source mesh was not modified.\\n"
+                "Select a highlighted element to inspect its stored tag, "
+                "reasons and quality metrics.".format(len(objects)))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Mesh defects", str(exc))
+
+
+Gui.addCommand("WaxMold_VisualizeMeshDefects", VisualizeMeshDefectsCommand())
