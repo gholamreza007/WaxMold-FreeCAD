@@ -20,6 +20,7 @@ from WaxMold.freecad_project import (
     add_wax_rheology_model_to_project, read_wax_rheology_model_from_project,
     add_wax_flow_analysis_request_to_project, read_wax_flow_analysis_request_from_project,
     add_mesh_artifact_to_project, read_mesh_artifact_from_project,
+    add_mesh_generation_request_to_project, read_mesh_generation_request_from_project,
 )
 from WaxMold.units import Quantity
 from WaxMold.engineering_data import DataStatus, MaterialProperty, MaterialRecord
@@ -29,6 +30,7 @@ from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSe
 from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel
 from WaxMold.solver_interface import (BoundaryKind, FlowBoundaryCondition, InletControl, MeshSpecification, ThermalBoundary, ThermalBoundaryKind, WaxFlowAnalysisRequest)
 from WaxMold.mesh_model import MeshArtifact, MeshFormat, MeshQualityMetrics, MeshStatus, MeshTopology
+from WaxMold.mesh_adapter import (GeometryEntityReference, MeshGenerationRequest, PhysicalRegion, RegionRole)
 
 
 def check(condition, message):
@@ -116,6 +118,30 @@ try:
           restored_request.boundaries[0].temperature.to("degC").value == 70,
           "Wax-flow analysis request must round-trip through project persistence")
     analysis_id = analysis_obj.ObjectId
+    geometry_doc_ref = "IntegrationGeometry.FCStd"
+    mesh_request = MeshGenerationRequest(
+        "Integration mesh generation request", analysis_id, geometry_doc_ref,
+        MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm")),
+        [
+            PhysicalRegion("Cavity volume", RegionRole.FLUID_VOLUME,
+                [GeometryEntityReference(geometry_doc_ref, "Cavity", "solid")]),
+            PhysicalRegion("Injection", RegionRole.INLET,
+                [GeometryEntityReference(geometry_doc_ref, "Gate", "face", "Face1")],
+                boundary_condition_name="Injection"),
+            PhysicalRegion("Vent", RegionRole.OUTLET,
+                [GeometryEntityReference(geometry_doc_ref, "Vent", "face", "Face2")],
+                boundary_condition_name="Vent"),
+            PhysicalRegion("Wall", RegionRole.WALL,
+                [GeometryEntityReference(geometry_doc_ref, "Cavity", "face", "Face3")],
+                boundary_condition_name="Cavity wall"),
+        ])
+    mesh_request_obj = add_mesh_generation_request_to_project(doc, mesh_request)
+    restored_mesh_request = read_mesh_generation_request_from_project(
+        doc, mesh_request_obj.ObjectId)
+    check(restored_mesh_request.analysis_request_id == analysis_id and
+          len(restored_mesh_request.regions) == 4,
+          "Geometry-to-mesh request must round-trip through project persistence")
+    mesh_request_id = mesh_request_obj.ObjectId
     mesh_artifact = MeshArtifact(
         "Integration tetra mesh", MeshTopology.TETRAHEDRAL, MeshFormat.GMSH_MSH,
         "Integration fixture", "1.0", "mm", ["Part.Cavity"],
@@ -124,7 +150,7 @@ try:
         MeshQualityMetrics(minimum_jacobian=0.1,
                            inverted_element_count=0))
     mesh_obj = add_mesh_artifact_to_project(doc, mesh_artifact,
-                                            dependency_ids=[analysis_id])
+                                            dependency_ids=[mesh_request_id])
     restored_mesh = read_mesh_artifact_from_project(doc, mesh_obj.ObjectId)
     check(restored_mesh.element_count == 250 and
           restored_mesh.quality.minimum_jacobian == 0.1,
@@ -133,7 +159,7 @@ try:
     check(validate_document(doc), "New FreeCAD project must validate")
     model = read_project(doc)
     check(model.name == "Investment Casting Validation", "Project name must round-trip")
-    check(len(model.objects) == 6, "Material, process, feed, rheology, analysis request and mesh must be reconstructed")
+    check(len(model.objects) == 7, "Material, process, feed, rheology, analysis, mesh request and mesh artifact must be reconstructed")
     check(model.objects[process_id].links == [material_id],
           "Recipe links must be reconstructed from native FreeCAD links")
     check(model.objects[feed_id].links == [material_id],
@@ -142,8 +168,10 @@ try:
           "Rheology material link must be reconstructed")
     check(set(model.objects[analysis_id].links) == {feed_id, material_id, rheology_id, process_id},
           "Analysis request must retain all four engineering dependencies")
-    check(model.objects[mesh_id].links == [analysis_id],
-          "Mesh artifact must link to its originating analysis request")
+    check(model.objects[mesh_request_id].links == [analysis_id],
+          "Mesh generation request must link to its analysis request")
+    check(model.objects[mesh_id].links == [mesh_request_id],
+          "Mesh artifact must link to its originating mesh request")
 
     update_project_metadata(doc, {"customer": "updated", "units": "SI"})
     check(read_project(doc).metadata["customer"] == "updated",
@@ -158,8 +186,8 @@ try:
     reopened_model = read_project(reopened)
     check(reopened_model.metadata["customer"] == "updated",
           "Project metadata must survive FCStd save/reopen")
-    check(len(reopened_model.objects) == 6,
-          "Material, process, feed, rheology, analysis request and mesh must survive FCStd save/reopen")
+    check(len(reopened_model.objects) == 7,
+          "Material, process, feed, rheology, analysis, mesh request and mesh artifact must survive FCStd save/reopen")
     reopened_process = reopened_model.objects[process_id]
     check(reopened_process.links == [material_id],
           "Recipe dependencies must survive FCStd save/reopen")
@@ -170,10 +198,13 @@ try:
     check(set(reopened_model.objects[analysis_id].links) ==
           {feed_id, material_id, rheology_id, process_id},
           "Analysis dependencies must survive FCStd save/reopen")
-    check(reopened_model.objects[mesh_id].links == [analysis_id],
-          "Mesh-to-analysis link must survive FCStd save/reopen")
+    check(reopened_model.objects[mesh_request_id].links == [analysis_id],
+          "Mesh-request-to-analysis link must survive FCStd save/reopen")
+    check(reopened_model.objects[mesh_id].links == [mesh_request_id],
+          "Mesh-to-request link must survive FCStd save/reopen")
 
     remove_project_object(reopened, mesh_id)
+    remove_project_object(reopened, mesh_request_id)
     remove_project_object(reopened, analysis_id)
     remove_project_object(reopened, process_id)
     remove_project_object(reopened, feed_id)
