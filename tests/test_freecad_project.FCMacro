@@ -18,6 +18,7 @@ from WaxMold.freecad_project import (
     add_wax_process_recipe_to_project, read_wax_process_recipe_from_project,
     add_feed_network_to_project, read_feed_network_from_project,
     add_wax_rheology_model_to_project, read_wax_rheology_model_from_project,
+    add_wax_flow_analysis_request_to_project, read_wax_flow_analysis_request_from_project,
 )
 from WaxMold.units import Quantity
 from WaxMold.engineering_data import DataStatus, MaterialProperty, MaterialRecord
@@ -25,6 +26,7 @@ from WaxMold.material_library import MaterialLibraryEntry
 from WaxMold.wax_process import ProcessParameter, WaxProcessRecipe
 from WaxMold.feed_network import FeedCrossSection, FeedNetwork, FeedNode, FeedSegment
 from WaxMold.wax_rheology import RheologyPoint, WaxRheologyModel
+from WaxMold.solver_interface import (BoundaryKind, FlowBoundaryCondition, InletControl, MeshSpecification, ThermalBoundary, ThermalBoundaryKind, WaxFlowAnalysisRequest)
 
 
 def check(condition, message):
@@ -93,16 +95,37 @@ try:
     process_id = process.ObjectId
     feed_id = feed.ObjectId
     rheology_id = rheology_obj.ObjectId
+    analysis_request = WaxFlowAnalysisRequest(
+        "Integration wax fill request", feed.ObjectId, material.ObjectId,
+        rheology_obj.ObjectId, process.ObjectId,
+        MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm")),
+        [
+            FlowBoundaryCondition("Injection", BoundaryKind.INLET, "inlet_face",
+                InletControl.PRESSURE, pressure=Quantity(5, "bar"),
+                temperature=Quantity(70, "degC")),
+            FlowBoundaryCondition("Vent", BoundaryKind.OUTLET, "vent_face",
+                pressure=Quantity(0, "bar")),
+            FlowBoundaryCondition("Cavity wall", BoundaryKind.WALL, "wall_faces",
+                thermal=ThermalBoundary(ThermalBoundaryKind.ADIABATIC)),
+        ])
+    analysis_obj = add_wax_flow_analysis_request_to_project(doc, analysis_request)
+    restored_request = read_wax_flow_analysis_request_from_project(doc, analysis_obj.ObjectId)
+    check(restored_request.feed_network_id == feed.ObjectId and
+          restored_request.boundaries[0].temperature.to("degC").value == 70,
+          "Wax-flow analysis request must round-trip through project persistence")
+    analysis_id = analysis_obj.ObjectId
     check(validate_document(doc), "New FreeCAD project must validate")
     model = read_project(doc)
     check(model.name == "Investment Casting Validation", "Project name must round-trip")
-    check(len(model.objects) == 4, "Material, process, feed and rheology objects must be reconstructed")
+    check(len(model.objects) == 5, "Material, process, feed, rheology and analysis request must be reconstructed")
     check(model.objects[process_id].links == [material_id],
           "Recipe links must be reconstructed from native FreeCAD links")
     check(model.objects[feed_id].links == [material_id],
           "Feed network material links must be reconstructed")
     check(model.objects[rheology_id].links == [material_id],
           "Rheology material link must be reconstructed")
+    check(set(model.objects[analysis_id].links) == {feed_id, material_id, rheology_id, process_id},
+          "Analysis request must retain all four engineering dependencies")
 
     update_project_metadata(doc, {"customer": "updated", "units": "SI"})
     check(read_project(doc).metadata["customer"] == "updated",
@@ -117,8 +140,8 @@ try:
     reopened_model = read_project(reopened)
     check(reopened_model.metadata["customer"] == "updated",
           "Project metadata must survive FCStd save/reopen")
-    check(len(reopened_model.objects) == 4,
-          "Material, process, feed and rheology objects must survive FCStd save/reopen")
+    check(len(reopened_model.objects) == 5,
+          "Material, process, feed, rheology and analysis request must survive FCStd save/reopen")
     reopened_process = reopened_model.objects[process_id]
     check(reopened_process.links == [material_id],
           "Recipe dependencies must survive FCStd save/reopen")
@@ -126,7 +149,11 @@ try:
           "Feed network dependencies must survive FCStd save/reopen")
     check(reopened_model.objects[rheology_id].links == [material_id],
           "Rheology dependencies must survive FCStd save/reopen")
+    check(set(reopened_model.objects[analysis_id].links) ==
+          {feed_id, material_id, rheology_id, process_id},
+          "Analysis dependencies must survive FCStd save/reopen")
 
+    remove_project_object(reopened, analysis_id)
     remove_project_object(reopened, process_id)
     remove_project_object(reopened, feed_id)
     remove_project_object(reopened, rheology_id)
