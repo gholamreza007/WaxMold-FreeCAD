@@ -38,6 +38,21 @@ def rheology(viscosity=1.0):
     )
 
 
+def surface_rheology():
+    points = []
+    for temp, low, high in ((40, 2.0, 0.5), (80, 1.5, 0.4)):
+        points.append(RheologyPoint(
+            Quantity(temp, "degC"), Quantity(low, "Pa.s"),
+            "Measured shear sweep", DataStatus.MEASURED,
+            Quantity(10, "1/s")))
+        points.append(RheologyPoint(
+            Quantity(temp, "degC"), Quantity(high, "Pa.s"),
+            "Measured shear sweep", DataStatus.MEASURED,
+            Quantity(10000, "1/s")))
+    return WaxRheologyModel("Measured shear surface", "wax-test",
+        RheologyModelType.APPARENT_VISCOSITY_SURFACE, points)
+
+
 def branch_network():
     nodes = [
         FeedNode("Inlet", (0, 0, 0), node_id="A", role="inlet"),
@@ -152,6 +167,47 @@ class FeedNetworkFlowTests(unittest.TestCase):
                 Quantity(900, "kg/m3"),
                 {"A": Quantity(100, "kPa"), "C": Quantity(0, "Pa"),
                  "D": Quantity(0, "Pa")})
+
+
+    def test_apparent_viscosity_surface_is_coupled_to_segment_shear_rate(self):
+        network = branch_network()
+        result = solve_feed_network_flow(
+            network, surface_rheology(),
+            {key: Quantity(60, "degC") for key in network.segments},
+            Quantity(900, "kg/m3"),
+            {"A": Quantity(100, "kPa"), "C": Quantity(0, "Pa"),
+             "D": Quantity(0, "Pa")},
+        )
+        self.assertEqual(result.status, "screening_estimate")
+        self.assertGreater(result.iterations, 1)
+        self.assertGreater(result.inlet_flow_m3_s, 0.0)
+        self.assertAlmostEqual(result.inlet_flow_m3_s,
+                               result.outlet_flow_m3_s, places=12)
+        self.assertTrue(any("fixed-point" in item for item in result.warnings))
+
+    def test_apparent_viscosity_surface_rejects_shear_outside_measured_domain(self):
+        network = branch_network()
+        with self.assertRaisesRegex(ValueError, "outside supplied data"):
+            solve_feed_network_flow(
+                network, surface_rheology(),
+                {key: Quantity(60, "degC") for key in network.segments},
+                Quantity(900, "kg/m3"),
+                {"A": Quantity(1, "Pa"), "C": Quantity(0, "Pa"),
+                 "D": Quantity(0, "Pa")},
+            )
+
+    def test_apparent_viscosity_surface_rejects_nonconvergent_iteration(self):
+        network = branch_network()
+        with self.assertRaisesRegex(RuntimeError, "did not converge"):
+            solve_feed_network_flow(
+                network, surface_rheology(),
+                {key: Quantity(60, "degC") for key in network.segments},
+                Quantity(900, "kg/m3"),
+                {"A": Quantity(100, "kPa"), "C": Quantity(0, "Pa"),
+                 "D": Quantity(0, "Pa")},
+                maximum_rheology_iterations=1,
+                rheology_tolerance=1e-14,
+            )
 
     def test_invalid_boundaries_density_and_temperature_coverage_rejected(self):
         network = branch_network()
