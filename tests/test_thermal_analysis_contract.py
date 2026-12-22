@@ -71,15 +71,19 @@ class TransientThermalContractTests(unittest.TestCase):
             ThermalContactInterface("bad","a","a",Quantity(1e-6,"m"),
                 conductance_model_id="law")
 
-    def test_contact_geometry_side_cannot_be_reused(self):
+    def test_multiple_contact_interfaces_may_share_geometry_regions(self):
         base=self.make_request().to_dict()
         first=ThermalContactInterface("first","a","b",Quantity(1e-6,"m"),
                                       conductance_model_id="law-1")
         second=ThermalContactInterface("second","b","c",Quantity(1e-6,"m"),
                                        conductance_model_id="law-2")
-        base["contact_interfaces"]=[first.to_dict(),second.to_dict()]
-        with self.assertRaises(ValueError):
-            TransientThermalAnalysisRequest.from_dict(base)
+        third=ThermalContactInterface("third","a","b",Quantity(2e-6,"m"),
+                                      conductance=Quantity(300,"W/(m2.K)"))
+        base["contact_interfaces"]=[first.to_dict(),second.to_dict(),third.to_dict()]
+        clone=TransientThermalAnalysisRequest.from_dict(base)
+        self.assertEqual(len(clone.contact_interfaces),3)
+        self.assertEqual(clone.contact_interfaces[0].side_b_geometry_tag,"b")
+        self.assertEqual(clone.contact_interfaces[2].side_a_geometry_tag,"a")
 
     def test_rejects_bad_mesh_checksum_and_unit(self):
         base = self.make_request().to_dict()
