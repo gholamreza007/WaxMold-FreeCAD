@@ -92,7 +92,7 @@ class NodalL2ProjectionTests(unittest.TestCase):
         targets = {20:self.refined[20], 21:self.refined[20]}
         with self.assertRaisesRegex(ValueError, "Target repair region contains"):
             project_nodal_l2(self.dataset(), [5], self.nodes, self.elements,
-                             self.targets, targets, constrained_node_tags=[1,2,3,4])
+                             self.targets, targets, constrained_node_tags=[2,3,4])
     def test_rejects_quadratic_target_cells(self):
         with self.assertRaisesRegex(ValueError, "linear four-node"):
             project_nodal_l2(self.dataset(), [5], self.nodes, self.elements,
