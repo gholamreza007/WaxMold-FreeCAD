@@ -240,3 +240,6 @@ python -m unittest discover -s tests -p "test_*.py" -v
 `tests/test_core_platform.py` covers compatible/incompatible unit conversions, Celsius/Kelvin offsets, quantity arithmetic, material-property and material-record serialization, provenance requirements, temperature applicability ranges, and result maturity/convergence/evidence gates.
 
 These tests do not replace the FreeCAD integration macro. They verify the shared data layer only; B-rep, document persistence and GUI behaviour still require execution inside the supported FreeCAD runtime.
+
+
+The shared-core test suite also covers casting/thermal unit conversions, project JSON round trips, revision increments, broken-link rejection, referenced-object deletion protection and unsupported schema rejection. The Python syntax workflow runs this suite automatically on pushes and pull requests.
