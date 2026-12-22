@@ -236,3 +236,22 @@ The linked source part is checked automatically; other selected solid objects ar
 - The integrated plan stores selected tools, candidate operations, generated paths, collision reports and a proposed operation sequence. It does not produce machine-specific NC/G-code, safe linking/retract strategies, feeds/speeds, cutting-force or tool-life predictions.
 
 - The planner applies a greedy nearest-endpoint ordering within each tool/operation group, reversing individual paths when the opposite endpoint is closer. It reports the estimated inter-path transfer reduction. This is not safe rapid/retract planning and does not check non-cutting travel against fixtures.
+
+
+## Target platform architecture (roadmap)
+
+The product-level scope, engine boundaries, shared data contracts, simulation maturity rules and staged delivery plan are maintained in [Product Scope and Development Roadmap](ROADMAP.md). That document defines target architecture, not delivered functionality.
+
+The implementation should converge on independently testable Core Platform, CAD, Mold Design, Wax Process, Tree Assembly, Ceramic Shell, Thermal Cycle, Casting, Post-process, Quality, CAM and Data domains, with explicit solver adapters. Keep GUI commands as orchestration/presentation code; keep calculations in domain modules.
+
+### Shared contract requirements
+
+- Every physical input and output has an explicit unit and documented conversion boundary.
+- Material and process values retain provenance, applicability range and approval/calibration status.
+- Calculated results retain input revisions, method/solver version, assumptions, warnings and convergence state.
+- Unsupported physics, missing material data and failed calculations are reported explicitly; they must not silently fall back to fabricated defaults.
+- Wax and alloy shrinkage remain separate process stages.
+- Screening, engineering estimates, simulation and validated prediction are distinct result classes. Validation requires documented benchmark or experimental evidence.
+- Persistent FreeCAD objects and project records require schema versions and a migration strategy.
+
+These requirements are architectural acceptance criteria for new modules. They do not retroactively upgrade the maturity of existing geometry helpers or experimental CAM features.
