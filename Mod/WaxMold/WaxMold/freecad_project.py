@@ -323,6 +323,35 @@ def read_mesh_artifact_from_project(doc, mesh_id):
     return MeshArtifact.from_dict(obj.data)
 
 
+def add_mesh_generation_request_to_project(doc, request):
+    """Persist a geometry-to-mesh request linked to its wax-flow analysis."""
+    from .mesh_adapter import MeshGenerationRequest
+    if not isinstance(request, MeshGenerationRequest):
+        raise TypeError("Expected MeshGenerationRequest.")
+    existing = {obj.ObjectId: obj for obj in project_objects(doc)}
+    analysis = existing.get(request.analysis_request_id)
+    if analysis is None or analysis.DomainType != "wax_flow_analysis_request":
+        raise ValueError("Mesh generation request must link to a project wax-flow analysis request.")
+    return add_project_object(
+        doc, "mesh_generation_request", request.to_dict(),
+        label=request.name, links=[request.analysis_request_id],
+        object_id=request.request_id, revision=request.revision,
+    )
+
+
+def read_mesh_generation_request_from_project(doc, request_id):
+    """Reconstruct a typed geometry-to-mesh request from the project."""
+    from .mesh_adapter import MeshGenerationRequest
+    model = read_project(doc)
+    try:
+        obj = model.objects[request_id]
+    except KeyError:
+        raise KeyError("Unknown mesh generation request ID: " + str(request_id))
+    if obj.object_type != "mesh_generation_request":
+        raise ValueError("Project object is not a mesh generation request.")
+    return MeshGenerationRequest.from_dict(obj.data)
+
+
 def project_objects(doc):
     """Return project engineering objects belonging to the project root."""
     root = find_project_root(doc)
