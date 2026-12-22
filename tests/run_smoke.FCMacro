@@ -70,6 +70,7 @@ from WaxMold.slider_bolt_group import (
 from WaxMold.slider_plate_bending import analyze_plate_with_bolt_springs
 from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,
                                              analyze_nonlinear_preloaded_bolt_joint)
+from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 
 
 def face_normal_z(face):
@@ -1354,6 +1355,31 @@ try:
           abs(joint_eccentric["first_separation_load_factor"] -
               (12.5 / 13.0)) < 1e-6,
           "Asymmetric post-separation redistribution should preserve force/moment equilibrium and predict the first-contact-loss factor")
+    flexible_joint_positions = [(20.0, 20.0), (80.0, 20.0),
+                                (20.0, 60.0), (80.0, 60.0)]
+    flexible_joint_zero = analyze_flexible_preloaded_joint(
+        100.0, 80.0, 10.0, 200.0, 0.30, 0.0, 20.0, 20.0,
+        flexible_joint_positions, 10000.0, 50000.0, 200000.0,
+        50.0, 40.0, 8, 8, 11)
+    check(flexible_joint_zero["status"] == "all_member_contacts_engaged" and
+          not flexible_joint_zero["separated_bolt_indices"] and
+          all(abs(item["bolt_tension_n"]-10000.0) < 1e-7 and
+              abs(item["member_clamp_n"]-10000.0) < 1e-7
+              for item in flexible_joint_zero["bolt_results"]),
+          "Flexible preloaded joint must preserve initial preload and contact at zero load")
+    flexible_joint_loaded = analyze_flexible_preloaded_joint(
+        100.0, 80.0, 10.0, 200.0, 0.30, 60000.0, 20.0, 20.0,
+        flexible_joint_positions, 10000.0, 1000.0, 4000.0,
+        50.0, 40.0, 8, 8, 15)
+    check(flexible_joint_loaded["status"] == "post_separation_equilibrium" and
+          len(flexible_joint_loaded["separated_bolt_indices"]) > 0 and
+          flexible_joint_loaded["generalized_equilibrium_residual_max"] < 1e-5 and
+          flexible_joint_loaded["maximum_absolute_deflection_mm"] > 0.0,
+          "Flexible nonlinear joint should redistribute load after local contact separation")
+    check(all(item["bolt_tension_n"] >= 0.0 and item["member_clamp_n"] >= 0.0
+              for item in flexible_joint_loaded["bolt_results"]),
+          "Flexible joint unilateral springs must never carry tension/compression in the wrong direction")
+
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
     check(joint_at_separation["status"] == "separation_predicted_at_applied_load" and
