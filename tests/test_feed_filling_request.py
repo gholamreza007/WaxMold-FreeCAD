@@ -135,13 +135,33 @@ class FeedFillingRequestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "disjoint"):
             request.__post_init__()
 
-    def test_schema_and_apparent_viscosity_model_rejected(self):
+    def test_schema_and_apparent_viscosity_model_supported(self):
         with self.assertRaisesRegex(ValueError, "schema version"):
             FeedNetworkFillingRequest.from_dict({"schema_version": 9})
-        network, rheology, segment, request = fixtures()
-        rheology.model_type = RheologyModelType.APPARENT_VISCOSITY_SURFACE
-        with self.assertRaisesRegex(NotImplementedError, "Newtonian"):
-            request.execute(network, rheology)
+        network, _, segment, request = fixtures()
+        rheology = WaxRheologyModel(
+            "Wax surface", "wax-01",
+            RheologyModelType.APPARENT_VISCOSITY_SURFACE,
+            [
+                RheologyPoint(Quantity(40, "degC"), Quantity(1.0, "Pa.s"),
+                              "Measured rheometer", DataStatus.MEASURED,
+                              Quantity(1, "1/s")),
+                RheologyPoint(Quantity(40, "degC"), Quantity(0.5, "Pa.s"),
+                              "Measured rheometer", DataStatus.MEASURED,
+                              Quantity(1000, "1/s")),
+                RheologyPoint(Quantity(80, "degC"), Quantity(0.8, "Pa.s"),
+                              "Measured rheometer", DataStatus.MEASURED,
+                              Quantity(1, "1/s")),
+                RheologyPoint(Quantity(80, "degC"), Quantity(0.4, "Pa.s"),
+                              "Measured rheometer", DataStatus.MEASURED,
+                              Quantity(1000, "1/s")),
+            ])
+        request.inlet_pressures = {"A": Quantity(1000, "Pa")}
+        request.rheology_model_id = rheology.model_id
+        request.rheology_model_revision = rheology.revision
+        result = request.execute(network, rheology)
+        self.assertGreater(result.rheology_coupling_iterations, 0)
+        self.assertGreater(result.segment_viscosities_Pa_s[segment.segment_id], 0.0)
 
 
 if __name__ == "__main__":
