@@ -91,7 +91,10 @@ def validate_tetrahedral_geometry(node_coordinates, element_connectivity,
         aspect_ratios.append(max(lengths) / shortest_altitude
                              if shortest_altitude > 0 else float("inf"))
     if not volumes:
-        raise ValueError("No geometrically evaluable tetrahedra were supplied.")
+        return TetrahedralGeometryReport(
+            inverted, degenerate, 0.0, 0.0, 0.0, 0.0, None,
+            ("degenerate_elements",) if degenerate else ("no_evaluable_elements",),
+        )
     warnings = []
     if inverted: warnings.append("inverted_elements")
     if degenerate: warnings.append("degenerate_elements")
