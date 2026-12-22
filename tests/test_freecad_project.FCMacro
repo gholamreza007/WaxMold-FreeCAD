@@ -34,7 +34,7 @@ try:
     root = create_project(doc, "Investment Casting Validation",
                           metadata={"customer": "test", "units": "SI"})
     density = MaterialProperty(
-        "density", Quantity(7800, "kg/m3"),
+        "density", Quantity(950, "kg/m3"),
         "Integration-test supplied data", DataStatus.USER_ENTERED,
         material_grade="Test Wax")
     record = MaterialRecord(
@@ -42,7 +42,7 @@ try:
     library_entry = MaterialLibraryEntry(record=record)
     material = add_material_to_project(doc, library_entry)
     restored_material = read_material_from_project(doc, material.ObjectId)
-    check(restored_material.record.properties["density"].value.to("kg/m3").value == 7800,
+    check(restored_material.record.properties["density"].value.to("kg/m3").value == 950,
           "Typed material properties must round-trip through the project adapter")
     source = "Integration-test measured cycle record"
     settings = {
