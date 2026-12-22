@@ -403,11 +403,32 @@ def simulate_feed_network_filling(
         "screening_estimate", time_s, dict(fractions), dict(arrival),
         {sid: fractions[sid] * network.segments[sid].length_m
          for sid in fractions},
-        final_flows, dict(last_pressures), inlet_volume, vented_volume,
-        final_volume, final_residual, tuple(history), tuple(warnings),
+        final_flows, dict(last_pressures), dict(last_reynolds),
+        inlet_volume, vented_volume, final_volume, final_residual,
+        tuple(history), tuple(warnings),
         ("Directed acyclic feed network with prescribed inlet and vent pressures.",
          "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation.",
          "Every moving front is assumed gas-vented at uniform declared vent pressure.",
          "Quasi-steady one-dimensional laminar resistance governs instantaneous flow.",
+         "A small minimum liquid-column fraction regularizes the zero-length front at startup.",
          "The result is feed-network filling screening, not mold-cavity filling or a validated prediction."),
+        {
+            "feed_network": network.to_dict(),
+            "rheology_model": viscosity_model.to_dict(),
+            "density": density.to_dict(),
+            "segment_temperatures": {
+                sid: value.to_dict() for sid, value in segment_temperatures.items()},
+            "inlet_pressures": {
+                node: value.to_dict() for node, value in inlet_pressures.items()},
+            "vent_pressures": {
+                node: value.to_dict() for node, value in vent_pressures.items()},
+            "solver_controls": {
+                "maximum_time_step_s": max_dt,
+                "maximum_fraction_increment": fraction_step,
+                "minimum_time_step_s": min_dt,
+                "maximum_steps": maximum_steps,
+                "continuity_tolerance": tolerance,
+                "minimum_front_fraction": front_floor,
+            },
+        },
     )
