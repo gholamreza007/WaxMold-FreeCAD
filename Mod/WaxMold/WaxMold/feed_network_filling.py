@@ -223,10 +223,10 @@ def simulate_feed_network_filling(
     if isinstance(maximum_steps, bool) or not isinstance(maximum_steps, int) or maximum_steps < 1:
         raise ValueError("maximum_steps must be a positive integer.")
     network.validate()
+    outgoing = _directed_order(network, set(inlets))
     incoming_nodes = {segment.end_node_id for segment in network.segments.values()}
     if set(inlets) & incoming_nodes:
         raise ValueError("Inlet pressure nodes must be directed source nodes.")
-    outgoing = _directed_order(network, set(inlets))
     if any(node not in network.nodes for node in vents):
         raise ValueError("Invalid vent node.")
     if not set(vents).issubset(set(network.nodes)):
