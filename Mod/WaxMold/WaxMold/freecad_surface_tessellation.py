@@ -2,7 +2,7 @@
 import math
 
 
-def tessellate_freecad_shape(shape, linear_deflection, angular_deflection=None):
+def tessellate_freecad_shape(shape, linear_deflection):
     """Return world-coordinate triangles and the requested tessellation settings.
 
     FreeCAD Part.Shape.tessellate returns vertices and triangular facets. The
@@ -14,10 +14,6 @@ def tessellate_freecad_shape(shape, linear_deflection, angular_deflection=None):
     linear = float(linear_deflection)
     if not math.isfinite(linear) or linear <= 0:
         raise ValueError("linear_deflection must be finite and positive.")
-    if angular_deflection is not None:
-        angular = float(angular_deflection)
-        if not math.isfinite(angular) or angular <= 0:
-            raise ValueError("angular_deflection must be finite and positive.")
     vertices, facets = shape.tessellate(linear)
     points = []
     for vertex in vertices:
@@ -36,8 +32,6 @@ def tessellate_freecad_shape(shape, linear_deflection, angular_deflection=None):
     return {
         "triangles": tuple(triangles),
         "linear_deflection": linear,
-        "angular_deflection": (float(angular_deflection)
-                               if angular_deflection is not None else None),
         "vertex_count": len(points),
         "triangle_count": len(triangles),
         "coordinate_unit": "mm",
