@@ -191,7 +191,10 @@ class ThermalTimeControl:
                 ("maximum_growth", self.maximum_growth, 1.0, 10.0, True),
                 ("minimum_shrink", self.minimum_shrink, 0.01, 1.0, True)):
             number = float(value)
-            if not math.isfinite(number) or (number <= lower if lower_open else number < lower) or number > upper:
+            invalid = (number <= lower if lower_open else number < lower) or number > upper
+            if name == "minimum_shrink":
+                invalid = invalid or number >= 1.0
+            if not math.isfinite(number) or invalid:
                 raise ValueError(name + " is outside its stable controller range.")
         if isinstance(self.maximum_rejections, bool) or int(self.maximum_rejections) != self.maximum_rejections or self.maximum_rejections < 1:
             raise ValueError("Maximum rejected-step count must be a positive integer.")
