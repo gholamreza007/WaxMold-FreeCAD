@@ -174,6 +174,8 @@ class ThermalTimeControl:
             raise ValueError("Maximum time step cannot be below nominal time step.")
         if self.minimum_time_step and self.maximum_time_step and self.minimum_time_step.base_value > self.maximum_time_step.base_value:
             raise ValueError("Minimum time step exceeds maximum time step.")
+        if not isinstance(self.adaptive, bool):
+            raise TypeError("adaptive must be a boolean.")
         if self.adaptive and (self.minimum_time_step is None or self.maximum_time_step is None):
             raise ValueError("Adaptive stepping requires explicit minimum and maximum time steps.")
         tolerance = self.absolute_temperature_tolerance
@@ -182,7 +184,7 @@ class ThermalTimeControl:
                 or not math.isfinite(tolerance.base_value) or tolerance.base_value <= 0.0):
             raise ValueError("Absolute temperature tolerance must be a finite positive temperature difference in kelvin (K).")
         relative = float(self.relative_temperature_tolerance)
-        if not math.isfinite(relative) or relative < 0.0:
+        if not math.isfinite(relative) or relative < 0.0 or relative > 1.0:
             raise ValueError("Relative temperature tolerance must be finite and non-negative.")
         if tolerance is None and relative <= 0.0:
             raise ValueError("At least one adaptive temperature tolerance must be positive.")
