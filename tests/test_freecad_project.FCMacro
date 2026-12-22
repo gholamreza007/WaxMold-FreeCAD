@@ -1,0 +1,71 @@
+# FreeCAD runtime test for native WaxMold project persistence.
+# Run from FreeCAD's Python console or Macro menu in FreeCAD 1.0.x.
+import os
+import sys
+import tempfile
+
+import FreeCAD as App
+
+repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+module_dir = os.path.join(repo_root, "Mod", "WaxMold")
+if module_dir not in sys.path:
+    sys.path.insert(0, module_dir)
+
+from WaxMold.freecad_project import (
+    create_project, add_project_object, validate_document, read_project,
+    update_project_metadata, remove_project_object,
+)
+
+
+def check(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+doc = App.newDocument("WaxMoldProjectPersistenceTest")
+path = os.path.join(tempfile.gettempdir(), "WaxMold_ProjectPersistence_Test.FCStd")
+try:
+    root = create_project(doc, "Investment Casting Validation",
+                          metadata={"customer": "test", "units": "SI"})
+    material = add_project_object(
+        doc, "material", {"grade": "Test Alloy", "density": {"value": 7800, "unit": "kg/m3"}},
+        label="Test Alloy")
+    process = add_project_object(
+        doc, "wax_process", {"injection_pressure": {"value": 5, "unit": "bar"}},
+        links=[material.ObjectId], label="Wax Process")
+    check(validate_document(doc), "New FreeCAD project must validate")
+    model = read_project(doc)
+    check(model.name == "Investment Casting Validation", "Project name must round-trip")
+    check(len(model.objects) == 2, "Both engineering objects must be reconstructed")
+    check(model.objects[process.ObjectId].links == [material.ObjectId],
+          "Domain links must be reconstructed from native FreeCAD links")
+
+    update_project_metadata(doc, {"customer": "updated", "units": "SI"})
+    check(read_project(doc).metadata["customer"] == "updated",
+          "Project metadata update must persist in document properties")
+
+    doc.recompute()
+    doc.saveAs(path)
+    saved_name = doc.Name
+    App.closeDocument(saved_name)
+    reopened = App.openDocument(path)
+    check(validate_document(reopened), "Saved FCStd project must reopen and validate")
+    reopened_model = read_project(reopened)
+    check(reopened_model.metadata["customer"] == "updated",
+          "Project metadata must survive FCStd save/reopen")
+    check(len(reopened_model.objects) == 2,
+          "Engineering objects must survive FCStd save/reopen")
+    reopened_process = reopened_model.objects[process.ObjectId]
+    check(reopened_process.links == [material.ObjectId],
+          "Native dependencies must survive FCStd save/reopen")
+
+    remove_project_object(reopened, process.ObjectId)
+    check(len(read_project(reopened).objects) == 1,
+          "Unreferenced engineering object must be removable")
+    App.closeDocument(reopened.Name)
+    print("PASS: WaxMold FreeCAD project persistence integration test")
+finally:
+    if App.ActiveDocument is not None and App.ActiveDocument.Name == "WaxMoldProjectPersistenceTest":
+        App.closeDocument(App.ActiveDocument.Name)
+    if os.path.exists(path):
+        os.remove(path)
