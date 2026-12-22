@@ -48,6 +48,9 @@ class MeshQualityMetrics:
     minimum_orthogonal_quality: float = None
     minimum_element_quality: float = None
     maximum_element_quality: float = None
+    minimum_gmsh_sicn: float = None
+    boundary_face_count: int = 0
+    nonmanifold_face_count: int = 0
     inverted_element_count: int = 0
     degenerate_element_count: int = 0
     duplicate_element_count: int = 0
@@ -64,7 +67,7 @@ class MeshQualityMetrics:
             if value is not None and not math.isfinite(float(value)):
                 raise ValueError(name + " must be finite when supplied.")
         for name in ("minimum_orthogonal_quality",
-                     "minimum_element_quality", "maximum_element_quality", "minimum_gmsh_sicn"):
+                     "minimum_element_quality", "maximum_element_quality"):
             value = getattr(self, name)
             if value is not None and not 0.0 <= value <= 1.0:
                 raise ValueError(name + " must be in [0, 1].")
