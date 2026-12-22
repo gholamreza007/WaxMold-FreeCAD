@@ -1,0 +1,69 @@
+"""Tests for end-to-end regional CAD/MSH surface deviation audit."""
+import os,sys,tempfile,unittest
+ROOT=os.path.abspath(os.path.join(os.path.dirname(__file__),"..","Mod","WaxMold"))
+if ROOT not in sys.path: sys.path.insert(0,ROOT)
+from WaxMold.cavity_region_surface_audit import audit_cavity_region_surfaces_from_msh
+
+MSH="""$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$PhysicalNames
+1
+2 11 "Cavity Boundary"
+$EndPhysicalNames
+$Nodes
+3
+1 0 0 0
+2 1 0 0
+3 0 1 0
+$EndNodes
+$Elements
+1
+101 2 2 11 31 1 2 3
+$EndElements
+"""
+class Vector:
+    def __init__(self,*v): self.v=v
+    def __getitem__(self,i): return self.v[i]
+class Shape:
+    def __init__(self,shift=0): self.shift=shift
+    def isNull(self): return False
+    def isValid(self): return True
+    def tessellate(self,deflection):
+        return ([Vector(0,0,self.shift),Vector(1,0,self.shift),Vector(0,1,self.shift)],[(0,1,2)])
+class Obj:
+    def __init__(self,shape): self.Shape=shape
+class Doc:
+    def __init__(self,shape): self.obj=Obj(shape)
+    def getObject(self,name): return self.obj if name=="Cavity" else None
+class RegionalSurfaceAuditTests(unittest.TestCase):
+    def fixture(self,payload=MSH):
+        f=tempfile.NamedTemporaryFile("w",encoding="ascii",delete=False); f.write(payload); f.close()
+        self.addCleanup(lambda: os.path.exists(f.name) and os.unlink(f.name)); return f.name
+    def run_audit(self,path,doc=None,limit=1e-9,checksum=None,mapping=None):
+        return audit_cavity_region_surfaces_from_msh(path,doc or Doc(Shape()),
+            mapping or {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity"},
+            "mm",limit,0.01,expected_mesh_checksum_sha256=checksum)
+    def test_exact_surface_match_and_mm_to_m_conversion(self):
+        result=self.run_audit(self.fixture())
+        self.assertEqual(result["status"],"all_regions_within_sampled_surface_deviation")
+        self.assertEqual(result["regions"][0]["mesh_triangle_count"],1)
+        self.assertAlmostEqual(result["regions"][0]["sampled_maximum_deviation_m"],0.0)
+    def test_detects_surface_offset(self):
+        result=self.run_audit(self.fixture(),Doc(Shape(0.01)),limit=1e-4)
+        self.assertEqual(result["status"],"surface_deviation_exceeded")
+        self.assertAlmostEqual(result["regions"][0]["sampled_maximum_deviation_m"],0.01)
+    def test_requires_named_surface_mapping_and_group(self):
+        with self.assertRaisesRegex(ValueError,"mapping is required"):
+            self.run_audit(self.fixture(),mapping={})
+        with self.assertRaisesRegex(ValueError,"group is missing"):
+            self.run_audit(self.fixture(),mapping={"Missing":"cavity-1"})
+    def test_checks_mesh_checksum(self):
+        with self.assertRaisesRegex(ValueError,"checksum"): self.run_audit(self.fixture(),checksum="0"*64)
+    def test_rejects_missing_cad_object(self):
+        class Empty:
+            def getObject(self,name): return None
+        with self.assertRaisesRegex(ValueError,"not found"): self.run_audit(self.fixture(),Empty())
+    def test_rejects_invalid_tessellation_tolerance(self):
+        with self.assertRaises(ValueError): self.run_audit(self.fixture(),limit=-1)
+if __name__=="__main__": unittest.main()
