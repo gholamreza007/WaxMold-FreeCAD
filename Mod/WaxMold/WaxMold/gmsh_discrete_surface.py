@@ -217,19 +217,19 @@ class GmshDiscreteSurfaceAdapter:
             raise RuntimeError("Gmsh returned an invalid discrete surface entity tag.")
 
         nodes_inserted = False
-        elements_inserted = False
+        elements_started = False
         try:
             gmsh.model.mesh.addNodes(
                 2, actual_entity_tag, list(node_tags), flat_coordinates)
             nodes_inserted = True
+            elements_started = True
             gmsh.model.mesh.addElementsByType(
                 actual_entity_tag, self.TRIANGLE_3, list(element_tags),
                 flat_connectivity)
-            elements_inserted = True
         except Exception as insertion_error:
             # Gmsh's model is stateful. Do not leave a partial entity behind.
             cleanup_errors = []
-            if elements_inserted:
+            if elements_started:
                 try:
                     gmsh.model.mesh.removeElements(
                         2, actual_entity_tag, list(element_tags))
