@@ -157,13 +157,32 @@ class ThermalAnalysisPreparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Unsupported thermal solver preferences"):
             self.prepare(solver_preferences={"invented_option":1})
 
-    def test_rejects_adaptive_time_stepping_not_supported_by_solver(self):
+    def test_adaptive_time_stepping_is_prepared_and_executed(self):
         base=self.request.to_dict()
-        base["time_control"]["adaptive"]=True
-        base["time_control"]["minimum_time_step"]=Quantity(0.01,"s").to_dict()
-        base["time_control"]["maximum_time_step"]=Quantity(0.1,"s").to_dict()
+        base["time_control"].update({
+            "adaptive":True,
+            "minimum_time_step":Quantity(0.01,"s").to_dict(),
+            "maximum_time_step":Quantity(0.1,"s").to_dict(),
+            "absolute_temperature_tolerance":Quantity(0.01,"K").to_dict(),
+            "relative_temperature_tolerance":0.0})
         request=TransientThermalAnalysisRequest.from_dict(base)
-        with self.assertRaisesRegex(NotImplementedError,"Adaptive time stepping"):
+        prepared=prepare_transient_thermal_analysis_from_msh(
+            request,self.path,self.volume_map,self.surface_map,
+            self.enthalpy,self.conductivity)
+        self.assertEqual(prepared.audit["time_stepping"],"adaptive")
+        result=prepared.solve()
+        self.assertTrue(result["adaptive_time_stepping"])
+        self.assertAlmostEqual(result["snapshots"][-1]["time_s"],1.0)
+        self.assertGreater(result["accepted_steps"],0)
+
+    def test_undefined_contact_is_rejected_before_solver_construction(self):
+        base=self.request.to_dict()
+        contact=base["contact_interfaces"][0]
+        contact["conductance"]=None
+        contact["conductance_model_id"]=""
+        contact["contact_mode"]="undefined"
+        request=TransientThermalAnalysisRequest.from_dict(base)
+        with self.assertRaisesRegex(ValueError,"is undefined"):
             prepare_transient_thermal_analysis_from_msh(
                 request,self.path,self.volume_map,self.surface_map,
                 self.enthalpy,self.conductivity)
