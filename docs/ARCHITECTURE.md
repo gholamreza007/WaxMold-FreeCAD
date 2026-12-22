@@ -480,3 +480,8 @@ This external-surface comparison is distinct from the internal repair-shell conf
 
 `gmsh_model_session.py` provides a context manager that creates a uniquely named temporary Gmsh model without clearing models already present in the process. On exit it removes only its own model and restores the previously active model. It initializes/finalizes Gmsh only when it owns that lifecycle, and setup rollback is attempted if model creation fails. Gmsh remains process-global and is not thread-safe; callers must serialize concurrent access. The manager has fake-API lifecycle tests, but no live Gmsh runtime test has yet been performed.
 
+
+
+### Independent whole-mesh post-repair audit
+
+`mesh_whole_audit.py` compares the source and merged tetrahedral meshes independently of the remesher report. It checks every linear tetrahedron for signed orientation, volume against the explicitly supplied minimum, and edge-length/minimum-altitude aspect ratio when a threshold is configured. It compares retained element connectivity and common-node coordinates, verifies that the global boundary triangle set is unchanged, and detects duplicate tetrahedra and nonmanifold faces. Pre-existing inverted, degenerate, poor-aspect-ratio, duplicate and nonmanifold findings are reported separately from newly introduced findings; they are not silently attributed to the repair. The native stitcher now runs this audit before writing its temporary output and refuses publication if the repair introduces defects or changes the global boundary. The audit is currently restricted to linear tetrahedra and does not replace curved-element Jacobian analysis, field transfer, or a solver-level verification.
