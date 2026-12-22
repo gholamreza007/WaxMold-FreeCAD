@@ -53,6 +53,22 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
     groups = data.get("groups") if isinstance(data,dict) else None
     if not isinstance(groups,dict) or not groups:
         raise ValueError("MSH reader returned no named surface groups.")
+    connectivity = (connectivity_reader or GmshMshConnectivityReader())(path)
+    region_metadata = (region_reader or GmshMshRegionReader())(path)
+    if set(connectivity) != set(region_metadata):
+        raise ValueError("MSH tetrahedron connectivity and volume-region metadata disagree.")
+    face_owners = {}
+    for element_tag, cell in connectivity.items():
+        if len(cell) != 4:
+            raise NotImplementedError("Surface ownership validation currently requires linear tetrahedra.")
+        names = tuple(region_metadata[element_tag].get("physical_names", ()))
+        mapped = {physical_volume_to_cad_region[name] for name in names if name in physical_volume_to_cad_region}
+        if len(mapped) != 1:
+            raise ValueError("Every tetrahedron must map to exactly one declared CAD volume region.")
+        region_id = next(iter(mapped))
+        for face_index in range(4):
+            face = tuple(sorted(cell[index] for index in range(4) if index != face_index))
+            face_owners.setdefault(face, []).append((element_tag, region_id))
     mesh_triangles = {region:[] for region in cad_region_to_object}
     used_element_tags = {}
     for physical_name, region_id in physical_surface_to_cad_region.items():
@@ -71,6 +87,9 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
             nodes = tuple(item.get("nodes",()))
             if len(nodes)!=3 or len(set(nodes))!=3 or any(n not in coordinates for n in nodes):
                 raise ValueError("MSH surface triangle has invalid or missing node references.")
+            owners = face_owners.get(tuple(sorted(nodes)), ())
+            if len(owners) != 1 or owners[0][1] != region_id:
+                raise ValueError("Named cavity surface triangle must be an external face of exactly one tetrahedron in its mapped CAD region.")
             mesh_triangles[region_id].append(tuple(tuple(float(v) for v in coordinates[n]) for n in nodes))
     reports=[]
     for region_id in sorted(cad_region_to_object):
