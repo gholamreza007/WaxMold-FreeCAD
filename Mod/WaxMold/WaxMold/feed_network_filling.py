@@ -24,6 +24,7 @@ class FeedNetworkFillingResult:
     segment_front_positions_m: dict
     segment_flows_m3_s: dict
     node_pressures_Pa: dict
+    segment_reynolds_numbers: dict
     inlet_volume_m3: float
     vented_volume_m3: float
     filled_volume_m3: float
@@ -31,6 +32,7 @@ class FeedNetworkFillingResult:
     time_history: tuple
     warnings: tuple
     assumptions: tuple
+    provenance: dict
 
     def to_dict(self):
         return {
@@ -41,6 +43,7 @@ class FeedNetworkFillingResult:
             "segment_front_positions_m": dict(self.segment_front_positions_m),
             "segment_flows_m3_s": dict(self.segment_flows_m3_s),
             "node_pressures_Pa": dict(self.node_pressures_Pa),
+            "segment_reynolds_numbers": dict(self.segment_reynolds_numbers),
             "inlet_volume_m3": self.inlet_volume_m3,
             "vented_volume_m3": self.vented_volume_m3,
             "filled_volume_m3": self.filled_volume_m3,
@@ -48,6 +51,7 @@ class FeedNetworkFillingResult:
             "time_history": [dict(item) for item in self.time_history],
             "warnings": list(self.warnings),
             "assumptions": list(self.assumptions),
+            "provenance": dict(self.provenance),
             "evidence": "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd",
         }
 
@@ -269,6 +273,7 @@ def simulate_feed_network_filling(
     history = []
     last_pressures = dict(inlets)
     last_flows = {}
+    last_reynolds = {}
     steps = 0
 
     while len(filled) < len(network.segments):
@@ -299,6 +304,14 @@ def simulate_feed_network_filling(
                     "Reverse flow detected in already filled directed segment {!r}.".format(
                         network.segments[sid].name))
         front_flows = {sid: flows[sid] for sid in active}
+        current_reynolds = {
+            sid: reynolds_factors[sid] * abs(flows[sid]) for sid in flows}
+        if any(value >= 2000.0 for value in current_reynolds.values()):
+            offending = sorted(
+                sid for sid, value in current_reynolds.items() if value >= 2000.0)
+            raise ValueError(
+                "Laminar filling model is invalid at Reynolds number >= 2000 "
+                "for segment(s): " + ", ".join(offending))
         if any(not math.isfinite(q) or q <= 0 for q in front_flows.values()):
             raise RuntimeError(
                 "One or more active wax fronts have no positive advancing flow.")
@@ -358,6 +371,7 @@ def simulate_feed_network_filling(
             raise RuntimeError("Cumulative wax-volume conservation failed.")
         last_pressures = pressures
         last_flows = flows
+        last_reynolds = current_reynolds
         history.append({
             "time_s": time_s,
             "time_step_s": dt,
@@ -373,6 +387,7 @@ def simulate_feed_network_filling(
                 for sid in fractions},
             "node_pressures_Pa": dict(pressures),
             "segment_flows_m3_s": dict(flows),
+            "segment_reynolds_numbers": dict(current_reynolds),
             "newly_filled_segments": list(newly_filled),
         })
 
