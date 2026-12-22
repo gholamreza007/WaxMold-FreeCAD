@@ -274,3 +274,6 @@ Mesh-adapter tests cover geometry reference validity, required fluid/inlet/outle
 
 
 Gmsh backend tests use an API test double to verify the generation call sequence, physical-region resolution, entity-tag validation, mesh output artifact metadata/checksum, element counts and quality sampling, session ownership/finalization, overwrite protection, and explicit rejection of unsupported boundary-layer requests. These tests validate adapter behavior, not compatibility with a live installed Gmsh build or a real STEP model. A live Gmsh/FreeCAD integration test remains required.
+
+
+FreeCAD/Gmsh resolver tests use mock B-rep and OCC signatures to verify unique matching, ambiguity rejection, missing-object handling and positive explicit tolerance. These tests do not run FreeCAD or Gmsh; STEP import tolerance, OCC healing and real B-rep matching require a live integration test on representative parts.
