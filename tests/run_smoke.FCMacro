@@ -30,7 +30,7 @@ from WaxMold.undercut_analysis import (
     propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
 from WaxMold.mold_blank import create_two_plate_blank
-from WaxMold.multi_piece_mold import _make_stock_local
+from WaxMold.multi_piece_mold import (_make_stock_local, _orient_stock_to_world)
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
@@ -119,6 +119,28 @@ try:
         "custom", stock_bounds, custom_stock=custom_stock_obj)
     check(custom_stock_shape.isValid() and len(custom_stock_shape.Solids) == 1,
           "User-supplied custom stock must be accepted as one valid solid")
+    # Custom stock is already positioned in world coordinates and must not be
+    # rotated when the selected pull direction is not world +Z.
+    custom_world = Part.makeBox(80.0, 50.0, 70.0,
+                                App.Vector(100.0, -40.0, 15.0))
+    custom_world_obj = doc.addObject("Part::Feature", "TestOffsetCustomStock")
+    custom_world_obj.Shape = custom_world
+    custom_local = _make_stock_local(
+        "custom", stock_bounds, custom_stock=custom_world_obj)
+    oblique_rotation = App.Rotation(App.Vector(0, 0, 1),
+                                    App.Vector(1, 2, 3))
+    custom_placed = _orient_stock_to_world(
+        custom_local, "custom", oblique_rotation)
+    check(custom_placed.BoundBox == custom_world.BoundBox and
+          abs(custom_placed.Volume - custom_world.Volume) < 1e-7,
+          "Custom stock world placement must remain unchanged for oblique pull directions")
+    generated_local = Part.makeBox(10.0, 20.0, 30.0)
+    generated_world = _orient_stock_to_world(
+        generated_local, "rectangular", oblique_rotation)
+    check(generated_world.isValid() and
+          abs(generated_world.Volume - generated_local.Volume) < 1e-7 and
+          generated_world.BoundBox != generated_local.BoundBox,
+          "Generated stock must rotate from pull-aligned local frame to world frame")
 
     # Pairwise hardware checker: overlapping components must be reported,
     # and a required clearance larger than the measured gap must be flagged.
