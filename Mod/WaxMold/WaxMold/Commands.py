@@ -5036,7 +5036,7 @@ class AssessBoltedPlateLimitStatesCommand:
                 "Net-section stress: {:.3f} MPa".format(
                     result["net_section"]["net_section_stress_mpa"]),
                 "Net-section yield utilization: {:.3f}".format(
-                    result["net_section"]["yield_utilization"]),
+                    result["net_section"]["gross_section_yield_utilization"]),
                 "Net-section rupture screening utilization: {:.3f}".format(
                     result["net_section"]["rupture_screen_utilization"]),
                 "Maximum bearing utilization: {:.3f}".format(
