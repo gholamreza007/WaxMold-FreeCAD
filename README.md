@@ -31,7 +31,7 @@ Typical locations:
 Wax shrinkage and alloy casting shrinkage are separate sequential stages. The helper calculates the combined tooling factor from two independently entered percentages; the geometry scaling helper applies a uniform scale about a chosen centre. No material defaults are assumed. Values must be calibrated for the actual wax, alloy, process and foundry.
 
 ## Engineering limitations
-Core-action metadata and cylindrical feed-component helpers remain planning/geometry primitives; they do not yet solve feed sizing, wax flow, venting, ejection, cooling, mold-base hardware or complete moving-part collision. The workbench does not replace Moldflow or casting-process validation.
+Core-action metadata and feed-component helpers remain early engineering tools. A limited steady 1-D Newtonian laminar pressure-flow screening solver is available for connected feed networks, but 3-D transient wax filling, venting/air displacement, ejection, cooling, mold-base hardware and complete moving-part collision are not yet solved. The workbench does not replace Moldflow or casting-process validation.
 
 ## Testing
 A one-run FreeCAD integration macro is provided at [tests/run_smoke.FCMacro](tests/run_smoke.FCMacro). GitHub Actions checks Python syntax only; it does not execute FreeCAD or validate OpenCascade Boolean operations. Runtime geometry tests must be run in FreeCAD 1.0.x before relying on generated tooling.
@@ -111,17 +111,17 @@ WaxMold now includes `WaxProcessRecipe` and `ProcessParameter` for traceable wax
 
 ### Parametric wax-feed network (geometry contract)
 
-The new WaxMold.feed_network module models branched sprue/runner/gate/vent networks with explicit coordinate units, 3D polylines, constant or variable circular/rectangular/trapezoidal cross-sections, geometric volume accounting and connectivity diagnostics. Feed networks persist in FreeCAD projects and can link to material records. The reported volumes and hydraulic diameters are geometric screening quantities only; no mold-filling or pressure-drop simulation is claimed.
+The new WaxMold.feed_network module models branched sprue/runner/gate/vent networks with explicit coordinate units, 3D polylines, constant or variable circular/rectangular/trapezoidal cross-sections, geometric volume accounting and connectivity diagnostics. Feed networks persist in FreeCAD projects and can link to material records. The reported volumes and hydraulic diameters are geometric quantities. The separate `WaxMold.feed_network_flow` module now solves steady 1-D Newtonian laminar pressure-flow networks with junction pressure balance. It is a screening model, not transient 3-D mold filling.
 
 
 ### Wax rheology data
 
-WaxMold now has traceable rheology datasets for Newtonian temperature curves and apparent-viscosity surfaces over temperature and shear rate. Data points preserve source, status and optional uncertainty. Interpolation is bounded by supplied measurements; extrapolation is rejected. This is a material-data and interpolation contract, not a mold-filling solver.
+WaxMold now has traceable rheology datasets for Newtonian temperature curves and apparent-viscosity surfaces over temperature and shear rate. Data points preserve source, status and optional uncertainty. Interpolation is bounded by supplied measurements; extrapolation is rejected. This is a material-data and interpolation contract. The current 1-D hydraulic solver uses only the Newtonian temperature-curve model; apparent-viscosity surfaces are not yet coupled to a nonlinear network solver.
 
 
 ### Wax-flow analysis request contract
 
-A solver-neutral request model now connects the feed network, wax material, rheology data and process recipe. It validates mesh sizing, inlet/outlet/wall boundary conditions, units and geometry tags, and persists with native dependencies in .FCStd. No mesh generation or flow solver is claimed yet; this contract prepares the external/embedded CAE adapter layer.
+A solver-neutral request model now connects the feed network, wax material, rheology data and process recipe. It validates mesh sizing, inlet/outlet/wall boundary conditions, units and geometry tags, and persists with native dependencies in .FCStd. The request contract still prepares the external/embedded CAE adapter layer. A separate limited 1-D hydraulic network solver is implemented; the request contract is not yet wired to transient 3-D flow simulation.
 
 
 ### Transient thermal conduction prototype
