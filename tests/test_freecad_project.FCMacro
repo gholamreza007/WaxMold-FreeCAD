@@ -14,7 +14,11 @@ if module_dir not in sys.path:
 from WaxMold.freecad_project import (
     create_project, add_project_object, validate_document, read_project,
     update_project_metadata, remove_project_object,
+    add_material_to_project, read_material_from_project,
 )
+from WaxMold.units import Quantity
+from WaxMold.engineering_data import DataStatus, MaterialProperty, MaterialRecord
+from WaxMold.material_library import MaterialLibraryEntry
 
 
 def check(condition, message):
@@ -27,9 +31,17 @@ path = os.path.join(tempfile.gettempdir(), "WaxMold_ProjectPersistence_Test.FCSt
 try:
     root = create_project(doc, "Investment Casting Validation",
                           metadata={"customer": "test", "units": "SI"})
-    material = add_project_object(
-        doc, "material", {"grade": "Test Alloy", "density": {"value": 7800, "unit": "kg/m3"}},
-        label="Test Alloy")
+    density = MaterialProperty(
+        "density", Quantity(7800, "kg/m3"),
+        "Integration-test supplied data", DataStatus.USER_ENTERED,
+        material_grade="Test Alloy")
+    record = MaterialRecord(
+        "Test Alloy", "alloy", properties={"density": density}, grade="Test Alloy")
+    library_entry = MaterialLibraryEntry(record=record)
+    material = add_material_to_project(doc, library_entry)
+    restored_material = read_material_from_project(doc, material.ObjectId)
+    check(restored_material.record.properties["density"].value.to("kg/m3").value == 7800,
+          "Typed material properties must round-trip through the project adapter")
     process = add_project_object(
         doc, "wax_process", {"injection_pressure": {"value": 5, "unit": "bar"}},
         links=[material.ObjectId], label="Wax Process")
