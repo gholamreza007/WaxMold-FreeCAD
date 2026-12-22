@@ -21,6 +21,17 @@ class RegionRole(str, Enum):
     INTERNAL_INTERFACE = "internal_interface"
 
 
+def physical_region_dimension(role):
+    """Return the CAD entity dimension required by a physical-region role."""
+    role = role if isinstance(role, RegionRole) else RegionRole(role)
+    if role == RegionRole.FLUID_VOLUME:
+        return 3
+    if role in (RegionRole.INLET, RegionRole.OUTLET, RegionRole.WALL,
+                RegionRole.INTERNAL_INTERFACE):
+        return 2
+    raise ValueError("Unsupported physical region role: " + str(role))
+
+
 class GeometryEntityKind(str, Enum):
     OBJECT = "object"
     FACE = "face"
