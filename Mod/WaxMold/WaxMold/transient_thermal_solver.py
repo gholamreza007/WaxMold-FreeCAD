@@ -223,15 +223,43 @@ class TransientThermalSolver:
         return math.fsum(self.node_mass[i] * self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value
                          for i, t in enumerate(temperatures))
 
-    def _boundary_power(self, temperatures):
-        total = 0.0
+    def _discrete_energy_balance(self, old, new, dt, fixed):
+        """Evaluate the backward-Euler energy balance, including Dirichlet reactions."""
+        conduction = self._assemble_conduction(new)
+        boundary_matrix = [dict(row) for row in conduction]
+        boundary_rhs = [0.0] * len(self.node_tags)
+        self._assemble_boundary(boundary_matrix, boundary_rhs)
+        old_h = [self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value for t in old]
+        new_h = [self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value for t in new]
+        residual = []
+        for i in range(len(self.node_tags)):
+            spatial = math.fsum(value * new[column] for column, value in boundary_matrix[i].items())
+            residual.append(self.node_mass[i] * (new_h[i] - old_h[i]) / dt
+                            + spatial - boundary_rhs[i])
+        flux_power = 0.0
+        convection_power = 0.0
         for face, area, condition in self.boundaries:
-            face_t = math.fsum(temperatures[self.index[n]] for n in face) / 3.0
+            face_t = math.fsum(new[self.index[n]] for n in face) / 3.0
             if condition.kind == ThermalBoundaryKind.HEAT_FLUX:
-                total += condition.heat_flux.base_value * area
+                flux_power += condition.heat_flux.base_value * area
             elif condition.kind == ThermalBoundaryKind.CONVECTION:
-                total += condition.heat_transfer_coefficient.base_value * area * (condition.ambient_temperature.base_value - face_t)
-        return total
+                convection_power += condition.heat_transfer_coefficient.base_value * area * (
+                    condition.ambient_temperature.base_value - face_t)
+        # The eliminated Dirichlet equations carry the heat supplied/removed by
+        # the temperature reservoir. Free-node residuals should be solver-level zero.
+        dirichlet_power = -math.fsum(residual[i] for i in fixed)
+        external_power = flux_power + convection_power + dirichlet_power
+        stored_change = math.fsum(self.node_mass[i] * (new_h[i] - old_h[i])
+                                  for i in range(len(self.node_tags)))
+        balance_error = stored_change - external_power * dt
+        free_residual = max((abs(residual[i]) for i in range(len(residual)) if i not in fixed), default=0.0)
+        return {"stored_energy_change_J": stored_change,
+                "heat_flux_energy_J": flux_power * dt,
+                "convection_energy_J": convection_power * dt,
+                "fixed_temperature_energy_J": dirichlet_power * dt,
+                "boundary_energy_J": external_power * dt,
+                "balance_error_J": balance_error,
+                "maximum_free_equation_residual_W": free_residual}
 
     def solve(self, end_time, time_step, output_interval=None):
         end_time = end_time.base_value if isinstance(end_time, Quantity) else float(end_time)
@@ -262,7 +290,6 @@ class TransientThermalSolver:
             dt = min(time_step, end_time - time)
             old = list(temperatures)
             old_energy = self._total_enthalpy(old)
-            old_power = self._boundary_power(old)
             iterate = list(old)
             total_cg_iterations = 0
             for nonlinear_iteration in range(1, self.nonlinear_max_iterations + 1):
@@ -291,12 +318,9 @@ class TransientThermalSolver:
             temperatures = iterate
             time += dt
             new_energy = self._total_enthalpy(temperatures)
-            new_power = self._boundary_power(temperatures)
-            boundary_energy = 0.5 * (old_power + new_power) * dt
-            balance_error = (new_energy - old_energy) - boundary_energy
+            balance = self._discrete_energy_balance(old, temperatures, dt, fixed)
             energy_history.append({"time_s": time, "stored_enthalpy_J": new_energy,
-                                   "boundary_energy_J": boundary_energy,
-                                   "balance_error_J": balance_error,
+                                   **balance,
                                    "picard_iterations": nonlinear_iteration,
                                    "cg_iterations": total_cg_iterations, "cg_residual": residual})
             step_count += 1
