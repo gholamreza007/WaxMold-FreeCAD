@@ -82,6 +82,17 @@ class NodalL2ProjectionTests(unittest.TestCase):
             project_nodal_l2(field, [7], source_nodes, source_elements,
                              target_nodes, target_elements, constrained_node_tags=[1,2,5])
 
+    def test_rejects_positive_volume_overlap_in_source_region(self):
+        elements = {10:(1,2,3,4), 11:(1,2,3,4)}
+        with self.assertRaisesRegex(ValueError, "Source repair region contains"):
+            project_nodal_l2(self.dataset(), [5], self.nodes, elements,
+                             self.targets, self.refined, constrained_node_tags=[1,2,3,4])
+
+    def test_rejects_positive_volume_overlap_in_target_region(self):
+        targets = {20:self.refined[20], 21:self.refined[20]}
+        with self.assertRaisesRegex(ValueError, "Target repair region contains"):
+            project_nodal_l2(self.dataset(), [5], self.nodes, self.elements,
+                             self.targets, targets, constrained_node_tags=[1,2,3,4])
     def test_rejects_quadratic_target_cells(self):
         with self.assertRaisesRegex(ValueError, "linear four-node"):
             project_nodal_l2(self.dataset(), [5], self.nodes, self.elements,
