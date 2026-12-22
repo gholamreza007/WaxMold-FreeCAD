@@ -91,3 +91,6 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 
 The shared core also includes a versioned project data model with stable IDs, object revisions, JSON serialization and reference-integrity checks, plus unit definitions for common casting and thermal calculations. Project persistence inside FreeCAD documents and automatic schema migration are still planned.
+
+
+The first FreeCAD persistence adapter is available in `WaxMold.freecad_project`. It stores versioned project metadata and engineering objects as native FreeCAD document objects, including persistent IDs and dependency links. The integration macro is `tests/test_freecad_project.FCMacro`; it must be run inside FreeCAD to verify actual FCStd save/reopen behaviour.
