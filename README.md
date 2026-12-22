@@ -111,7 +111,7 @@ WaxMold now includes `WaxProcessRecipe` and `ProcessParameter` for traceable wax
 
 ### Parametric wax-feed network (geometry contract)
 
-The new WaxMold.feed_network module models branched sprue/runner/gate/vent networks with explicit coordinate units, 3D polylines, constant or variable circular/rectangular/trapezoidal cross-sections, geometric volume accounting and connectivity diagnostics. Feed networks persist in FreeCAD projects and can link to material records. The reported volumes and hydraulic diameters are geometric quantities. The separate `WaxMold.feed_network_flow` module now solves steady 1-D Newtonian laminar pressure-flow networks with junction pressure balance. It is a screening model, not transient 3-D mold filling.
+The new WaxMold.feed_network module models branched sprue/runner/gate/vent networks with explicit coordinate units, 3D polylines, constant or variable circular/rectangular/trapezoidal cross-sections, geometric volume accounting and connectivity diagnostics. Feed networks persist in FreeCAD projects and can link to material records. The reported volumes and hydraulic diameters are geometric quantities. The separate `WaxMold.feed_network_flow` module now solves steady 1-D Newtonian laminar pressure-flow networks with junction pressure balance. It is a screening model, not transient 3-D mold filling. The `WaxMold.feed_network_thermal` module additionally transports sensible/latent enthalpy through a fully filled steady network using adaptive axial integration and mass-weighted junction mixing. This is not a moving-front or conjugate mold/wax simulation.
 
 
 ### Wax rheology data
