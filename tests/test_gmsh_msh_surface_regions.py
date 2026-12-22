@@ -180,12 +180,13 @@ class GmshSurfaceRegionTests(unittest.TestCase):
         self.assertAlmostEqual(result[0]["conductance"].base_value,250.0)
 
     def test_coordinate_unit_conversion_is_applied(self):
-        data=self.load()
+        data=self.load(MSH22.replace("7 0 1 0","7 0 1 0.000005"))
         interface=self.interface(1e-8)
-        result=resolve_contact_surface_pairs(
-            data,[interface],
-            {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},"mm")
+        mapping={"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"}
+        result=resolve_contact_surface_pairs(data,[interface],mapping,"mm")
         self.assertEqual(len(result),1)
+        with self.assertRaisesRegex(ValueError,"exactly one coincident"):
+            resolve_contact_surface_pairs(data,[interface],mapping,"m")
 
     def test_rejects_noncoincident_contact_triangles(self):
         data=self.load(MSH22.replace("7 0 1 0","7 0 1 0.01"))
