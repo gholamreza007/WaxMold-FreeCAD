@@ -108,6 +108,14 @@ class GasVentingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unique"):
             solve([path, path])
 
+    def test_gas_laminar_validity_gate_and_reynolds_diagnostics(self):
+        path = VentPath("main", (duct(100, 2),))
+        result = solve([path], q=1e-5)
+        self.assertGreater(result.path_reynolds_numbers["main"][0], 0.0)
+        self.assertLess(result.path_reynolds_numbers["main"][0], 2000.0)
+        with self.assertRaisesRegex(ValueError, "Reynolds number >= 2000"):
+            solve([path], q=1e-2)
+
     def test_invalid_flow_and_nonconvergence_rejected(self):
         path = VentPath("main", (duct(100, 2),))
         with self.assertRaisesRegex(ValueError, "nonnegative"):
