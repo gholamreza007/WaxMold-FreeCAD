@@ -23,6 +23,18 @@ class ThermalContactConductanceTests(unittest.TestCase):
         ]
         return ThermalContactConductanceModel("contact-01","Verification contact",points)
 
+    def test_json_round_trip_preserves_provenance_and_values(self):
+        model=self.make_model()
+        clone=ThermalContactConductanceModel.from_json(model.to_json())
+        self.assertEqual(clone.to_dict(),model.to_dict())
+        self.assertEqual(clone.conductance_at(Quantity(400,"K")),model.conductance_at(Quantity(400,"K")))
+
+    def test_schema_version_is_checked(self):
+        model=self.make_model().to_dict()
+        model["schema_version"]=999
+        with self.assertRaises(ValueError):
+            ThermalContactConductanceModel.from_dict(model)
+
     def test_interpolates_temperature_dependent_conductance(self):
         model=self.make_model()
         self.assertAlmostEqual(model.conductance_at(Quantity(400,"K")).base_value,300.0)
