@@ -36,6 +36,16 @@ def audit_cavity_region_surfaces_from_msh(msh_path, document,
         raise ValueError("Explicit CAD-region to FreeCAD-object mapping is required.")
     if not isinstance(physical_volume_to_cad_region, dict) or not physical_volume_to_cad_region:
         raise ValueError("Explicit physical-volume to CAD-region mapping is required for surface ownership validation.")
+    for mapping, label in ((physical_surface_to_cad_region, "surface"),
+                          (physical_volume_to_cad_region, "volume")):
+        if any(not isinstance(name, str) or not name.strip() for name in mapping):
+            raise ValueError(label + " physical names must be non-empty strings.")
+        if any(not isinstance(region, str) or not region.strip() for region in mapping.values()):
+            raise ValueError(label + " CAD region IDs must be non-empty strings.")
+    if any(not isinstance(region, str) or not region.strip() for region in cad_region_to_object):
+        raise ValueError("CAD region IDs must be non-empty strings.")
+    if any(not isinstance(ref, str) or not ref.strip() for ref in cad_region_to_object.values()):
+        raise ValueError("FreeCAD object references must be non-empty strings.")
     if set(physical_surface_to_cad_region.values()) != set(cad_region_to_object):
         raise ValueError("Surface mapping must cover exactly the supplied CAD regions.")
     if set(physical_volume_to_cad_region.values()) != set(cad_region_to_object):
