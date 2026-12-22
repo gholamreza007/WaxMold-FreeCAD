@@ -90,6 +90,14 @@ class CavityMeshValidationTests(unittest.TestCase):
             audit_cavity_mesh_volume(
                 0.5, nodes, cells)
 
+    def test_non_integer_node_element_and_connectivity_tags_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Node tag"):
+            audit_cavity_mesh_volume(1.0 / 6.0, {1.5: NODES[1], 2: NODES[2], 3: NODES[3], 4: NODES[4]}, {10: (1, 2, 3, 4)})
+        with self.assertRaisesRegex(ValueError, "Element tag"):
+            audit_cavity_mesh_volume(1.0 / 6.0, NODES, {10.5: (1, 2, 3, 4)})
+        with self.assertRaisesRegex(ValueError, "node tag"):
+            audit_cavity_mesh_volume(1.0 / 6.0, NODES, {10: (1, 2, 3, 4.5)})
+
     def test_tolerances_and_volume_must_be_valid(self):
         for volume in (0.0, -1.0, float("nan"), float("inf")):
             with self.assertRaises(ValueError):
