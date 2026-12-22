@@ -228,6 +228,7 @@ def analyze_flexible_preloaded_joint(
     max_loc = (0.0, 0.0)
     max_sigma_vm = 0.0
     max_sigma_loc = (0.0, 0.0)
+    max_abs_moments = {"Mx": 0.0, "My": 0.0, "Mxy": 0.0}
     max_moments = {"Mx_n": 0.0, "My_n": 0.0, "Mxy_n": 0.0}
     max_moment_loc = (0.0, 0.0)
     for x in x_values:
@@ -249,6 +250,8 @@ def analyze_flexible_preloaded_joint(
             mx_n = -d*(w_xx+nu*w_yy)
             my_n = -d*(w_yy+nu*w_xx)
             mxy_n = -d*(1.0-nu)*w_xy
+            for key, value in (("Mx", mx_n), ("My", my_n), ("Mxy", mxy_n)):
+                max_abs_moments[key] = max(max_abs_moments[key], abs(value))
             if max(abs(mx_n), abs(my_n), abs(mxy_n)) > max(
                     abs(max_moments["Mx_n"]), abs(max_moments["My_n"]),
                     abs(max_moments["Mxy_n"])):
@@ -282,9 +285,7 @@ def analyze_flexible_preloaded_joint(
         "maximum_deflection_location_mm": [max_loc[0]*1000.0, max_loc[1]*1000.0],
         "maximum_surface_von_mises_mpa": max_sigma_vm/1e6,
         "maximum_surface_von_mises_location_mm": [max_sigma_loc[0]*1000.0, max_sigma_loc[1]*1000.0],
-        "maximum_absolute_bending_moments_n_per_m": {
-            "Mx": max(abs(max_moments["Mx_n"]), abs(max_moments["My_n"]), abs(max_moments["Mxy_n"]))
-        },
+        "maximum_absolute_bending_moments_n_per_m": max_abs_moments,
         "bending_moments_at_reported_location_n_per_m": max_moments,
         "bending_moment_location_mm": [max_moment_loc[0]*1000.0, max_moment_loc[1]*1000.0],
         "stress_model": "Kirchhoff-Love surface bending stress from modal curvatures; grid-sampled",
