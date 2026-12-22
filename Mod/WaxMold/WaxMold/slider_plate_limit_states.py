@@ -141,3 +141,113 @@ def create_plate_limit_state_assessment_object(doc, source_assessment, result):
     obj.AssessmentLimitations = result["limitations"]
     doc.recompute()
     return obj
+
+
+def assess_bolted_plate_complete_limit_states(
+        bolt_results, plate_width_mm, plate_thickness_mm, hole_diameter_mm,
+        holes_on_critical_net_section, edge_distance_mm,
+        yield_strength_mpa, ultimate_strength_mpa,
+        block_shear_gross_shear_area_mm2, block_shear_net_shear_area_mm2,
+        block_shear_net_tension_area_mm2,
+        bolt_tensile_stress_area_mm2, bolt_shear_area_mm2,
+        bolt_yield_strength_mpa, bolt_ultimate_strength_mpa,
+        safety_factor=1.5):
+    """Extended screening including block shear, hole Kt and bolt interaction.
+
+    Block-shear areas are explicit user-supplied effective areas from the
+    selected critical path. Bolt tensile/shear areas must reflect the actual
+    thread location and shear plane. The result is not a design-code check.
+    """
+    base = assess_bolted_plate_limit_states(
+        bolt_results, plate_width_mm, plate_thickness_mm, hole_diameter_mm,
+        holes_on_critical_net_section, edge_distance_mm,
+        yield_strength_mpa, ultimate_strength_mpa, safety_factor)
+    agv = _positive(block_shear_gross_shear_area_mm2, "Block shear gross shear area")
+    anv = _positive(block_shear_net_shear_area_mm2, "Block shear net shear area")
+    ant = _positive(block_shear_net_tension_area_mm2, "Block shear net tension area")
+    at = _positive(bolt_tensile_stress_area_mm2, "Bolt tensile stress area")
+    av = _positive(bolt_shear_area_mm2, "Bolt shear area")
+    bolt_fy = _positive(bolt_yield_strength_mpa, "Bolt yield strength")
+    bolt_fu = _positive(bolt_ultimate_strength_mpa, "Bolt ultimate strength")
+    factor = base["material"]["safety_factor"]
+    fy, fu = base["material"]["yield_strength_mpa"], base["material"]["ultimate_strength_mpa"]
+    block_yield_capacity = 0.6 * fy * agv + fu * ant
+    block_rupture_capacity = 0.6 * fu * anv + fu * ant
+    block_capacity = min(block_yield_capacity, block_rupture_capacity) / factor
+    block_demand = sum(float(item["shear_resultant_n"]) for item in bolt_results)
+    block_util = block_demand / block_capacity
+    width, diameter = base["geometry"]["plate_width_mm"], base["geometry"]["hole_diameter_mm"]
+    ratio = diameter / width
+    if ratio >= 0.5:
+        raise ValueError("Central-hole Kt approximation requires hole_diameter / plate_width < 0.5.")
+    kt = 3.0 - 3.14 * ratio + 3.667 * ratio ** 2 - 1.527 * ratio ** 3
+    gross = base["net_section"]["gross_section_stress_mpa"]
+    local_elastic = kt * gross
+    local_yield_util = local_elastic / (fy / factor)
+    bolt_items = []
+    max_bolt_interaction = 0.0
+    for index, item in enumerate(bolt_results):
+        tension = float(item["axial_tension_n"])
+        shear = float(item["shear_resultant_n"])
+        tensile_stress = tension / at
+        shear_stress = shear / av
+        tensile_allowable = bolt_fy / factor
+        shear_allowable = 0.6 * bolt_fy / factor
+        interaction = (tensile_stress / tensile_allowable) ** 2 + (shear_stress / shear_allowable) ** 2
+        max_bolt_interaction = max(max_bolt_interaction, interaction)
+        bolt_items.append({
+            "bolt_index": item.get("bolt_index", index + 1),
+            "tensile_force_n": tension, "shear_force_n": shear,
+            "tensile_stress_mpa": tensile_stress,
+            "shear_stress_mpa": shear_stress,
+            "tensile_allowable_mpa": tensile_allowable,
+            "shear_allowable_mpa": shear_allowable,
+            "quadratic_interaction": interaction,
+            "interaction_pass": interaction <= 1.0
+        })
+    extended_checks = {
+        "block_shear_screen": block_util <= 1.0,
+        "finite_width_hole_elastic_yield_screen": local_yield_util <= 1.0,
+        "bolt_tension_shear_interaction_screen": max_bolt_interaction <= 1.0
+    }
+    checks = dict(base["checks"])
+    checks.update(extended_checks)
+    base.update({
+        "model": "Extended bolted plate and fastener limit-state screening",
+        "block_shear": {
+            "gross_shear_area_mm2": agv, "net_shear_area_mm2": anv,
+            "net_tension_area_mm2": ant,
+            "yield_expression_capacity_n": block_yield_capacity,
+            "rupture_expression_capacity_n": block_rupture_capacity,
+            "design_screen_capacity_n": block_capacity,
+            "total_bolt_shear_demand_n": block_demand,
+            "utilization": block_util
+        },
+        "finite_width_hole_stress_concentration": {
+            "hole_to_width_ratio": ratio, "elastic_stress_concentration_factor": kt,
+            "gross_remote_stress_mpa": gross,
+            "estimated_peak_elastic_stress_mpa": local_elastic,
+            "yield_allowable_mpa": fy / factor,
+            "yield_utilization": local_yield_util,
+            "applicability": "Centered isolated circular hole in a finite-width plate under remote uniaxial tension; not for interacting hole arrays or arbitrary biaxial stress."
+        },
+        "bolt_material": {"tensile_stress_area_mm2": at, "shear_area_mm2": av,
+                          "yield_strength_mpa": bolt_fy,
+                          "ultimate_strength_mpa": bolt_fu},
+        "bolt_strength": bolt_items,
+        "maximum_bolt_tension_shear_interaction": max_bolt_interaction,
+        "checks": checks,
+        "overall_status": "PASS_SCREENING" if all(checks.values()) else "REVIEW_REQUIRED",
+        "limitations": base["limitations"] + (
+            " Additional screens use user-entered block-shear path areas and simplified "
+            "gross/net shear expressions; verify the actual block path and applicable code "
+            "equations. Hole Kt is a finite-width isolated-hole elastic approximation and "
+            "does not represent interacting holes, edge holes, countersinks or plasticity. "
+            "Bolt tension/shear interaction is a quadratic screening using user-entered "
+            "effective areas and bolt yield strength; it is not a certified fastener "
+            "interaction equation. No fatigue spectrum, preload relaxation, thread "
+            "stripping, pull-through, washer bearing, bolt bending, prying, slip-critical "
+            "friction, corrosion, temperature derating or code resistance factors are included."
+        )
+    })
+    return base
