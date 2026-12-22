@@ -40,8 +40,10 @@ def audit_cavity_regions_from_msh(cad_region_volumes_m3, msh_path,
             raise ValueError("Unmapped MSH physical volume name: " + str(names[0]))
         element_regions[element_tag] = physical_name_to_cad_region[names[0]]
     referenced_nodes = {tag for cell in connectivity.values() for tag in cell}
-    if set(coordinates) != referenced_nodes:
-        raise ValueError("MSH node-coordinate tags do not exactly match tetrahedron references.")
+    if not referenced_nodes.issubset(set(coordinates)):
+        raise ValueError("MSH node-coordinate data is missing tetrahedron references.")
+    # MSH may also contain surface/edge nodes not used by volume cells.
+    coordinates = {tag: coordinates[tag] for tag in referenced_nodes}
     return audit_cavity_region_volumes(
         cad_region_volumes_m3, coordinates, connectivity, element_regions,
         relative_tolerance, absolute_tolerance_m3)
