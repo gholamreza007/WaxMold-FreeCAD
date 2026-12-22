@@ -42,8 +42,10 @@ def audit_cavity_mesh_geometry(msh_path, document, cad_region_volumes_m3,
     surface=audit_cavity_region_surfaces_from_msh(
         path,document,physical_surface_to_cad_region,cad_region_to_object,
         coordinate_unit,maximum_surface_deviation_m,linear_deflection_mm,
+        physical_volume_to_cad_region=physical_volume_to_cad_region,
         expected_mesh_checksum_sha256=checksum_before,
-        surface_reader=surface_reader,node_reader=node_reader)
+        surface_reader=surface_reader,node_reader=node_reader,
+        region_reader=region_reader,connectivity_reader=connectivity_reader)
     checksum_after=_sha256(path)
     if checksum_after != checksum_before:
         raise RuntimeError("MSH artifact changed during the combined geometry audit.")
