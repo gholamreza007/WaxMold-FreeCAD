@@ -1,0 +1,70 @@
+"""Verification tests for the implicit transient tetrahedral heat solver."""
+import os, sys, unittest, math
+ROOT=os.path.abspath(os.path.join(os.path.dirname(__file__),"..","Mod","WaxMold"))
+if ROOT not in sys.path: sys.path.insert(0,ROOT)
+from WaxMold.units import Quantity
+from WaxMold.engineering_data import DataStatus
+from WaxMold.solver_interface import ThermalBoundary, ThermalBoundaryKind
+from WaxMold.thermal_enthalpy import HeatCapacityPoint, ThermalEnthalpyModel
+from WaxMold.thermal_conductivity import ConductivityPoint, ThermalConductivityModel
+from WaxMold.transient_thermal_solver import TransientThermalSolver
+
+def material():
+    cp=[HeatCapacityPoint(Quantity(t,"K"),Quantity(1000,"J/(kg.K)"),"synthetic verification data",DataStatus.MEASURED) for t in (200,1000)]
+    h=ThermalEnthalpyModel("verification","m",[cp[0],cp[1]],Quantity(200,"K"))
+    k=ThermalConductivityModel("verification","m",[ConductivityPoint(Quantity(t,"K"),Quantity(10,"W/(m.K)"),"synthetic verification data",DataStatus.MEASURED) for t in (200,1000)])
+    return h,k
+
+def mesh():
+    coords={1:(0,0,0),2:(1,0,0),3:(0,1,0),4:(0,0,1)}
+    cells={1:(1,2,3,4)}
+    return coords,cells
+
+class TransientThermalSolverTests(unittest.TestCase):
+    def test_adiabatic_uniform_temperature_is_preserved(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},bc)
+        result=solver.solve(Quantity(1,"s"),Quantity(0.25,"s"))
+        self.assertEqual(result["status"],"computed_unvalidated")
+        for value in result["final_temperatures_K"].values(): self.assertAlmostEqual(value,300,places=7)
+
+    def test_fixed_temperature_boundary_propagates_heat(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.FIXED_TEMPERATURE,temperature=Quantity(400,"K"))}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},bc)
+        result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
+        for n in (1,2,3): self.assertAlmostEqual(result["final_temperatures_K"][n],400)
+        self.assertGreater(result["final_temperatures_K"][4],300)
+
+    def test_inward_heat_flux_increases_energy(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.HEAT_FLUX,heat_flux=Quantity(1000,"W/m2"))}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},bc)
+        result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
+        self.assertGreater(result["final_enthalpy_J"],result["initial_enthalpy_J"])
+        self.assertTrue(all(math.isfinite(x["balance_error_J"]) for x in result["energy_balance"]))
+
+    def test_convection_cools_hot_domain(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.CONVECTION,heat_transfer_coefficient=Quantity(100,"W/(m2.K)"),ambient_temperature=Quantity(300,"K"))}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(400,"K") for n in coords},bc)
+        result=solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"))
+        self.assertLess(sum(result["final_temperatures_K"].values()),1600)
+        self.assertLess(result["final_enthalpy_J"],result["initial_enthalpy_J"])
+
+    def test_rejects_internal_boundary_and_isolated_node(self):
+        h,k=material(); coords,cells=mesh()
+        with self.assertRaises(ValueError): TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},{(1,2,4):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+        bad=dict(coords); bad[5]=(2,2,2)
+        with self.assertRaises(ValueError): TransientThermalSolver(bad,cells,"m",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in bad},{(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+
+    def test_unit_conversion_and_end_time_remainder(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
+        solver=TransientThermalSolver(coords,cells,"mm",Quantity(1000,"kg/m3"),h,k,{n:Quantity(300,"K") for n in coords},bc)
+        result=solver.solve(Quantity(1,"s"),Quantity(0.3,"s"))
+        self.assertEqual(result["time_steps"],4)
+        self.assertAlmostEqual(result["energy_balance"][-1]["time_s"],1.0)
+
+if __name__=="__main__": unittest.main()
