@@ -4,6 +4,8 @@ Engineering metadata is stored in native document properties so it travels with
 .FCStd files. This adapter does not replace FreeCAD's native geometry persistence.
 """
 import json
+from datetime import datetime, timezone
+import uuid
 
 import FreeCAD as App
 
@@ -20,6 +22,10 @@ ADAPTER_VERSION = 1
 def _add_property(obj, property_type, name, group, description):
     if name not in obj.PropertiesList:
         obj.addProperty(property_type, name, group, description)
+
+
+def _utc_now():
+    return datetime.now(timezone.utc).isoformat()
 
 
 def _json_dump(value):
@@ -48,13 +54,15 @@ def create_project(doc, name, metadata=None, project_id=None):
     if find_project_root(doc) is not None:
         raise ValueError("This document already contains a WaxMold project.")
     model = ProjectDocument(name=name, metadata=dict(metadata or {}),
-                            project_id=project_id or ProjectDocument(name=name).project_id)
+                            project_id=project_id or str(uuid.uuid4()))
     root = doc.addObject("App::DocumentObjectGroup", "WaxMoldProject")
     root.Label = "WaxMold Project: " + name
     _add_property(root, "App::PropertyString", "WaxMoldType",
                   "WaxMold", "Identifies the WaxMold project root.")
     _add_property(root, "App::PropertyString", "ProjectId",
                   "WaxMold", "Stable project UUID.")
+    _add_property(root, "App::PropertyString", "ProjectName",
+                  "WaxMold", "Persistent project name independent of the tree label.")
     _add_property(root, "App::PropertyInteger", "SchemaVersion",
                   "WaxMold", "Project schema version.")
     _add_property(root, "App::PropertyInteger", "ProjectRevision",
@@ -126,7 +134,7 @@ def add_project_object(doc, object_type, data, label=None,
     obj.Dependencies = [ids[item] for item in model_object.links]
     root.addObject(obj)
     root.ProjectRevision = int(root.ProjectRevision) + 1
-    root.UpdatedUTC = ProjectDocument(name="timestamp").updated_utc
+    root.UpdatedUTC = _utc_now()
     doc.recompute()
     return obj
 
@@ -180,7 +188,7 @@ def read_project(doc):
             links=[dependency.ObjectId for dependency in obj.Dependencies],
         )
     return ProjectDocument(
-        name=root.Label.replace("WaxMold Project: ", "", 1),
+        name=root.ProjectName,
         project_id=root.ProjectId,
         schema_version=int(root.SchemaVersion),
         revision=int(root.ProjectRevision),
