@@ -86,6 +86,19 @@ class GmshDiscreteSurfaceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "closed, oriented"):
             self.adapter.import_surface(surface, self.coordinates)
 
+    def test_rejects_open_surface_even_if_status_claims_closed(self):
+        surface = dict(self.surface)
+        surface["triangles"] = surface["triangles"][:-1]
+        surface["connected_components"] = [[0, 1, 2]]
+        with self.assertRaisesRegex(ValueError, "closed consistently oriented"):
+            self.adapter.import_surface(surface, self.coordinates)
+
+    def test_rejects_inward_oriented_component(self):
+        surface = dict(self.surface)
+        surface["triangles"] = [[a, c, b] for a, b, c in surface["triangles"]]
+        with self.assertRaisesRegex(ValueError, "positive outward volume"):
+            self.adapter.import_surface(surface, self.coordinates)
+
     def test_rejects_missing_coordinate(self):
         coordinates = dict(self.coordinates)
         del coordinates["4"]
