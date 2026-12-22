@@ -17,7 +17,27 @@ from WaxMold.mesh_adapter import (
 from WaxMold.gmsh_backend import GmshMeshGenerator
 
 
+class FakeField:
+    def __init__(self):
+        self.next_id = 1
+        self.fields = {}
+        self.background = None
+    def add(self, kind):
+        field_id = self.next_id
+        self.next_id += 1
+        self.fields[field_id] = {"kind": kind, "numbers": {}, "lists": {}}
+        return field_id
+    def setNumbers(self, field_id, name, values):
+        self.fields[field_id]["lists"][name] = list(values)
+    def setNumber(self, field_id, name, value):
+        self.fields[field_id]["numbers"][name] = value
+    def setAsBackgroundMesh(self, field_id):
+        self.background = field_id
+
+
 class FakeMesh:
+    def __init__(self):
+        self.field = FakeField()
     def generate(self, dimension):
         assert dimension == 3
 
@@ -92,7 +112,7 @@ class FakeGmsh:
             stream.write(b"fake-msh-data")
 
 
-def make_request(boundary_layers=0):
+def make_request(boundary_layers=0, local_refinement=False):
     doc = "geometry.step"
     regions = [
         PhysicalRegion("Fluid", RegionRole.FLUID_VOLUME,
@@ -107,8 +127,12 @@ def make_request(boundary_layers=0):
             [GeometryEntityReference(doc, "Cavity", "face", "Face3")],
             boundary_condition_name="Wall"),
     ]
-    spec = MeshSpecification(Quantity(1, "mm"), Quantity(0.1, "mm"),
-                             boundary_layer_count=boundary_layers)
+    spec = MeshSpecification(
+        Quantity(1, "mm"), Quantity(0.1, "mm"),
+        boundary_layer_count=boundary_layers,
+        local_refinement_size=Quantity(0.2, "mm") if local_refinement else None,
+        local_refinement_distance=Quantity(2.0, "mm") if local_refinement else None,
+    )
     return MeshGenerationRequest("Test fill", "analysis-1", doc, spec, regions)
 
 
@@ -179,6 +203,27 @@ class GmshBackendTests(unittest.TestCase):
             with self.assertRaises(NotImplementedError):
                 GmshMeshGenerator(gmsh).generate(
                     make_request(2), geometry, output, lambda api, req: {}, "mm")
+
+    def test_local_refinement_creates_distance_threshold_background_field(self):
+        gmsh = FakeGmsh()
+        with tempfile.TemporaryDirectory() as directory:
+            geometry = os.path.join(directory, "g.step")
+            output = os.path.join(directory, "m.msh")
+            open(geometry, "w").close()
+            report = GmshMeshGenerator(gmsh).generate(
+                make_request(local_refinement=True), geometry, output,
+                lambda api, req: {"Fluid": [21], "Inlet": [11],
+                                  "Outlet": [12], "Wall": [13]}, "mm")
+            fields = gmsh.model.mesh.field.fields
+            self.assertEqual(len(fields), 2)
+            self.assertEqual(fields[1]["kind"], "Distance")
+            self.assertEqual(fields[1]["lists"]["FacesList"], [11, 12])
+            self.assertEqual(fields[2]["kind"], "Threshold")
+            self.assertEqual(fields[2]["numbers"]["SizeMin"], 0.2)
+            self.assertEqual(fields[2]["numbers"]["SizeMax"], 1.0)
+            self.assertEqual(fields[2]["numbers"]["DistMax"], 2.0)
+            self.assertEqual(gmsh.model.mesh.field.background, 2)
+            self.assertTrue(report.artifact.metadata["local_refinement_applied"])
 
     def test_existing_output_requires_overwrite(self):
         gmsh = FakeGmsh()
