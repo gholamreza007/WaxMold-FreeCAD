@@ -110,6 +110,33 @@ class GasCompartmentStateTests(unittest.TestCase):
         self.assertAlmostEqual(compressed_snapshot.mass_balance_residual_kg,
                                0.0, delta=1e-15)
 
+    def test_trapped_compartment_splits_and_conserves_mass(self):
+        net = branch()
+        ids = list(net.segments)
+        initial = analyze_gas_compartments(
+            net, {sid: 0.0 for sid in ids}, set(), {ids[0]},
+            wet_node_ids={"A"})
+        self.assertEqual(len(initial.compartments), 1)
+        initial_pressure = Quantity(150000, "Pa")
+        state = GasCompartmentStateTracker.initialize(
+            initial, Quantity(293.15, "K"), 287.05,
+            Quantity(101325, "Pa"),
+            {initial.compartments[0].compartment_id: initial_pressure})
+        initial_mass = state.snapshot.total_gas_mass_kg
+
+        split = analyze_gas_compartments(
+            net, {ids[0]: 1.0, ids[1]: 0.25, ids[2]: 0.25}, set(),
+            {ids[1], ids[2]}, wet_node_ids={"A", "B"})
+        self.assertEqual(len(split.compartments), 2)
+        snapshot = state.update(split)
+        self.assertAlmostEqual(snapshot.total_gas_mass_kg, initial_mass,
+                               delta=1e-15)
+        pressures = [item.absolute_pressure_Pa for item in snapshot.states.values()]
+        self.assertAlmostEqual(pressures[0], pressures[1], delta=1e-8)
+        self.assertGreater(pressures[0], initial_pressure.to("Pa").value)
+        self.assertAlmostEqual(snapshot.mass_balance_residual_kg, 0.0,
+                               delta=1e-15)
+
     def test_multiple_trapped_compartments_initialize_independently(self):
         net = branch()
         ids = list(net.segments)
