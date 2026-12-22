@@ -59,7 +59,7 @@ def branch():
     return FeedNetwork("Branch", nodes, segments)
 
 
-def simulate(net, vents, inlet_pressure=Quantity(100, "kPa"), **options):
+def simulate(net, vents, inlet_pressure=Quantity(100, "Pa"), **options):
     temperatures = {sid: Quantity(60, "degC") for sid in net.segments}
     return simulate_feed_network_filling(
         net, wax(), temperatures, Quantity(900, "kg/m3"),
