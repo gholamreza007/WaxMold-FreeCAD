@@ -20,15 +20,17 @@ class Vec:
 
 
 class Box:
-    XMin=0.0; YMin=0.0; ZMin=0.0; XMax=10.0; YMax=10.0; ZMax=10.0
+    def __init__(self, center):
+        self.XMin=center[0]-1; self.YMin=center[1]-1; self.ZMin=center[2]-1
+        self.XMax=center[0]+1; self.YMax=center[1]+1; self.ZMax=center[2]+1
 
 
 class Shape:
-    def __init__(self, measure):
+    def __init__(self, measure, center=(5, 5, 5)):
         self.Area = measure
         self.Volume = measure
-        self.CenterOfMass = Vec(5, 5, 5)
-        self.BoundBox = Box()
+        self.CenterOfMass = Vec(*center)
+        self.BoundBox = Box(center)
 
     def isNull(self):
         return False
@@ -38,20 +40,21 @@ class Shape:
 
 
 class SolidShape(Shape):
-    def __init__(self, measure):
+    def __init__(self, measure, face_center):
         super().__init__(measure)
         self.Solids = [self]
-        self.Faces = [Shape(100.0)]
+        self.Faces = [Shape(100.0, face_center)]
 
 
 class Obj:
-    def __init__(self):
-        self.Shape = SolidShape(1000.0)
+    def __init__(self, name):
+        face_centers = {"Cavity": (5, 0, 5), "Gate": (1, 5, 5), "Vent": (9, 5, 5)}
+        self.Shape = SolidShape(1000.0, face_centers[name])
 
 
 class Doc:
     def getObject(self, name):
-        return Obj() if name in ("Cavity", "Gate", "Vent") else None
+        return Obj(name) if name in ("Cavity", "Gate", "Vent") else None
 
 
 class Occ:
@@ -65,7 +68,7 @@ class Occ:
         return self.entities[(dim, tag)][0]
 
     def getCenterOfMass(self, dim, tag):
-        return (5, 5, 5)
+        return self.entities[(dim, tag)][1]
 
 class Model:
     def __init__(self, entities):
@@ -76,16 +79,18 @@ class Model:
         return [(d, tag) for d, tag in self.entities if d == dim]
 
     def getBoundingBox(self, dim, tag):
-        return (0, 0, 0, 10, 10, 10)
+        center = self.entities[(dim, tag)][1]
+        return (center[0]-1, center[1]-1, center[2]-1,
+                center[0]+1, center[1]+1, center[2]+1)
 
 
 class FakeGmsh:
     def __init__(self):
         self.model = Model({
-            (3, 21): (1000.0,),
-            (2, 11): (100.0,),
-            (2, 12): (100.0,),
-            (2, 13): (100.0,),
+            (3, 21): (1000.0, (5, 5, 5)),
+            (2, 11): (100.0, (1, 5, 5)),
+            (2, 12): (100.0, (9, 5, 5)),
+            (2, 13): (100.0, (5, 0, 5)),
         })
 
 
@@ -117,7 +122,7 @@ class FreeCADGmshResolverTests(unittest.TestCase):
 
     def test_ambiguous_matches_are_rejected(self):
         gmsh = FakeGmsh()
-        gmsh.model.entities[(2, 14)] = (100.0,)
+        gmsh.model.entities[(2, 14)] = (100.0, (1, 5, 5))
         with self.assertRaises(ValueError):
             FreeCADGmshEntityResolver(Doc(), Quantity(0.01, "mm"))(gmsh, request())
 
