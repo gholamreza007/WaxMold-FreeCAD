@@ -171,7 +171,7 @@ def simulate_feed_network_filling(
         inlet_pressures, vent_pressures, maximum_time_step_s=0.05,
         maximum_fraction_increment=0.1, minimum_time_step_s=1e-8,
         maximum_steps=200000, continuity_tolerance=1e-8,
-        minimum_front_fraction=1e-3):
+        minimum_front_fraction=1e-2):
     """Advance wax fronts through a directed, vented feed network.
 
     inlet_pressures and vent_pressures map node IDs to pressure Quantities.
