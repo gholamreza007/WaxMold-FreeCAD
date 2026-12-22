@@ -475,7 +475,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
         (maximum_replacement_aspect_ratio
          if maximum_replacement_aspect_ratio is not None else 0.0),
         (cad_deviation.to_dict() if cad_deviation is not None else None),
-        (maximum_cad_deviation if maximum_cad_deviation is not None else 0.0),
+        (maximum_cad_deviation if maximum_cad_deviation is not None else None),
         before_groups, after_groups, "stitched_unvalidated",
         (
             "Gmsh native model editing preserved non-repair entities and physical group definitions.",
