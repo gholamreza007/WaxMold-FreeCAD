@@ -69,7 +69,10 @@ def _make_stock_local(stock_type, bounds, polygon_sides=6, custom_stock=None):
         if sides < 3:
             raise ValueError("A polygonal mold stock requires at least three sides.")
         cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
-        radius = 0.5 * math.hypot(x1 - x0, y1 - y0)
+        # Enlarge the circumradius so every expanded rectangle corner
+        # remains inside the polygon for any angular phase.
+        radius = (0.5 * math.hypot(x1 - x0, y1 - y0) /
+                  math.cos(math.pi / sides))
         points = [
             App.Vector(cx + radius * math.cos(2.0 * math.pi * i / sides),
                        cy + radius * math.sin(2.0 * math.pi * i / sides), z0)
@@ -228,7 +231,9 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     group.addProperty("App::PropertyVolume", "GeneratedBodyVolume", "WaxMold")
     group.GeneratedBodyVolume = total_volume
     group.addProperty("App::PropertyString", "GenerationStatus", "WaxMold")
-    group.GenerationStatus = "Planar multi-piece prototype; inspect every interface and cavity before manufacture."
+    group.GenerationStatus = (
+        "Planar multi-piece {} stock; inspect every interface and cavity before manufacture."
+        .format(str(stock_type).lower()))
 
     for index, shape in enumerate(output_shapes, 1):
         obj = doc.addObject("Part::Feature", "WaxMoldBodyPiece{:03d}".format(index))
