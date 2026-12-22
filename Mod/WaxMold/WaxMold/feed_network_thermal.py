@@ -252,7 +252,7 @@ def solve_feed_network_thermal_transport(
             else:
                 h_out, count = _integrate_segment(
                     enthalpy_model, h_node, wall.to("K").base_value,
-                    coefficient.to("W/(m2.K)").base_value, perimeter, length,
+                    coefficient.base_value, perimeter, length,
                     mass_flows[segment_id], abs_tol, rel_tol,
                     maximum_axial_steps, min_step)
             t_out = enthalpy_model.temperature_at_enthalpy(
