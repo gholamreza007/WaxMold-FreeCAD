@@ -65,7 +65,8 @@ class TransientThermalSolver:
                  enthalpy_model, conductivity_model, initial_temperature,
                  boundary_conditions, cg_tolerance=1e-10, cg_max_iterations=None,
                  nonlinear_tolerance=1e-7, nonlinear_max_iterations=50,
-                 element_materials=None):
+                 element_materials=None, contact_interfaces=(),
+                 contact_coordinate_tolerance=1e-9):
         self.coordinates = {int(k): tuple(float(v) for v in xyz) for k, xyz in coordinates.items()}
         self.tetrahedra = {int(k): tuple(int(n) for n in cell) for k, cell in tetrahedra.items()}
         self.coordinate_unit = coordinate_unit
@@ -78,6 +79,8 @@ class TransientThermalSolver:
         self.enthalpy = enthalpy_model
         self.conductivity = conductivity_model
         self.element_material_input = element_materials
+        self.contact_interface_input = tuple(contact_interfaces)
+        self.contact_coordinate_tolerance = float(contact_coordinate_tolerance)
         self.initial_temperature = dict(initial_temperature)
         self.boundary_conditions = dict(boundary_conditions)
         self.cg_tolerance = float(cg_tolerance)
@@ -91,6 +94,7 @@ class TransientThermalSolver:
                     for tag, xyz in self.coordinates.items()}
         self._prepare_elements()
         self._prepare_boundaries()
+        self._prepare_contacts()
 
     def _validate(self):
         if self.coordinate_unit not in self._LENGTH_TO_M:
@@ -121,6 +125,9 @@ class TransientThermalSolver:
             raise ValueError("CG iteration limit must be a positive integer.")
         if isinstance(self.nonlinear_max_iterations, bool) or self.nonlinear_max_iterations < 1:
             raise ValueError("Nonlinear iteration limit must be a positive integer.")
+        if (not math.isfinite(self.contact_coordinate_tolerance)
+                or self.contact_coordinate_tolerance <= 0.0):
+            raise ValueError("Contact coordinate tolerance must be finite and positive in metres.")
         if self.nonlinear_tolerance <= 0 or not math.isfinite(self.nonlinear_tolerance):
             raise ValueError("Nonlinear tolerance must be finite and positive.")
         if self.nonlinear_max_iterations < 1:
@@ -214,6 +221,7 @@ class TransientThermalSolver:
                 key = tuple(sorted(face))
                 face_owners.setdefault(key, []).append(face)
         external_faces = {key for key, owners in face_owners.items() if len(owners) == 1}
+        self.face_owners = face_owners
         nonmanifold = [key for key, owners in face_owners.items() if len(owners) > 2]
         if nonmanifold:
             raise ValueError("Mesh contains non-manifold tetrahedral faces.")
@@ -236,7 +244,74 @@ class TransientThermalSolver:
                 raise ValueError("Degenerate boundary triangle.")
             self.boundaries.append((key, area, condition))
             assigned_faces.add(key)
+        self.external_faces = external_faces
+        self.assigned_boundary_faces = assigned_faces
         self.unassigned_boundary_faces = tuple(sorted(external_faces - assigned_faces))
+
+    def _prepare_contacts(self):
+        self.contact_interfaces = []
+        used_faces = set()
+        for item in self.contact_interface_input:
+            if not isinstance(item, dict) or not {"face_a", "face_b", "conductance"} <= set(item):
+                raise ValueError("Each contact interface requires face_a, face_b and conductance.")
+            face_a = tuple(sorted(int(n) for n in item["face_a"]))
+            face_b = tuple(sorted(int(n) for n in item["face_b"]))
+            if (len(face_a) != 3 or len(face_b) != 3 or len(set(face_a)) != 3
+                    or len(set(face_b)) != 3 or set(face_a) & set(face_b)):
+                raise ValueError("Contact faces must be distinct three-node triangles.")
+            if face_a == face_b or face_a not in self.face_owners or face_b not in self.face_owners:
+                raise ValueError("Contact faces must both exist in the tetrahedral mesh.")
+            if len(self.face_owners[face_a]) != 1 or len(self.face_owners[face_b]) != 1:
+                raise ValueError("Contact faces must be external faces of their respective bodies.")
+            if face_a in used_faces or face_b in used_faces:
+                raise ValueError("A boundary face cannot belong to multiple contact interfaces.")
+            if face_a in self.assigned_boundary_faces or face_b in self.assigned_boundary_faces:
+                raise ValueError("Contact faces cannot also carry external boundary conditions.")
+            conductance = item["conductance"]
+            if not isinstance(conductance, Quantity) or conductance.dimension != "heat_transfer_coefficient":
+                raise ValueError("Contact conductance must be a heat-transfer coefficient quantity.")
+            if conductance.base_value <= 0.0:
+                raise ValueError("Contact conductance must be positive.")
+            remaining = list(face_b)
+            pairs = []
+            for node_a in face_a:
+                xa = self.xyz[node_a]
+                matches = [node_b for node_b in remaining
+                           if math.sqrt(_dot(tuple(xa[i] - self.xyz[node_b][i] for i in range(3)),
+                                             tuple(xa[i] - self.xyz[node_b][i] for i in range(3))))
+                           <= self.contact_coordinate_tolerance]
+                if len(matches) != 1:
+                    raise ValueError("Contact faces must have one-to-one coincident vertex coordinates.")
+                node_b = matches[0]
+                remaining.remove(node_b)
+                pairs.append((node_a, node_b))
+            if remaining:
+                raise ValueError("Contact face vertex correspondence is incomplete.")
+            pa = [self.xyz[n] for n in face_a]
+            u = tuple(pa[1][i] - pa[0][i] for i in range(3))
+            v = tuple(pa[2][i] - pa[0][i] for i in range(3))
+            cross = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
+            area = 0.5 * math.sqrt(_dot(cross, cross))
+            self.contact_interfaces.append({"pairs": tuple(pairs), "area_m2": area,
+                                             "conductance_W_m2K": conductance.base_value,
+                                             "face_a": face_a, "face_b": face_b})
+            used_faces.update((face_a, face_b))
+        self.unassigned_boundary_faces = tuple(sorted(
+            self.external_faces - self.assigned_boundary_faces - used_faces))
+
+    def _assemble_contact_conduction(self, matrix):
+        for interface in self.contact_interfaces:
+            pairs = interface["pairs"]
+            factor = interface["conductance_W_m2K"] * interface["area_m2"] / 12.0
+            for a, (node_a_i, node_b_i) in enumerate(pairs):
+                i_a, i_b = self.index[node_a_i], self.index[node_b_i]
+                for b, (node_a_j, node_b_j) in enumerate(pairs):
+                    j_a, j_b = self.index[node_a_j], self.index[node_b_j]
+                    coefficient = factor * (2.0 if a == b else 1.0)
+                    matrix[i_a][j_a] = matrix[i_a].get(j_a, 0.0) + coefficient
+                    matrix[i_a][j_b] = matrix[i_a].get(j_b, 0.0) - coefficient
+                    matrix[i_b][j_b] = matrix[i_b].get(j_b, 0.0) + coefficient
+                    matrix[i_b][j_a] = matrix[i_b].get(j_a, 0.0) - coefficient
 
     def _assemble_conduction(self, temperatures):
         n = len(self.node_tags)
@@ -251,6 +326,7 @@ class TransientThermalSolver:
                     j = self.index[node_j]
                     value = conductivity * volume * _dot(gradients[local_i], gradients[local_j])
                     matrix[i][j] = matrix[i].get(j, 0.0) + value
+        self._assemble_contact_conduction(matrix)
         return matrix
 
     def _assemble_boundary(self, matrix, rhs, temperatures):
@@ -428,6 +504,7 @@ class TransientThermalSolver:
                 snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
         return {"status": "computed_unvalidated", "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
                 "material_mode": "elementwise" if self.element_material_input is not None else "homogeneous",
+                "contact_interface_count": len(self.contact_interfaces),
                 "material_count": len({(v["density"], id(v["enthalpy_model"]),
                                         id(v["conductivity_model"]))
                                        for v in self.element_materials.values()}),
@@ -444,6 +521,7 @@ class TransientThermalSolver:
                 "warnings": ["Linear 4-node tetrahedra only.", "Isotropic scalar conductivity only.",
                              "Lumped thermal capacity and backward Euler time integration.",
                              "Radiation uses a surface-mean Newton tangent; view factors and participating media are not modeled.",
-                             "No contact resistance, latent phase kinetics or adaptive time stepping.",
+                             "Finite contact resistance is supported only for explicitly paired coincident triangular faces with duplicated nodes; nonconforming contact meshes are unsupported.",
+                             "No latent phase kinetics or adaptive time stepping.",
                              "Unassigned external faces use the natural zero-flux (adiabatic) condition.",
                              "Boundary energy balance is a diagnostic; validation against analytical and experimental cases is required."]}
