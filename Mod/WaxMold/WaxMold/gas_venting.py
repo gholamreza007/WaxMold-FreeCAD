@@ -107,8 +107,9 @@ def solve_isothermal_vent_network(
 
     Flow is referenced to the common vent-network inlet pressure. Each path
     contains circular ducts in series, and all paths discharge to the same
-    absolute outlet pressure. The ideal-gas relation is used to convert the
-    pressure-squared compressible Poiseuille law to inlet volumetric flow.
+    absolute outlet pressure. The ideal-gas relation converts the pressure-
+    squared Poiseuille law to inlet volumetric flow. Parallel paths reduce to
+    an exact equivalent resistance and a closed-form pressure solution.
     """
     paths = tuple(paths)
     if not paths or any(not isinstance(path, VentPath) for path in paths):
