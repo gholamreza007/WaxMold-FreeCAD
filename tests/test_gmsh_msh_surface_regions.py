@@ -285,9 +285,12 @@ class GmshSurfaceRegionTests(unittest.TestCase):
 
     def test_rejects_duplicate_contact_pair(self):
         data=self.load()
+        duplicate=ThermalContactInterface(
+            "wax-ceramic-duplicate","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            conductance=Quantity(250.0,"W/(m2.K)"))
         with self.assertRaisesRegex(ValueError,"Duplicate contact"):
             resolve_contact_surface_pairs(
-                data,[self.interface(),self.interface()],
+                data,[self.interface(),duplicate],
                 {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},"m")
 
 
