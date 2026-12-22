@@ -16,7 +16,8 @@ from WaxMold.thermal_analysis_contract import (
     ThermalMaterialRegion, TransientThermalAnalysisRequest)
 from WaxMold.thermal_material_assignment import (
     resolve_element_material_assignments,
-    resolve_element_geometry_regions_from_msh)
+    resolve_element_geometry_regions_from_msh,
+    resolve_element_material_assignments_from_msh)
 
 
 def models(prefix, cp_value, conductivity_value):
@@ -93,6 +94,24 @@ class ThermalMaterialAssignmentTests(unittest.TestCase):
         result=resolve_element_geometry_regions_from_msh(
             metadata,{"Wax Volume":"wax-region","Ceramic Volume":"ceramic-region"})
         self.assertEqual(result,{101:"wax-region",102:"ceramic-region"})
+
+    def test_end_to_end_msh_metadata_to_element_material_map(self):
+        wax_h,wax_k=models("wax",1000,0.2)
+        ceramic_h,ceramic_k=models("ceramic",800,1.5)
+        ceramic=ThermalMaterialRegion("ceramic-region","ceramic","ceramic-h","ceramic-k",
+                                      Quantity(2400,"kg/m3"))
+        metadata={
+            101:{"dimension":3,"entity_tag":12,"physical_names":("Wax Volume",)},
+            102:{"dimension":3,"entity_tag":18,"physical_names":("Ceramic Volume",)}}
+        result=resolve_element_material_assignments_from_msh(
+            self.make_request((ceramic,)),"ignored.msh",
+            {"Wax Volume":"wax-region","Ceramic Volume":"ceramic-region"},
+            {"wax-h":wax_h,"ceramic-h":ceramic_h},
+            {"wax-k":wax_k,"ceramic-k":ceramic_k},
+            region_reader=lambda _path: metadata)
+        self.assertEqual(result.element_geometry_tags,{101:"wax-region",102:"ceramic-region"})
+        self.assertEqual(result.element_materials[102]["density"],Quantity(2400,"kg/m3"))
+        self.assertEqual(result.element_materials[101]["density"],Quantity(900,"kg/m3"))
 
     def test_rejects_unnamed_or_unmapped_physical_groups(self):
         with self.assertRaises(ValueError):
