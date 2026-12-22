@@ -457,7 +457,42 @@ class TransientThermalSolver:
                 "balance_error_J": balance_error,
                 "maximum_free_equation_residual_W": free_residual}
 
-    def solve(self, end_time, time_step, output_interval=None):
+    def _advance_step(self, old, dt, fixed):
+        """Advance one backward-Euler step; caller owns acceptance/rejection."""
+        iterate = list(old)
+        total_cg_iterations = 0
+        residual = 0.0
+        for nonlinear_iteration in range(1, self.nonlinear_max_iterations + 1):
+            conduction = self._assemble_conduction(iterate)
+            matrix = [dict(row) for row in conduction]
+            rhs = [0.0] * len(self.node_tags)
+            for i, node in enumerate(self.node_tags):
+                t_iter = iterate[i]
+                capacity = self._nodal_capacity(i, t_iter)
+                h_iter = self._nodal_enthalpy(i, t_iter)
+                h_old = self._nodal_enthalpy(i, old[i])
+                matrix[i][i] = matrix[i].get(i, 0.0) + capacity / dt
+                rhs[i] += (capacity * t_iter - h_iter + h_old) / dt
+            self._assemble_boundary(matrix, rhs, iterate)
+            self._apply_dirichlet(matrix, rhs, fixed)
+            candidate, cg_iterations, residual = _cg(
+                matrix, rhs, self.cg_tolerance, self.cg_max_iterations)
+            total_cg_iterations += cg_iterations
+            change = max(abs(candidate[i] - iterate[i]) for i in range(len(candidate)))
+            scale = max(1.0, max(abs(v) for v in candidate))
+            iterate = candidate
+            if change <= self.nonlinear_tolerance * scale:
+                return iterate, {"picard_iterations": nonlinear_iteration,
+                                 "cg_iterations": total_cg_iterations,
+                                 "cg_residual": residual}
+        raise RuntimeError("Thermal Picard iteration failed to converge for dt={} s.".format(dt))
+
+    def solve(self, end_time, time_step, output_interval=None, adaptive=False,
+              minimum_time_step=None, maximum_time_step=None,
+              absolute_temperature_tolerance=1e-3,
+              relative_temperature_tolerance=1e-4, safety_factor=0.9,
+              maximum_growth=2.0, minimum_shrink=0.2,
+              maximum_rejections=12, maximum_steps=100000):
         end_time = end_time.base_value if isinstance(end_time, Quantity) else float(end_time)
         time_step = time_step.base_value if isinstance(time_step, Quantity) else float(time_step)
         if not math.isfinite(end_time) or end_time <= 0 or not math.isfinite(time_step) or time_step <= 0:
@@ -466,6 +501,41 @@ class TransientThermalSolver:
             output_interval = output_interval.base_value if isinstance(output_interval, Quantity) else float(output_interval)
             if not math.isfinite(output_interval) or output_interval <= 0:
                 raise ValueError("Output interval must be finite and positive SI seconds.")
+        adaptive = bool(adaptive)
+        if adaptive:
+            minimum_time_step = (minimum_time_step.base_value if isinstance(minimum_time_step, Quantity)
+                                 else float(minimum_time_step))
+            maximum_time_step = (maximum_time_step.base_value if isinstance(maximum_time_step, Quantity)
+                                 else float(maximum_time_step))
+            if (not math.isfinite(minimum_time_step) or not math.isfinite(maximum_time_step)
+                    or minimum_time_step <= 0.0 or maximum_time_step < minimum_time_step
+                    or time_step < minimum_time_step or time_step > maximum_time_step):
+                raise ValueError("Adaptive time-step bounds must be finite and satisfy min <= initial <= max.")
+            absolute_temperature_tolerance = (
+                absolute_temperature_tolerance.base_value
+                if isinstance(absolute_temperature_tolerance, Quantity)
+                else float(absolute_temperature_tolerance))
+            relative_temperature_tolerance = float(relative_temperature_tolerance)
+            safety_factor = float(safety_factor)
+            maximum_growth = float(maximum_growth)
+            minimum_shrink = float(minimum_shrink)
+            if (not math.isfinite(absolute_temperature_tolerance)
+                    or absolute_temperature_tolerance < 0.0
+                    or not math.isfinite(relative_temperature_tolerance)
+                    or relative_temperature_tolerance < 0.0
+                    or absolute_temperature_tolerance == 0.0 and relative_temperature_tolerance == 0.0):
+                raise ValueError("Adaptive temperature tolerances must be finite, non-negative and not both zero.")
+            if not math.isfinite(safety_factor) or not 0.05 < safety_factor <= 1.0:
+                raise ValueError("Adaptive safety_factor must be in (0.05, 1].")
+            if not math.isfinite(maximum_growth) or not 1.0 < maximum_growth <= 10.0:
+                raise ValueError("Adaptive maximum_growth must be in (1, 10].")
+            if not math.isfinite(minimum_shrink) or not 0.01 < minimum_shrink < 1.0:
+                raise ValueError("Adaptive minimum_shrink must be in (0.01, 1).")
+            if (isinstance(maximum_rejections, bool) or int(maximum_rejections) != maximum_rejections
+                    or maximum_rejections < 1 or isinstance(maximum_steps, bool)
+                    or int(maximum_steps) != maximum_steps or maximum_steps < 1):
+                raise ValueError("Adaptive rejection and step limits must be positive integers.")
+
         initial = [self.initial_temperature[tag].base_value for tag in self.node_tags]
         temperatures = list(initial)
         fixed = {}
@@ -481,52 +551,126 @@ class TransientThermalSolver:
         energy_history = []
         time = 0.0
         step_count = 0
+        accepted_steps = 0
+        rejected_steps = 0
+        attempted_steps = 0
         next_output = output_interval if output_interval is not None else None
-        while time < end_time - max(1e-14, end_time * 1e-14):
-            dt = min(time_step, end_time - time)
-            old = list(temperatures)
-            old_energy = self._total_enthalpy(old)
-            iterate = list(old)
-            total_cg_iterations = 0
-            for nonlinear_iteration in range(1, self.nonlinear_max_iterations + 1):
-                conduction = self._assemble_conduction(iterate)
-                matrix = [dict(row) for row in conduction]
-                rhs = [0.0] * len(self.node_tags)
-                for i, node in enumerate(self.node_tags):
-                    t_iter = iterate[i]
-                    capacity = self._nodal_capacity(i, t_iter)
-                    h_iter = self._nodal_enthalpy(i, t_iter)
-                    h_old = self._nodal_enthalpy(i, old[i])
-                    matrix[i][i] = matrix[i].get(i, 0.0) + capacity / dt
-                    rhs[i] += (capacity * t_iter - h_iter + h_old) / dt
-                self._assemble_boundary(matrix, rhs, iterate)
-                self._apply_dirichlet(matrix, rhs, fixed)
-                candidate, cg_iterations, residual = _cg(matrix, rhs, self.cg_tolerance, self.cg_max_iterations)
-                total_cg_iterations += cg_iterations
-                change = max(abs(candidate[i] - iterate[i]) for i in range(len(candidate)))
-                scale = max(1.0, max(abs(v) for v in candidate))
-                iterate = candidate
-                if change <= self.nonlinear_tolerance * scale:
-                    break
-            else:
-                raise RuntimeError("Thermal Picard iteration failed to converge at t={} s.".format(time + dt))
-            temperatures = iterate
-            time += dt
-            new_energy = self._total_enthalpy(temperatures)
-            balance = self._discrete_energy_balance(old, temperatures, dt, fixed)
-            energy_history.append({"time_s": time, "stored_enthalpy_J": new_energy,
-                                   **balance,
-                                   "picard_iterations": nonlinear_iteration,
-                                   "cg_iterations": total_cg_iterations, "cg_residual": residual})
-            step_count += 1
-            should_snapshot = output_interval is None or time >= end_time - max(1e-14, end_time * 1e-14)
-            if next_output is not None and time >= next_output - max(1e-14, end_time * 1e-14):
-                should_snapshot = True
-                while next_output <= time + max(1e-14, end_time * 1e-14):
-                    next_output += output_interval
-            if should_snapshot:
-                snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
-        return {"status": "computed_unvalidated", "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
+        time_step_history = []
+        error_history = []
+
+        if not adaptive:
+            while time < end_time - max(1e-14, end_time * 1e-14):
+                dt = min(time_step, end_time - time)
+                old = list(temperatures)
+                candidate, stats = self._advance_step(old, dt, fixed)
+                temperatures = candidate
+                time += dt
+                balance = self._discrete_energy_balance(old, temperatures, dt, fixed)
+                energy_history.append({"time_s": time, "stored_enthalpy_J": self._total_enthalpy(temperatures),
+                                       **balance, **stats})
+                step_count += 1
+                accepted_steps += 1
+                time_step_history.append(dt)
+                should_snapshot = output_interval is None or time >= end_time - max(1e-14, end_time * 1e-14)
+                if next_output is not None and time >= next_output - max(1e-14, end_time * 1e-14):
+                    should_snapshot = True
+                    while next_output <= time + max(1e-14, end_time * 1e-14):
+                        next_output += output_interval
+                if should_snapshot:
+                    snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
+        else:
+            dt_next = time_step
+            consecutive_rejections = 0
+            eps_time = max(1e-14, end_time * 1e-14)
+            while time < end_time - eps_time:
+                if attempted_steps >= maximum_steps:
+                    raise RuntimeError("Adaptive thermal solver exceeded maximum_steps.")
+                dt = min(dt_next, maximum_time_step, end_time - time)
+                if dt < minimum_time_step and end_time - time > minimum_time_step + eps_time:
+                    dt = minimum_time_step
+                old = list(temperatures)
+                attempted_steps += 1
+                trial_failure = None
+                try:
+                    full, _ = self._advance_step(old, dt, fixed)
+                    half, first_stats = self._advance_step(old, 0.5 * dt, fixed)
+                    two_half, second_stats = self._advance_step(half, 0.5 * dt, fixed)
+                    scales = [absolute_temperature_tolerance +
+                              relative_temperature_tolerance * max(abs(old[i]), abs(two_half[i]))
+                              for i in range(len(old))]
+                    if any(scale <= 0.0 for scale in scales):
+                        raise ValueError("Adaptive error scale is zero.")
+                    error_norm = math.sqrt(math.fsum(
+                        ((two_half[i] - full[i]) / scales[i]) ** 2
+                        for i in range(len(old))) / max(1, len(old)))
+                except RuntimeError as exc:
+                    trial_failure = str(exc)
+                    error_norm = float("inf")
+                if not math.isfinite(error_norm) or error_norm > 1.0:
+                    rejected_steps += 1
+                    consecutive_rejections += 1
+                    if consecutive_rejections > maximum_rejections:
+                        raise RuntimeError("Adaptive thermal solver exceeded maximum_rejections; last error: "
+                                           + (trial_failure or "time-discretization error {:.6g}".format(error_norm)))
+                    if dt <= minimum_time_step * (1.0 + 1e-12):
+                        raise RuntimeError("Adaptive thermal solver cannot satisfy tolerance at minimum_time_step; "
+                                           + (trial_failure or "estimated error {:.6g}".format(error_norm)))
+                    if math.isfinite(error_norm) and error_norm > 0.0:
+                        factor = safety_factor * error_norm ** (-0.5)
+                    else:
+                        factor = minimum_shrink
+                    factor = min(0.8, max(minimum_shrink, factor))
+                    dt_next = max(minimum_time_step, dt * factor)
+                    error_history.append({"time_s": time, "trial_time_step_s": dt,
+                                          "error_norm": error_norm, "accepted": False,
+                                          "failure": trial_failure})
+                    continue
+
+                consecutive_rejections = 0
+                previous = old
+                midpoint_time = time + 0.5 * dt
+                for substep_state, substep_stats, substep_dt, substep_time in (
+                        (half, first_stats, 0.5 * dt, midpoint_time),
+                        (two_half, second_stats, 0.5 * dt, time + dt)):
+                    balance = self._discrete_energy_balance(previous, substep_state, substep_dt, fixed)
+                    energy_history.append({"time_s": substep_time,
+                                           "stored_enthalpy_J": self._total_enthalpy(substep_state),
+                                           **balance, **substep_stats,
+                                           "adaptive_macro_step": accepted_steps + 1})
+                    previous = substep_state
+                temperatures = two_half
+                old_time = time
+                time += dt
+                accepted_steps += 1
+                step_count += 2
+                time_step_history.append(dt)
+                error_history.append({"time_s": time, "trial_time_step_s": dt,
+                                      "error_norm": error_norm, "accepted": True})
+                if next_output is None:
+                    snapshots.append({"time_s": time,
+                                      "temperatures_K": dict(zip(self.node_tags, temperatures))})
+                else:
+                    while next_output <= time + eps_time:
+                        fraction = min(1.0, max(0.0, (next_output - old_time) / dt))
+                        interpolated = [old[i] + fraction * (temperatures[i] - old[i])
+                                        for i in range(len(old))]
+                        snapshots.append({"time_s": next_output,
+                                          "temperatures_K": dict(zip(self.node_tags, interpolated)),
+                                          "interpolated_between_accepted_steps": True})
+                        next_output += output_interval
+                if time >= end_time - eps_time:
+                    if not snapshots or abs(snapshots[-1]["time_s"] - end_time) > eps_time:
+                        snapshots.append({"time_s": end_time,
+                                          "temperatures_K": dict(zip(self.node_tags, temperatures))})
+                if error_norm <= 1e-16:
+                    factor = maximum_growth
+                else:
+                    factor = safety_factor * error_norm ** (-0.5)
+                factor = min(maximum_growth, max(minimum_shrink, factor))
+                dt_next = min(maximum_time_step, max(minimum_time_step, dt * factor))
+
+        return {"status": "computed_unvalidated",
+                "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
                 "material_mode": "elementwise" if self.element_material_input is not None else "homogeneous",
                 "contact_interface_count": len(self.contact_interfaces),
                 "contact_conductance_models": [
@@ -541,15 +685,21 @@ class TransientThermalSolver:
                     "conductivity_model_id": getattr(value["conductivity_model"], "material_id", None)}
                     for tag, value in self.element_materials.items()},
                 "coordinate_unit_input": self.coordinate_unit, "coordinate_unit_internal": "m",
-                "time_steps": step_count, "snapshots": snapshots, "energy_balance": energy_history,
+                "time_steps": step_count, "accepted_steps": accepted_steps,
+                "rejected_steps": rejected_steps, "attempted_steps": attempted_steps,
+                "adaptive_time_stepping": adaptive,
+                "time_step_history_s": time_step_history,
+                "time_error_history": error_history,
+                "snapshots": snapshots, "energy_balance": energy_history,
                 "unassigned_boundary_face_count": len(self.unassigned_boundary_faces),
                 "initial_enthalpy_J": self._total_enthalpy(initial),
                 "final_enthalpy_J": self._total_enthalpy(temperatures),
                 "final_temperatures_K": dict(zip(self.node_tags, temperatures)),
                 "warnings": ["Linear 4-node tetrahedra only.", "Isotropic scalar conductivity only.",
                              "Lumped thermal capacity and backward Euler time integration.",
+                             "Adaptive stepping uses backward-Euler step doubling (one full step versus two half steps); output snapshots at requested intervals are linearly interpolated between accepted states.",
                              "Radiation uses a surface-mean Newton tangent; view factors and participating media are not modeled.",
                              "Finite contact resistance supports constant or provenance-aware temperature-dependent conductance on explicitly paired coincident triangular faces with duplicated nodes; nonconforming contact meshes are unsupported.",
-                             "No latent phase kinetics or adaptive time stepping.",
+                             "No latent phase kinetics.",
                              "Unassigned external faces use the natural zero-flux (adiabatic) condition.",
                              "Boundary energy balance is a diagnostic; validation against analytical and experimental cases is required."]}
