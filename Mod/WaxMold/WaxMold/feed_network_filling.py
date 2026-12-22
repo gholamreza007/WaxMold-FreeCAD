@@ -15,6 +15,7 @@ from .wax_rheology import RheologyModelType
 from .gas_venting import VentPath, solve_isothermal_vent_network
 from .gas_vent_network import GasVentNetwork, solve_shared_gas_vent_network
 from .gas_compartment_topology import analyze_gas_compartments
+from .gas_compartment_state import GasCompartmentStateTracker
 
 
 @dataclass(frozen=True)
@@ -194,7 +195,9 @@ def simulate_feed_network_filling(
         vent_pressure_tolerance_Pa=1e-3,
         maximum_gas_coupling_iterations=50, shared_gas_vent_network=None,
         front_gas_node_by_segment=None, maximum_rheology_iterations=100,
-        rheology_tolerance=1e-6, rheology_relaxation=0.5):
+        rheology_tolerance=1e-6, rheology_relaxation=0.5,
+        gas_compartment_compression=False, trapped_gas_initial_pressures=None,
+        maximum_gas_volume_fraction_change=0.05):
     """Advance wax fronts through a directed, vented feed network.
 
     inlet_pressures and vent_pressures map node IDs to pressure Quantities.
@@ -265,6 +268,30 @@ def simulate_feed_network_filling(
     if finite_venting and shared_venting:
         raise ValueError("Choose independent per-front vent paths or one shared gas network, not both.")
     gas_coupling_enabled = finite_venting or shared_venting
+    gas_compartment_compression = bool(gas_compartment_compression)
+    trapped_gas_initial_pressures = dict(trapped_gas_initial_pressures or {})
+    maximum_gas_volume_fraction_change = float(maximum_gas_volume_fraction_change)
+    if (not math.isfinite(maximum_gas_volume_fraction_change) or
+            not 0 < maximum_gas_volume_fraction_change <= 0.25):
+        raise ValueError("maximum_gas_volume_fraction_change must be in (0, 0.25].")
+    if gas_compartment_compression:
+        if gas_coupling_enabled:
+            raise ValueError(
+                "Sealed gas-compartment compression cannot yet be combined with "
+                "finite vent-path or shared-manifold gas coupling.")
+        if not isinstance(gas_temperature, Quantity) or gas_temperature.dimension != "temperature":
+            raise TypeError("Gas-compartment compression requires absolute gas_temperature.")
+        if not isinstance(gas_outlet_absolute_pressure, Quantity) or gas_outlet_absolute_pressure.dimension != "pressure":
+            raise TypeError("Gas-compartment compression requires outlet absolute pressure.")
+        if gas_outlet_absolute_pressure.to("Pa").value <= 0:
+            raise ValueError("Gas outlet absolute pressure must be positive.")
+        gas_r = float(gas_specific_gas_constant)
+        if not math.isfinite(gas_r) or gas_r <= 0:
+            raise ValueError("Gas-compartment compression requires positive gas specific gas constant.")
+        gas_temperature.to("K")
+        gas_outlet_absolute_pressure.to("Pa")
+    elif trapped_gas_initial_pressures:
+        raise ValueError("trapped_gas_initial_pressures require gas_compartment_compression=True.")
     if finite_venting:
         if set(vent_paths_by_front) != set(network.segments):
             raise ValueError("Vent-path map must cover every feed segment exactly.")
@@ -300,7 +327,9 @@ def simulate_feed_network_filling(
         if isinstance(maximum_gas_coupling_iterations, bool) or not isinstance(maximum_gas_coupling_iterations, int) or maximum_gas_coupling_iterations < 1:
             raise ValueError("maximum_gas_coupling_iterations must be a positive integer.")
     else:
-        gas_r, gas_tol, maximum_gas_coupling_iterations = None, None, 0
+        if not gas_compartment_compression:
+            gas_r = None
+        gas_tol, maximum_gas_coupling_iterations = None, 0
     network.validate()
     outgoing = _directed_order(network, set(inlets))
     incoming_nodes = {segment.end_node_id for segment in network.segments.values()}
@@ -368,6 +397,8 @@ def simulate_feed_network_filling(
     last_front_gas_path_flows = {}
     last_shared_gas_diagnostics = {}
     maximum_observed_gas_iterations = 0
+    gas_state_tracker = None
+    last_gas_state_snapshot = None
     steps = 0
 
     def solve_pressure_state(active):
