@@ -111,6 +111,13 @@ class TransientThermalSolverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,initial,bc,nonlinear_max_iterations=0)
 
+    def test_rejects_nonpositive_absolute_initial_temperature(self):
+        h,k=material(); coords,cells=mesh()
+        initial={n:Quantity(300,"K") for n in coords}; initial[1]=Quantity(0,"K")
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,initial,
+                {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+
     def test_unit_conversion_and_end_time_remainder(self):
         h,k=material(); coords,cells=mesh()
         bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
