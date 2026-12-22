@@ -201,6 +201,19 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
     return tuple(merged)
 
 
+def validate_element_node_data_connectivity(datasets, element_connectivity):
+    """Require every ElementNodeData entry to match its element's local node count."""
+    connectivity = {int(tag): tuple(nodes) for tag, nodes in element_connectivity.items()}
+    for dataset in datasets:
+        if dataset.section != "ElementNodeData":
+            continue
+        for element_tag, nodal_values in dataset.values.items():
+            if element_tag not in connectivity:
+                raise ValueError("ElementNodeData references an element outside the supplied connectivity manifest.")
+            if len(nodal_values) != len(connectivity[element_tag]):
+                raise ValueError("ElementNodeData local-node count does not match element connectivity.")
+    return True
+
 def replace_msh_field_sections(path, datasets):
     """Replace supported MSH field sections with validated merged data."""
     path = os.fspath(path)
