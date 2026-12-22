@@ -45,6 +45,34 @@ $Elements
 $EndElements
 """
 
+
+PERFECT_MSH="""$MeshFormat
+2.2 0 8
+$EndMeshFormat
+$PhysicalNames
+4
+2 11 "Wax Perfect Contact"
+2 12 "Ceramic Perfect Contact"
+3 21 "Wax"
+3 22 "Ceramic"
+$EndPhysicalNames
+$Nodes
+5
+1 0 0 0
+2 1 0 0
+3 0 1 0
+4 0 0 1
+5 0 0 -1
+$EndNodes
+$Elements
+4
+101 2 2 11 31 1 2 3
+102 2 2 12 32 1 2 3
+201 4 2 21 41 1 2 3 4
+202 4 2 22 42 1 3 2 5
+$EndElements
+"""
+
 MSH41="""$MeshFormat
 4.1 0 8
 $EndMeshFormat
@@ -187,6 +215,37 @@ class GmshSurfaceRegionTests(unittest.TestCase):
                 {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
                 {"Wax":"wax-region","Ceramic":"ceramic-region"},"m",
                 expected_mesh_checksum_sha256="0"*64)
+
+    def test_perfect_bonded_contact_requires_shared_nodes_and_two_region_owners(self):
+        path=self.write_fixture(PERFECT_MSH)
+        interface=ThermalContactInterface(
+            "wax-ceramic-perfect","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            side_a_surface_group="Wax Perfect Contact",
+            side_b_surface_group="Ceramic Perfect Contact",
+            contact_mode="perfect_bonded")
+        result=resolve_contact_surface_pairs_from_msh(
+            path,[interface],
+            {"Wax Perfect Contact":"wax-region",
+             "Ceramic Perfect Contact":"ceramic-region"},
+            {"Wax":"wax-region","Ceramic":"ceramic-region"},"m")
+        self.assertEqual(result["contacts"][0]["contact_mode"],"perfect_bonded")
+        self.assertEqual(set(result["contacts"][0]["face_a"]),
+                         set(result["contacts"][0]["face_b"]))
+        self.assertIsNone(result["contacts"][0]["conductance"])
+        self.assertEqual(result["audit"]["validated_contact_triangle_count"],2)
+
+    def test_perfect_bonded_contact_rejects_duplicate_interface_nodes(self):
+        path=self.write_fixture(MSH22)
+        interface=ThermalContactInterface(
+            "wax-ceramic-perfect","wax-region","ceramic-region",Quantity(1e-8,"m"),
+            side_a_surface_group="Wax Contact",
+            side_b_surface_group="Ceramic Contact",
+            contact_mode="perfect_bonded")
+        with self.assertRaisesRegex(ValueError,"shared-node"):
+            resolve_contact_surface_pairs_from_msh(
+                path,[interface],
+                {"Wax Contact":"wax-region","Ceramic Contact":"ceramic-region"},
+                {"Wax":"wax-region","Ceramic":"ceramic-region"},"m")
 
     def test_reads_named_linear_surface_groups_and_coordinates(self):
         data=self.load()
