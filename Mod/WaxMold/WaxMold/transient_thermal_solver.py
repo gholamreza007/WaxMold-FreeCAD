@@ -74,7 +74,7 @@ class TransientThermalSolver:
                 raise ValueError("Density quantity must have kg/m3 dimensions.")
             self.density = density.base_value
         else:
-            self.density = float(density)
+            self.density = None if density is None else float(density)
         self.enthalpy = enthalpy_model
         self.conductivity = conductivity_model
         self.element_material_input = element_materials
@@ -97,8 +97,9 @@ class TransientThermalSolver:
             raise ValueError("Unsupported coordinate unit.")
         if not self.coordinates or not self.tetrahedra:
             raise ValueError("A non-empty node set and tetrahedral mesh are required.")
-        if not math.isfinite(self.density) or self.density <= 0:
-            raise ValueError("Density must be finite and positive in kg/m3.")
+        if self.element_material_input is None and (
+                self.density is None or not math.isfinite(self.density) or self.density <= 0):
+            raise ValueError("Density must be finite and positive in kg/m3 in homogeneous mode.")
         if any(len(xyz) != 3 or not all(math.isfinite(v) for v in xyz) for xyz in self.coordinates.values()):
             raise ValueError("All node coordinates must be finite 3D points.")
         if any(len(cell) != 4 or len(set(cell)) != 4 or any(n not in self.coordinates for n in cell)
