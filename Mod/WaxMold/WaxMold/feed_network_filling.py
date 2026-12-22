@@ -270,7 +270,8 @@ def simulate_feed_network_filling(
     if finite_venting and shared_venting:
         raise ValueError("Choose independent per-front vent paths or one shared gas network, not both.")
     gas_coupling_enabled = finite_venting or shared_venting
-    gas_compartment_compression = bool(gas_compartment_compression)
+    if not isinstance(gas_compartment_compression, bool):
+        raise TypeError("gas_compartment_compression must be a boolean.")
     trapped_gas_initial_pressures = dict(trapped_gas_initial_pressures or {})
     maximum_gas_volume_fraction_change = float(maximum_gas_volume_fraction_change)
     if (not math.isfinite(maximum_gas_volume_fraction_change) or
