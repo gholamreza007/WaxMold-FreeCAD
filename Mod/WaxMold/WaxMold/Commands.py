@@ -4838,7 +4838,7 @@ class AnalyzeCombinedSliderJointCommand:
                           not obj.Shape.isNull()), None)
             if guide is None or plate is None:
                 raise ValueError("Select one slider guide layout and its support plate.")
-            normal = App.Vector(guide.GuideAxis)
+            normal = App.Vector(guide.GuideAxis.x, guide.GuideAxis.y, guide.GuideAxis.z)
             if normal.Length <= 1e-12:
                 raise ValueError("GuideAxis must be non-zero.")
             normal.normalize()
