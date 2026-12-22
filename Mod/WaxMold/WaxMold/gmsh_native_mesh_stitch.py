@@ -127,6 +127,8 @@ def _non_volume_element_manifest(gmsh):
 def _physical_element_manifest(gmsh):
     records = []
     for dim, tag in sorted(gmsh.model.getPhysicalGroups()):
+        if dim == 3:
+            continue  # Volume membership is entity-based; replacement tags are expected to change.
         kinds, tag_blocks, _ = gmsh.model.mesh.getElementsForPhysicalGroup(dim, tag)
         if len(kinds) != len(tag_blocks): raise ValueError('Inconsistent physical-group element blocks.')
         members = tuple(sorted((int(kind), int(etag)) for kind, block in zip(kinds, tag_blocks) for etag in block))
