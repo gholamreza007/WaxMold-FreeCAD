@@ -314,4 +314,62 @@ class TransientThermalSolverTests(unittest.TestCase):
         self.assertEqual(result["time_steps"],4)
         self.assertAlmostEqual(result["energy_balance"][-1]["time_s"],1.0)
 
+    def test_adaptive_step_doubling_completes_and_reports_step_history(self):
+        h,k=material(); coords,cells=mesh()
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.CONVECTION,
+            heat_transfer_coefficient=Quantity(1000,"W/(m2.K)"),
+            ambient_temperature=Quantity(300,"K"))}
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(400,"K") for n in coords},bc)
+        result=solver.solve(Quantity(0.1,"s"),Quantity(0.05,"s"),
+            output_interval=Quantity(0.025,"s"),adaptive=True,
+            minimum_time_step=Quantity(0.001,"s"),
+            maximum_time_step=Quantity(0.05,"s"),
+            absolute_temperature_tolerance=Quantity(0.01,"K"),
+            relative_temperature_tolerance=0.0)
+        self.assertTrue(result["adaptive_time_stepping"])
+        self.assertGreaterEqual(result["accepted_steps"],2)
+        self.assertEqual(result["snapshots"][0]["time_s"],0.0)
+        self.assertAlmostEqual(result["snapshots"][-1]["time_s"],0.1)
+        self.assertTrue(all(b["time_s"]>a["time_s"] for a,b in zip(
+            result["snapshots"],result["snapshots"][1:])))
+        self.assertTrue(all(item["accepted"] for item in result["time_error_history"]))
+
+    def test_adaptive_solver_rejects_failed_trial_without_advancing_time(self):
+        h,k=material(); coords,cells=mesh()
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(300,"K") for n in coords},
+            {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
+        original=solver._advance_step
+        calls={"failed":False}
+        def controlled(old,dt,fixed):
+            if dt>0.025:
+                calls["failed"]=True
+                raise RuntimeError("synthetic nonlinear non-convergence")
+            return original(old,dt,fixed)
+        solver._advance_step=controlled
+        result=solver.solve(Quantity(0.05,"s"),Quantity(0.05,"s"),adaptive=True,
+            minimum_time_step=Quantity(0.005,"s"),
+            maximum_time_step=Quantity(0.05,"s"),
+            absolute_temperature_tolerance=Quantity(0.1,"K"),
+            relative_temperature_tolerance=0.0)
+        self.assertTrue(calls["failed"])
+        self.assertGreater(result["rejected_steps"],0)
+        self.assertGreater(result["accepted_steps"],0)
+        self.assertAlmostEqual(result["snapshots"][-1]["time_s"],0.05)
+
+    def test_adaptive_solver_refuses_unachievable_tolerance_at_minimum_step(self):
+        h,k=material(); coords,cells=mesh()
+        solver=TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,
+            {n:Quantity(400,"K") for n in coords},
+            {(1,2,3):ThermalBoundary(ThermalBoundaryKind.CONVECTION,
+                heat_transfer_coefficient=Quantity(1e5,"W/(m2.K)"),
+                ambient_temperature=Quantity(300,"K"))})
+        with self.assertRaisesRegex(RuntimeError,"minimum_time_step"):
+            solver.solve(Quantity(0.1,"s"),Quantity(0.01,"s"),adaptive=True,
+                minimum_time_step=Quantity(0.01,"s"),
+                maximum_time_step=Quantity(0.01,"s"),
+                absolute_temperature_tolerance=Quantity(1e-14,"K"),
+                relative_temperature_tolerance=0.0)
+
 if __name__=="__main__": unittest.main()
