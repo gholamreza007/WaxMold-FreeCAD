@@ -1,0 +1,165 @@
+"""Transfer a validated repair boundary into a Gmsh discrete surface.
+
+This adapter preserves source node tags and coordinates. It creates a 2D
+discrete mesh entity only; it does not create a CAD surface, volume, or
+replacement tetrahedra.
+"""
+from dataclasses import dataclass
+import math
+
+
+@dataclass(frozen=True)
+class GmshDiscreteSurfaceResult:
+    entity_tag: int
+    node_tags: tuple
+    element_tags: tuple
+    triangle_count: int
+    connected_components: tuple
+    status: str
+    warnings: tuple
+
+    def to_dict(self):
+        return {
+            "entity_tag": self.entity_tag,
+            "node_tags": list(self.node_tags),
+            "element_tags": list(self.element_tags),
+            "triangle_count": self.triangle_count,
+            "connected_components": [list(item) for item in self.connected_components],
+            "status": self.status,
+            "warnings": list(self.warnings),
+        }
+
+
+class GmshDiscreteSurfaceAdapter:
+    """Create one Gmsh discrete surface from a validated RepairSurface."""
+
+    TRIANGLE_3 = 2
+
+    def __init__(self, gmsh_module):
+        if gmsh_module is None:
+            raise TypeError("A Gmsh module/API instance is required.")
+        self.gmsh = gmsh_module
+
+    @staticmethod
+    def _validate(surface, node_coordinates):
+        if not isinstance(surface, dict):
+            raise TypeError("surface must be a serialized RepairSurface dictionary.")
+        if surface.get("status") != "closed_oriented_surface":
+            raise ValueError("Only a closed, oriented repair surface can be imported.")
+        triangles = surface.get("triangles")
+        components = surface.get("connected_components")
+        if not isinstance(triangles, list) or not triangles:
+            raise ValueError("Surface must contain at least one triangle.")
+        if not isinstance(components, list) or not components:
+            raise ValueError("Surface connected-component manifest is missing.")
+        if not isinstance(node_coordinates, dict):
+            raise TypeError("node_coordinates must be a node-tag mapping.")
+
+        normalized = {}
+        for raw_tag, raw_point in node_coordinates.items():
+            tag = int(raw_tag)
+            point = tuple(float(value) for value in raw_point)
+            if tag <= 0 or len(point) != 3 or any(not math.isfinite(v) for v in point):
+                raise ValueError("Node tags and coordinates must be valid finite 3D values.")
+            if tag in normalized:
+                raise ValueError("Duplicate node tag after integer normalization.")
+            normalized[tag] = point
+
+        faces = []
+        used_nodes = set()
+        for raw_face in triangles:
+            face = tuple(int(node) for node in raw_face)
+            if len(face) != 3 or len(set(face)) != 3 or any(node <= 0 for node in face):
+                raise ValueError("Every surface element must be a valid 3-node triangle.")
+            if any(node not in normalized for node in face):
+                raise ValueError("Triangle references a node without coordinates.")
+            faces.append(face)
+            used_nodes.update(face)
+        if len(set(tuple(sorted(face)) for face in faces)) != len(faces):
+            raise ValueError("Duplicate unoriented surface triangles are not allowed.")
+
+        component_faces = []
+        seen = set()
+        for raw_component in components:
+            component = tuple(int(index) for index in raw_component)
+            if not component or len(set(component)) != len(component):
+                raise ValueError("Connected components must contain unique face indices.")
+            if any(index < 0 or index >= len(faces) for index in component):
+                raise ValueError("Connected component references an invalid face index.")
+            if seen.intersection(component):
+                raise ValueError("A surface face appears in multiple components.")
+            seen.update(component)
+            component_faces.append(component)
+        if seen != set(range(len(faces))):
+            raise ValueError("Connected components do not cover every surface triangle.")
+
+        return (faces, normalized, tuple(sorted(used_nodes)), tuple(component_faces))
+
+    def import_surface(self, surface, node_coordinates, entity_tag=None,
+                       first_element_tag=1):
+        """Add a discrete surface while retaining exact node tags/coordinates.
+
+        The target Gmsh model must not already contain these node tags. Element
+        tags are allocated from first_element_tag and must also be unused.
+        """
+        faces, coordinates, node_tags, components = self._validate(
+            surface, node_coordinates)
+        first_element_tag = int(first_element_tag)
+        if first_element_tag <= 0:
+            raise ValueError("first_element_tag must be positive.")
+        element_tags = tuple(range(first_element_tag, first_element_tag + len(faces)))
+        if len(set(element_tags)) != len(element_tags):
+            raise ValueError("Generated element tags are not unique.")
+
+        gmsh = self.gmsh
+        existing_nodes = set()
+        node_types, node_tag_blocks, _ = gmsh.model.mesh.getNodes()
+        for block in node_tag_blocks:
+            existing_nodes.update(int(tag) for tag in block)
+        collision = existing_nodes.intersection(node_tags)
+        if collision:
+            raise ValueError("Gmsh model already contains source node tags: " +
+                             repr(sorted(collision)))
+
+        existing_elements = set()
+        element_types, element_tag_blocks, _ = gmsh.model.mesh.getElements()
+        for block in element_tag_blocks:
+            existing_elements.update(int(tag) for tag in block)
+        collision = existing_elements.intersection(element_tags)
+        if collision:
+            raise ValueError("Gmsh model already contains requested element tags: " +
+                             repr(sorted(collision)))
+
+        if entity_tag is not None:
+            entity_tag = int(entity_tag)
+            if entity_tag <= 0:
+                raise ValueError("entity_tag must be positive.")
+            existing_entities = {int(tag) for dim, tag in gmsh.model.getEntities(2)}
+            if entity_tag in existing_entities:
+                raise ValueError("Requested discrete surface entity tag already exists.")
+
+        flat_coordinates = [
+            value for tag in node_tags for value in coordinates[tag]
+        ]
+        flat_connectivity = [node for face in faces for node in face]
+        actual_entity_tag = gmsh.model.addDiscreteEntity(
+            2, -1 if entity_tag is None else entity_tag)
+        actual_entity_tag = int(actual_entity_tag)
+        if actual_entity_tag <= 0:
+            raise RuntimeError("Gmsh returned an invalid discrete surface entity tag.")
+
+        gmsh.model.mesh.addNodes(
+            2, actual_entity_tag, list(node_tags), flat_coordinates)
+        gmsh.model.mesh.addElementsByType(
+            actual_entity_tag, self.TRIANGLE_3, list(element_tags),
+            flat_connectivity)
+
+        return GmshDiscreteSurfaceResult(
+            actual_entity_tag, node_tags, element_tags, len(faces), components,
+            "discrete_surface_imported",
+            (
+                "Node tags and coordinates were passed to Gmsh unchanged.",
+                "One discrete surface entity contains all listed connected components.",
+                "No CAD parametrization, volume construction, remeshing, or interface conformity check was performed.",
+            ),
+        )
