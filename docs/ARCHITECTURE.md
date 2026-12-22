@@ -393,3 +393,6 @@ This validation level is a connectivity and mesher-quality screening, not proof 
 - \`mesh_defect_localization.py\`: solver-neutral element-level defect report with stable element tags, reasons, centroids and bounds for tetrahedral meshes.
 - \`freecad_mesh_defects.py\`: FreeCAD visualization adapter that creates one selectable diagnostic surface object per defective tetrahedron and retains source links and metric JSON. The source mesh is never modified.
 - \`WaxMold_VisualizeMeshDefects\`: GUI command for mesh result objects exposing \`DefectReportJSON\`, \`NodeCoordinatesJSON\`, and \`ElementConnectivityJSON\`. The command creates a review group and highlights each defective cell. This is a visualization adapter; the current Gmsh generation report is not yet automatically materialized into this GUI data-bearing object, and automatic remeshing is not implemented.
+
+
+- Gmsh generation now returns the element-level defect report plus node-coordinate and element-connectivity maps keyed by Gmsh element tag. The same report is included in MeshArtifact metadata. \`create_mesh_diagnostic_source()\` materializes these outputs in a FreeCAD feature so the existing visualization command can consume real generated-mesh data. This payload can be large; for very large meshes, a later external sidecar storage adapter should replace document-embedded JSON.
