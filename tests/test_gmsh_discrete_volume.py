@@ -61,6 +61,18 @@ class GmshDiscreteVolumeTests(unittest.TestCase):
         result = self.adapter.create_volume_boundary(self.surface)
         self.assertEqual(result.entity_tag, 1)
 
+    def test_one_connected_shell_can_use_multiple_parametrized_patches(self):
+        self.model.entities.append((2, 18))
+        surface = dict(self.surface, boundary_surface_tags=[17, 18])
+        result = self.adapter.create_volume_boundary(surface, volume_tag=32)
+        self.assertEqual(result.boundary_surface_tags, (17, 18))
+        self.assertEqual(self.model.calls[-1],
+                         ("addDiscreteEntity", 3, 32, [17, 18]))
+
+    def test_rejects_missing_patch_in_multi_surface_boundary(self):
+        surface = dict(self.surface, boundary_surface_tags=[17, 99])
+        with self.assertRaisesRegex(ValueError, "do not exist"):
+            self.adapter.create_volume_boundary(surface)
     def test_rejects_multiple_shells(self):
         surface = dict(self.surface, connected_components=[[0], [1]])
         with self.assertRaisesRegex(NotImplementedError, "exactly one"):
