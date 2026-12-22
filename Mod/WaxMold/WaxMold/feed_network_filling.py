@@ -378,9 +378,22 @@ def simulate_feed_network_filling(
             if gas_iterations >= maximum_gas_coupling_iterations:
                 raise RuntimeError(
                     "Wax/gas front-pressure coupling did not converge.")
+            relaxation = 0.5
+            for sid in active:
+                upstream_pressure = pressures[
+                    network.segments[sid].start_node_id]
+                delta_pressure = target_pressures[sid] - front_pressures[sid]
+                if delta_pressure > 0 and target_pressures[sid] >= upstream_pressure:
+                    available = upstream_pressure - front_pressures[sid]
+                    if available <= 0:
+                        raise RuntimeError(
+                            "No positive pressure head remains at wax front {!r}.".format(sid))
+                    relaxation = min(
+                        relaxation, 0.5 * available / delta_pressure)
             front_pressures = {
-                sid: 0.5 * front_pressures[sid] +
-                     0.5 * target_pressures[sid] for sid in active}
+                sid: front_pressures[sid] + relaxation *
+                     (target_pressures[sid] - front_pressures[sid])
+                for sid in active}
         maximum_observed_gas_iterations = max(
             maximum_observed_gas_iterations, gas_iterations)
         last_front_gas_pressures = dict(front_pressures)
