@@ -174,6 +174,9 @@ class ThermalAnalysisPreparationTests(unittest.TestCase):
         self.assertTrue(result["adaptive_time_stepping"])
         self.assertAlmostEqual(result["snapshots"][-1]["time_s"],1.0)
         self.assertGreater(result["accepted_steps"],0)
+        self.assertEqual(result["contact_interface_count"],1)
+        self.assertEqual(result["contact_face_pair_count"],1)
+        self.assertEqual(result["contact_modes"]["finite_resistance"],1)
 
     def test_undefined_contact_is_rejected_before_solver_construction(self):
         base=self.request.to_dict()
