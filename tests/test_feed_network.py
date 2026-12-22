@@ -117,6 +117,25 @@ class FeedNetworkTests(unittest.TestCase):
         self.assertEqual(clone.revision, network.revision + 1)
         self.assertIn("unused", clone.audit()["isolated_node_ids"])
 
+    def test_coordinate_units_are_explicit_and_round_trip(self):
+        a = FeedNode("A", (0, 0, 0), node_id="a")
+        b = FeedNode("B", (0, 0, 10), node_id="b")
+        segment = FeedSegment("Centimeter path", "sprue", "a", "b",
+                              [(0, 0, 0), (0, 0, 10)], [circle(5)],
+                              coordinate_unit="cm")
+        network = FeedNetwork("Centimeter network", [a, b], [segment],
+                              coordinate_unit="cm")
+        self.assertAlmostEqual(segment.length_m, 0.1)
+        clone = FeedNetwork.from_json(network.to_json())
+        self.assertEqual(clone.coordinate_unit, "cm")
+        self.assertAlmostEqual(clone.total_length_m, 0.1)
+
+    def test_duplicate_node_ids_are_rejected(self):
+        first = FeedNode("A", (0, 0, 0), node_id="same")
+        second = FeedNode("B", (0, 0, 1), node_id="same")
+        with self.assertRaises(ValueError):
+            FeedNetwork("Duplicate", [first, second], [])
+
     def test_feed_component_volume_breakdown(self):
         network = self.make_branch_network()
         self.assertIn("sprue", network.component_volumes_m3)
