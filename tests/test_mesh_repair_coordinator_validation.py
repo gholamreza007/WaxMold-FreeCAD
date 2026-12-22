@@ -112,6 +112,15 @@ class MeshRepairCoordinatorValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "nonmanifold_faces"):
             coordinator.execute(self.request, self.backend())
 
+    def test_rejects_backend_output_path_different_from_requested_path(self):
+        alternate = self.directory / "alternate.msh"
+        class WrongPathBackend(FixtureBackend):
+            def repair(inner, request):
+                inner.output = alternate
+                return super(WrongPathBackend, inner).repair(request)
+        with self.assertRaisesRegex(ValueError, "does not match the requested output"):
+            MeshRepairCoordinator().execute(
+                self.request, WrongPathBackend(self.output))
     def test_supports_callback_cannot_mutate_source(self):
         class MutatingSupportBackend(FixtureBackend):
             def supports(inner, request):
