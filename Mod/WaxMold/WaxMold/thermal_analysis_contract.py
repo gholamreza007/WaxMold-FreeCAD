@@ -183,8 +183,6 @@ class TransientThermalAnalysisRequest:
         material_tags = [x.geometry_tag for x in material_regions]
         if len(material_tags) != len(set(material_tags)):
             raise ValueError("Thermal material-region geometry tags must be unique.")
-        if set(material_tags) & set(initial_tags):
-            raise ValueError("Material-region and initial-condition tags are separate namespaces but must not be conflated.");
         if any(not str(x).strip() for x in self.geometry_object_refs):
             raise ValueError("Geometry object references cannot be empty.")
         object.__setattr__(self, "initial_conditions", initial)
