@@ -25,6 +25,10 @@ class TetraGeometryQualityTests(unittest.TestCase):
         elongated = {1:(0,0,0),2:(10,0,0),3:(0,1,0),4:(0,0,1)}
         r = validate_tetrahedral_geometry(elongated, [(1,2,3,4)], maximum_aspect_ratio=5)
         self.assertIn("maximum_aspect_ratio_exceeded", r.warnings)
+    def test_repeated_node_tetra_is_reported_without_crashing(self):
+        r = validate_tetrahedral_geometry(self.nodes, [(1,2,2,4)])
+        self.assertEqual(r.degenerate_element_count, 1)
+        self.assertIsNone(r.maximum_aspect_ratio)
     def test_missing_coordinates_are_rejected(self):
         with self.assertRaises(ValueError):
             validate_tetrahedral_geometry({1:(0,0,0)}, [(1,2,3,4)])
