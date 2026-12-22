@@ -34,15 +34,24 @@ class Solid:
     Edges = list(range(12))
     Vertexes = list(range(8))
 
-    def __init__(self, valid=True, closed=True):
+    def __init__(self, valid=True, closed=True, overlap_mm3=0.0):
         self.valid = valid
         self.closed = closed
+        self.overlap_mm3 = overlap_mm3
+
+    def common(self, other):
+        return Intersection(self.overlap_mm3)
 
     def isValid(self):
         return self.valid
 
     def isClosed(self):
         return self.closed
+
+
+class Intersection:
+    def __init__(self, volume):
+        self.Volume = volume
 
 
 class Shape:
@@ -118,6 +127,12 @@ class FreeCADDavityGeometryTests(unittest.TestCase):
         self.assertEqual(manifest.regions[0].solid_index, 0)
         self.assertEqual(manifest.regions[1].solid_index, 1)
         self.assertEqual(manifest.total_volume_m3, 4.8e-5)
+
+    def test_rejects_overlapping_solids_in_one_cavity_object(self):
+        doc = Document({"Cavity": Object(Shape([
+            Solid(overlap_mm3=0.01), Solid()]))})
+        with self.assertRaisesRegex(ValueError, "overlapping solids"):
+            self.extract(document=doc)
 
     def test_rejects_invalid_or_open_solid(self):
         for solid in (Solid(valid=False), Solid(closed=False)):
