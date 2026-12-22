@@ -1,0 +1,92 @@
+# Product Scope and Development Roadmap
+
+## Product definition
+
+WaxMold is intended to become a professional engineering workbench for **wax-injection tooling and the complete investment-casting process chain**. It is not a general-purpose plastic-injection package and does not include sand casting. Sand-casting tooling is explicitly reserved for a separate workbench.
+
+The roadmap describes target capabilities, not current implementation status. A subsystem is not production-ready merely because its interface, data model, geometric preview, or preliminary estimator exists.
+
+## Product domains
+
+1. **CAD and mold design** — pattern diagnostics and repair proposals; pull direction, draft, undercuts, true curved-surface silhouette and parting; parting surfaces and topology-safe separation; cores, sliders, lifters, inserts, multi-piece and multicavity molds; mold bases, guides, hardware, tolerances, assembly and drawings.
+2. **Wax injection engineering and CAE** — wax-specific material data; shrinkage compensation; sprue, runner, gate and vent design; fill, pressure, temperature, air traps, weld/merge fronts, cooling and solidification; ejection, friction, deformation and process recipes.
+3. **Wax tree assembly** — sprue and branch layout, pattern attachment, spacing, orientation, centre of gravity, mass, capacity and ceramic-coating accessibility.
+4. **Ceramic shell engineering** — slurry and stucco materials, layer build-up, thickness, drying, shell mass, dimensional change, heat transfer and cracking-risk assessment.
+5. **Dewax and burnout** — autoclave pressure/temperature cycles, wax melting and drainage, expansion loading, shell heating, burnout schedules and residue assessment.
+6. **Metal casting system and CAE** — alloy-specific pouring systems, filters, gates and feeders; filling, thermal loss, turbulence and gas entrapment; solidification, feeding, hot spots, shrinkage porosity, stress and distortion.
+7. **Post-casting** — knockout, cut-off, gate removal, grinding, finishing, machining and heat treatment records.
+8. **Quality and metrology** — CAD-to-scan comparison, deviation maps, dimensions, wall thickness, shrinkage calibration, CMM results, defect tracking and batch traceability.
+9. **CAM and manufacturing** — validated 2.5D/3D and multi-axis machining workflows, stock and machine simulation, tool/holder/machine collision checks, feeds and speeds, postprocessors and controlled NC output.
+10. **Shared engineering data** — materials, machines, tooling, process recipes, units, provenance, calibration and project/batch records.
+
+## Architecture boundaries
+
+Keep the following domains independently testable and loosely coupled:
+
+- **Core Platform**: project identity, persistent schema/versioning, units, quantities, validation results, provenance, configuration, logging and common interfaces.
+- **CAD Engine**: FreeCAD document integration, OpenCascade shape operations, topology inspection, geometry construction and neutral exchange.
+- **Mold Design Engine**: parting, cores, sliders, lifters, mold base, hardware, tolerances and assembly.
+- **Wax Process Engine**: wax properties, injection process, feeding, venting, filling, cooling and ejection.
+- **Tree Assembly Engine**: tree topology, attachment and layout constraints.
+- **Ceramic Shell Engine**: slurry/stucco, coating layers, drying and shell properties.
+- **Thermal Cycle Engine**: dewax, burnout and kiln/autoclave cycle definitions and calculations.
+- **Casting Engine**: metal delivery system, alloy data, filling and solidification.
+- **Post-process Engine**: knockout, cut-off, finishing, heat treatment and machining handoff.
+- **Quality Engine**: inspection plans, measurements, deviation analysis, calibration and traceability.
+- **CAM Engine**: machine/tool models, toolpaths, simulation, postprocessor interfaces and NC validation.
+- **Data Engine**: versioned material, machine, tool and process libraries with source and approval metadata.
+- **Solver Adapters**: explicit interfaces to internal numerical methods and optional external solvers. A solver adapter must declare supported physics, dimensions, assumptions, limitations and input/output schema.
+
+Do not place domain calculations in GUI command classes. GUI commands should collect validated inputs, call domain services, and create inspectable FreeCAD objects/reports. Cross-domain workflows should exchange versioned data contracts rather than reaching into another engine's private implementation.
+
+## Shared data and engineering contracts
+
+- Use explicit units for every physical quantity. Internal calculations should use a documented canonical unit system; conversions belong at input/output boundaries.
+- Distinguish geometry, material properties, process settings, machine settings, measured observations and calculated results.
+- Every material or process value must carry its source, units, valid temperature/pressure/range, applicable material grade or condition, and status (user-entered, literature, supplier, measured, calibrated, or approved). Never silently invent production defaults.
+- Preserve the provenance of derived values: input identifiers and revisions, method/solver version, assumptions, warnings and timestamp.
+- Keep wax-pattern shrinkage and alloy-casting shrinkage as separate stages. Support future anisotropic and spatial compensation without silently applying a factor twice.
+- Use explicit statuses for results: **screening**, **engineering estimate**, **simulation**, and **validated prediction**. Do not label a result validated without documented comparison against measurements or a trusted reference.
+- A failed, unsupported or numerically unconverged calculation must return a clear failure/unknown state, not a plausible-looking number.
+- Store persistent object links and schema versions. Provide migration paths when stored project data changes.
+- Prefer deterministic calculations and tests. Record random seeds and solver settings where stochastic or iterative methods are used.
+
+## Simulation maturity and safety boundaries
+
+Simulation features must be introduced in layers: geometry-based screening, engineering estimates, numerical simulation, then validation against physical measurements or independently trusted solvers. Each result must state which layer it belongs to.
+
+Physical models must be selected per process and material. Wax rheology is not interchangeable with molten-alloy flow; ceramic shell drying is not equivalent to metal solidification. Temperature-dependent properties, phase change, latent heat, boundary conditions and mesh/time-step convergence must be represented when relevant. Where data or physics are missing, expose the limitation and do not imply predictive accuracy.
+
+CAM output must remain disabled or clearly marked as non-production until machine kinematics, tool/holder geometry, safe motion, postprocessor behaviour and collision validation are configured for the target machine. A geometrically plausible path is not proof of a safe machining operation.
+
+## Development sequence
+
+| Phase | Focus | Exit evidence |
+|---|---|---|
+| 0 | Core architecture and shared contracts | Documented module boundaries, unit/provenance/result schemas, versioning and test strategy |
+| 1 | Mold CAD completion | Robust curved-surface parting, topology-safe split, core/cavity and geometry validation tests |
+| 2 | Mold assembly and hardware | Parametric components, fit/tolerance checks, assembly and motion/interference tests |
+| 3 | Wax feed and vent design | Parameterized feed network, sizing assumptions, flow-region and vent validation |
+| 4 | Wax injection CAE | Wax-specific fill/pressure/temperature model with convergence and benchmark cases |
+| 5 | Wax cooling and ejection | Cooling/solidification and ejection models with measurable validation cases |
+| 6 | Tree assembly | Constraint-based layout, mass/centre-of-gravity and accessibility checks |
+| 7 | Ceramic shell | Layer/material model, drying and shell thermal/mechanical assessment |
+| 8 | Dewax and burnout | Cycle modelling, wax drainage and shell thermal-stress validation |
+| 9 | Metal casting system | Feed/gate/runner/filter/feeder design and alloy-aware constraints |
+| 10 | Casting CAE | Filling, solidification, feeding, porosity-risk and stress/distortion validation |
+| 11 | Post-casting | Traceable finishing, cut-off, heat-treatment and machining workflows |
+| 12 | Quality and metrology | Measurement import, CAD comparison, calibration and batch traceability |
+| 13 | CAM completion | Machine-aware paths, simulation, postprocessors and validated NC workflow |
+| 14 | Industrial validation | Documented physical trials, repeatability, acceptance criteria and release process |
+
+## Scope exclusions
+
+- Sand casting and sand-mold design.
+- Generic plastic injection molding as a product domain.
+- Unrelated general-purpose mechanical design features without a direct investment-casting workflow.
+- Unsupported claims of solver accuracy or industrial certification.
+- Production NC/G-code generation without a defined and validated machine/postprocessor configuration.
+
+## Current baseline
+
+The existing workbench is an early-development geometry and planning baseline. Existing modules such as pattern analysis, draft/undercut screening, parting proposals, core and slider geometry, compensation helpers and experimental CAM planning must retain their documented limitations. This roadmap does not imply that the planned process engines or CAE solvers already exist.
