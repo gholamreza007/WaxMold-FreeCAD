@@ -100,34 +100,45 @@ def create_mesh_defect_visualization(document, source_object, defect_report,
 
 
 def create_mesh_diagnostic_source(document, source_mesh, generation_report):
-    """Persist Gmsh localization data in a FreeCAD feature for later review."""
+    """Create a lightweight FreeCAD link to a checksummed diagnostics sidecar."""
     if document is None or source_mesh is None:
         raise ValueError("A document and source mesh object are required.")
     required = ("defect_report", "node_coordinates", "element_connectivity", "artifact")
     if any(not hasattr(generation_report, name) for name in required):
         raise TypeError("Expected a GmshGenerationReport with localization data.")
+
+    sidecar_uri = getattr(generation_report, "diagnostics_uri", "")
+    sidecar_checksum = getattr(generation_report, "diagnostics_checksum_sha256", "")
+    if not sidecar_uri:
+        from .mesh_diagnostics_store import write_mesh_diagnostics
+        sidecar_uri = generation_report.artifact.artifact_uri + ".diagnostics.json.gz"
+        sidecar = write_mesh_diagnostics(generation_report, sidecar_uri)
+        sidecar_uri = sidecar["uri"]
+        sidecar_checksum = sidecar["checksum_sha256"]
+
     import FreeCAD as App
     obj = document.addObject("App::FeaturePython", "MeshDiagnosticSource")
-    obj.Label = "Mesh Diagnostics — {}".format(source_mesh.Label)
-    obj.addProperty("App::PropertyLink", "SourceMesh", "WaxMold")
-    obj.SourceMesh = source_mesh
-    obj.addProperty("App::PropertyString", "DefectReportJSON", "WaxMold")
-    obj.DefectReportJSON = json.dumps(generation_report.defect_report, sort_keys=True)
-    obj.addProperty("App::PropertyString", "NodeCoordinatesJSON", "WaxMold")
-    obj.NodeCoordinatesJSON = json.dumps(
-        {str(tag): list(point) for tag, point in generation_report.node_coordinates.items()},
-        sort_keys=True)
-    obj.addProperty("App::PropertyString", "ElementConnectivityJSON", "WaxMold")
-    obj.ElementConnectivityJSON = json.dumps(
-        {str(tag): list(nodes) for tag, nodes in generation_report.element_connectivity.items()},
-        sort_keys=True)
-    obj.addProperty("App::PropertyString", "CoordinateUnit", "WaxMold")
-    obj.CoordinateUnit = generation_report.artifact.coordinate_unit
-    obj.addProperty("App::PropertyString", "MeshArtifactJSON", "WaxMold")
-    obj.MeshArtifactJSON = generation_report.artifact.to_json()
-    obj.addProperty("App::PropertyInteger", "DefectCount", "WaxMold")
-    obj.DefectCount = generation_report.defect_report.get("defective_element_count", 0)
-    obj.addProperty("App::PropertyString", "MeshChecksum", "WaxMold")
-    obj.MeshChecksum = generation_report.artifact.checksum_sha256
-    document.recompute()
-    return obj
+    try:
+        obj.Label = "Mesh Diagnostics — {}".format(source_mesh.Label)
+        obj.addProperty("App::PropertyLink", "SourceMesh", "WaxMold")
+        obj.SourceMesh = source_mesh
+        obj.addProperty("App::PropertyString", "DiagnosticsURI", "WaxMold")
+        obj.DiagnosticsURI = str(sidecar_uri)
+        obj.addProperty("App::PropertyString", "DiagnosticsChecksum", "WaxMold")
+        obj.DiagnosticsChecksum = str(sidecar_checksum)
+        obj.addProperty("App::PropertyString", "CoordinateUnit", "WaxMold")
+        obj.CoordinateUnit = generation_report.artifact.coordinate_unit
+        obj.addProperty("App::PropertyString", "MeshArtifactJSON", "WaxMold")
+        obj.MeshArtifactJSON = generation_report.artifact.to_json()
+        obj.addProperty("App::PropertyInteger", "DefectCount", "WaxMold")
+        obj.DefectCount = generation_report.defect_report.get("defective_element_count", 0)
+        obj.addProperty("App::PropertyString", "MeshChecksum", "WaxMold")
+        obj.MeshChecksum = generation_report.artifact.checksum_sha256
+        document.recompute()
+        return obj
+    except Exception:
+        try:
+            document.removeObject(obj.Name)
+        except Exception:
+            pass
+        raise
