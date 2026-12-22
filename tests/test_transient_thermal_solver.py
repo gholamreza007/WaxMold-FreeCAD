@@ -100,6 +100,19 @@ class TransientThermalSolverTests(unittest.TestCase):
                 {n:Quantity(300,"K") for n in bad},
                 {(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)})
 
+    def test_rejects_duplicate_cells_and_nonmanifold_faces(self):
+        h,k=material(); coords,cells=mesh()
+        initial={n:Quantity(300,"K") for n in coords}
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,{1:(1,2,3,4),2:(4,3,2,1)},"m",
+                Quantity(1000,"kg/m3"),h,k,initial,bc)
+        coords.update({5:(0,0,-1),6:(0,0,2)})
+        initial={n:Quantity(300,"K") for n in coords}
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,{1:(1,2,3,4),2:(1,3,2,5),3:(1,2,3,6)},"m",
+                Quantity(1000,"kg/m3"),h,k,initial,bc)
+
     def test_output_interval_controls_snapshot_cadence(self):
         h,k=material(); coords,cells=mesh()
         bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
