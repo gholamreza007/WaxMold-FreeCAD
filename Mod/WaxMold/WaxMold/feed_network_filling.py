@@ -359,19 +359,44 @@ def simulate_feed_network_filling(
             pressures, flows = _solve_front_pressures(
                 network, filled, active, wet_nodes, inlets, set(vents), ambient,
                 resistances, fractions, front_floor, front_pressures)
-            if not finite_venting:
+            if not gas_coupling_enabled:
                 break
             target_pressures = {}
-            for sid in active:
-                q_front = flows[sid]
-                if not math.isfinite(q_front) or q_front <= 0:
-                    raise RuntimeError(
-                        "Finite-vent coupling produced a non-positive front flow.")
-                gas_result = solve_isothermal_vent_network(
-                    tuple(vent_paths_by_front[sid]),
-                    Quantity(q_front, "m3/s"), gas_dynamic_viscosity,
-                    gas_temperature, gas_r, gas_outlet_absolute_pressure)
-                target_pressures[sid] = ambient + gas_result.inlet_gauge_pressure_Pa
+            if finite_venting:
+                for sid in active:
+                    q_front = flows[sid]
+                    if not math.isfinite(q_front) or q_front <= 0:
+                        raise RuntimeError(
+                            "Finite-vent coupling produced a non-positive front flow.")
+                    gas_result = solve_isothermal_vent_network(
+                        tuple(vent_paths_by_front[sid]),
+                        Quantity(q_front, "m3/s"), gas_dynamic_viscosity,
+                        gas_temperature, gas_r, gas_outlet_absolute_pressure)
+                    target_pressures[sid] = ambient + gas_result.inlet_gauge_pressure_Pa
+            else:
+                source_flows = {}
+                for sid in active:
+                    q_front = flows[sid]
+                    if not math.isfinite(q_front) or q_front <= 0:
+                        raise RuntimeError(
+                            "Shared-vent coupling produced a non-positive front flow.")
+                    node_id = front_gas_node_by_segment[sid]
+                    source_flows[node_id] = (
+                        source_flows.get(node_id, 0.0) + q_front)
+                gas_result = solve_shared_gas_vent_network(
+                    shared_gas_vent_network,
+                    {node: Quantity(flow, "m3/s")
+                     for node, flow in source_flows.items()},
+                    gas_dynamic_viscosity, gas_temperature, gas_r,
+                    gas_outlet_absolute_pressure,
+                    pressure_tolerance_Pa=gas_tol,
+                    maximum_iterations=maximum_gas_coupling_iterations)
+                outlet_abs = gas_outlet_absolute_pressure.to("Pa").value
+                target_pressures = {
+                    sid: ambient + (
+                        gas_result.node_absolute_pressures_Pa[
+                            front_gas_node_by_segment[sid]] - outlet_abs)
+                    for sid in active}
             gas_iterations += 1
             pressure_error = max(
                 abs(target_pressures[sid] - front_pressures[sid])
@@ -382,24 +407,48 @@ def simulate_feed_network_filling(
                     network, filled, active, wet_nodes, inlets, set(vents),
                     ambient, resistances, fractions, front_floor, front_pressures)
                 verification_error = 0.0
-                verified_path_flows = {}
-                for sid in active:
-                    gas_result = solve_isothermal_vent_network(
-                        tuple(vent_paths_by_front[sid]),
-                        Quantity(flows[sid], "m3/s"), gas_dynamic_viscosity,
-                        gas_temperature, gas_r, gas_outlet_absolute_pressure)
+                if finite_venting:
+                    verified_path_flows = {}
+                    for sid in active:
+                        gas_result = solve_isothermal_vent_network(
+                            tuple(vent_paths_by_front[sid]),
+                            Quantity(flows[sid], "m3/s"), gas_dynamic_viscosity,
+                            gas_temperature, gas_r, gas_outlet_absolute_pressure)
+                        verification_error = max(
+                            verification_error,
+                            abs((ambient + gas_result.inlet_gauge_pressure_Pa) -
+                                front_pressures[sid]))
+                        verified_path_flows[sid] = dict(
+                            gas_result.path_volume_flows_m3_s)
+                    if verification_error <= 2.0 * gas_tol:
+                        last_front_gas_path_flows = verified_path_flows
+                        break
+                else:
+                    verified_sources = {}
+                    for sid in active:
+                        node_id = front_gas_node_by_segment[sid]
+                        verified_sources[node_id] = (
+                            verified_sources.get(node_id, 0.0) + flows[sid])
+                    gas_result = solve_shared_gas_vent_network(
+                        shared_gas_vent_network,
+                        {node: Quantity(flow, "m3/s")
+                         for node, flow in verified_sources.items()},
+                        gas_dynamic_viscosity, gas_temperature, gas_r,
+                        gas_outlet_absolute_pressure,
+                        pressure_tolerance_Pa=gas_tol,
+                        maximum_iterations=maximum_gas_coupling_iterations)
                     verification_error = max(
-                        verification_error,
-                        abs((ambient + gas_result.inlet_gauge_pressure_Pa) -
-                            front_pressures[sid]))
-                    verified_path_flows[sid] = dict(gas_result.path_volume_flows_m3_s)
-                if verification_error <= 2.0 * gas_tol:
-                    last_front_gas_path_flows = verified_path_flows
-                    break
+                        abs(ambient + (
+                            gas_result.node_absolute_pressures_Pa[
+                                front_gas_node_by_segment[sid]] - outlet_abs) -
+                            front_pressures[sid]) for sid in active)
+                    if verification_error <= 2.0 * gas_tol:
+                        last_shared_gas_diagnostics = gas_result.to_dict()
+                        break
             if gas_iterations >= maximum_gas_coupling_iterations:
                 raise RuntimeError(
                     "Wax/gas front-pressure coupling did not converge.")
-            relaxation = 0.5
+            relaxation_factor = 0.5
             for sid in active:
                 upstream_pressure = pressures[
                     network.segments[sid].start_node_id]
@@ -409,10 +458,10 @@ def simulate_feed_network_filling(
                     if available <= 0:
                         raise RuntimeError(
                             "No positive pressure head remains at wax front {!r}.".format(sid))
-                    relaxation = min(
-                        relaxation, 0.5 * available / delta_pressure)
+                    relaxation_factor = min(
+                        relaxation_factor, 0.5 * available / delta_pressure)
             front_pressures = {
-                sid: front_pressures[sid] + relaxation *
+                sid: front_pressures[sid] + relaxation_factor *
                      (target_pressures[sid] - front_pressures[sid])
                 for sid in active}
         maximum_observed_gas_iterations = max(
