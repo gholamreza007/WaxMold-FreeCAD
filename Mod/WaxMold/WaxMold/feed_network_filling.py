@@ -1,0 +1,379 @@
+"""Transient 1-D free-surface advancement in a vented wax feed network.
+
+This is a quasi-steady, pressure-driven network filling model. It advances
+liquid fronts through directed feed segments while treating every front as
+connected to a low-resistance gas vent through the remaining dry network.
+Gas compression, finite vent resistance, cavity geometry and 3-D flow are not
+modelled. The model is restricted to Newtonian temperature-curve rheology.
+"""
+from dataclasses import dataclass
+import math
+
+from .feed_network import FeedNetwork
+from .feed_network_flow import _segment_geometry, _solve_dense
+from .units import Quantity
+from .wax_rheology import RheologyModelType
+
+
+@dataclass(frozen=True)
+class FeedNetworkFillingResult:
+    status: str
+    total_fill_time_s: float
+    segment_fill_fractions: dict
+    segment_fill_arrival_times_s: dict
+    segment_front_positions_m: dict
+    segment_flows_m3_s: dict
+    node_pressures_Pa: dict
+    inlet_volume_m3: float
+    filled_volume_m3: float
+    volume_balance_residual_m3: float
+    time_history: tuple
+    warnings: tuple
+    assumptions: tuple
+
+    def to_dict(self):
+        return {
+            "status": self.status,
+            "total_fill_time_s": self.total_fill_time_s,
+            "segment_fill_fractions": dict(self.segment_fill_fractions),
+            "segment_fill_arrival_times_s": dict(self.segment_fill_arrival_times_s),
+            "segment_front_positions_m": dict(self.segment_front_positions_m),
+            "segment_flows_m3_s": dict(self.segment_flows_m3_s),
+            "node_pressures_Pa": dict(self.node_pressures_Pa),
+            "inlet_volume_m3": self.inlet_volume_m3,
+            "filled_volume_m3": self.filled_volume_m3,
+            "volume_balance_residual_m3": self.volume_balance_residual_m3,
+            "time_history": [dict(item) for item in self.time_history],
+            "warnings": list(self.warnings),
+            "assumptions": list(self.assumptions),
+            "evidence": "quasi_steady_1d_vented_front_network_screening_not_cavity_3d_cfd",
+        }
+
+
+def _directed_order(network, inlet_nodes):
+    indegree = {node: 0 for node in network.nodes}
+    outgoing = {node: [] for node in network.nodes}
+    for segment in network.segments.values():
+        outgoing[segment.start_node_id].append(segment.segment_id)
+        indegree[segment.end_node_id] += 1
+    ready = sorted(node for node, degree in indegree.items() if degree == 0)
+    order = []
+    while ready:
+        node = ready.pop(0)
+        order.append(node)
+        for segment_id in outgoing[node]:
+            target = network.segments[segment_id].end_node_id
+            indegree[target] -= 1
+            if indegree[target] == 0:
+                ready.append(target)
+                ready.sort()
+    if len(order) != len(network.nodes):
+        raise NotImplementedError(
+            "Directed cycles are not supported by transient network filling.")
+    reachable = set(inlet_nodes)
+    for node in order:
+        if node in reachable:
+            reachable.update(network.segments[sid].end_node_id
+                             for sid in outgoing[node])
+    unreachable = sorted(
+        sid for sid, segment in network.segments.items()
+        if segment.start_node_id not in reachable)
+    if unreachable:
+        raise ValueError(
+            "Every feed segment must be directionally reachable from an inlet; "
+            "unreachable: " + ", ".join(unreachable))
+    return outgoing
+
+
+def _dry_path_to_vent(network, start_node, filled, vent_nodes):
+    adjacency = {node: set() for node in network.nodes}
+    for sid, segment in network.segments.items():
+        if sid not in filled:
+            adjacency[segment.start_node_id].add(segment.end_node_id)
+            adjacency[segment.end_node_id].add(segment.start_node_id)
+    seen = {start_node}
+    stack = [start_node]
+    while stack:
+        node = stack.pop()
+        if node in vent_nodes:
+            return True
+        for neighbour in adjacency[node] - seen:
+            seen.add(neighbour)
+            stack.append(neighbour)
+    return False
+
+
+def _solve_front_pressures(network, filled, active, wet_nodes, inlet_pressures,
+                           ambient_pressure, resistances):
+    fixed = dict(inlet_pressures)
+    unknown = sorted(node for node in wet_nodes if node not in fixed)
+    index = {node: i for i, node in enumerate(unknown)}
+    matrix = [[0.0 for _ in unknown] for _ in unknown]
+    rhs = [0.0 for _ in unknown]
+
+    def add_link(a, b, resistance, fixed_b=None):
+        if not math.isfinite(resistance) or resistance <= 0.0:
+            raise ValueError("Transient hydraulic resistance must be finite and positive.")
+        conductance = 1.0 / resistance
+        if a in index:
+            ia = index[a]
+            matrix[ia][ia] += conductance
+            if b in index:
+                matrix[ia][index[b]] -= conductance
+            else:
+                pressure = fixed[b] if fixed_b is None else fixed_b
+                rhs[ia] += conductance * pressure
+        if b in index and fixed_b is None:
+            ib = index[b]
+            matrix[ib][ib] += conductance
+            if a in index:
+                matrix[ib][index[a]] -= conductance
+            else:
+                rhs[ib] += conductance * fixed[a]
+
+    for sid in filled:
+        segment = network.segments[sid]
+        add_link(segment.start_node_id, segment.end_node_id, resistances[sid])
+    for sid in active:
+        segment = network.segments[sid]
+        # A partial segment terminates at a moving front exposed to vent pressure.
+        add_link(segment.start_node_id, "__front__" + sid,
+                 resistances[sid] * max(1e-9, _solve_front_pressures.fractions[sid]),
+                 fixed_b=ambient_pressure)
+
+    solved = _solve_dense(matrix, rhs) if unknown else []
+    pressures = dict(fixed)
+    pressures.update({node: solved[index[node]] for node in unknown})
+    flows = {}
+    for sid in filled:
+        segment = network.segments[sid]
+        flows[sid] = ((pressures[segment.start_node_id] -
+                       pressures[segment.end_node_id]) / resistances[sid])
+    for sid in active:
+        segment = network.segments[sid]
+        resistance = resistances[sid] * max(
+            1e-9, _solve_front_pressures.fractions[sid])
+        flows[sid] = ((pressures[segment.start_node_id] -
+                       ambient_pressure) / resistance)
+    return pressures, flows
+
+
+def simulate_feed_network_filling(
+        network, viscosity_model, segment_temperatures, density,
+        inlet_pressures, vent_pressures, maximum_time_step_s=0.05,
+        maximum_fraction_increment=0.1, minimum_time_step_s=1e-8,
+        maximum_steps=200000, continuity_tolerance=1e-8):
+    """Advance wax fronts through a directed, vented feed network.
+
+    inlet_pressures and vent_pressures map node IDs to pressure Quantities.
+    All vents must share one gas pressure. Fronts are assumed to have a
+    negligible-resistance gas path to at least one declared vent.
+    """
+    if not isinstance(network, FeedNetwork):
+        raise TypeError("network must be a FeedNetwork.")
+    if getattr(viscosity_model, "model_type", None) != RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE:
+        raise NotImplementedError(
+            "Transient filling currently requires a Newtonian temperature-curve rheology model.")
+    if not isinstance(density, Quantity) or density.dimension != "density" or density.base_value <= 0:
+        raise ValueError("Wax density must be a positive density Quantity.")
+    if set(segment_temperatures) != set(network.segments):
+        raise ValueError("Segment temperature map must cover every segment exactly.")
+    if not inlet_pressures or not vent_pressures:
+        raise ValueError("At least one inlet and one vent pressure are required.")
+    if set(inlet_pressures) & set(vent_pressures):
+        raise ValueError("A node cannot be both an inlet and a vent.")
+    def pressure_map(values, label):
+        result = {}
+        for node, value in values.items():
+            if node not in network.nodes:
+                raise ValueError(label + " references an unknown network node.")
+            if not isinstance(value, Quantity) or value.dimension != "pressure":
+                raise TypeError(label + " values must be pressure Quantities.")
+            result[node] = value.to("Pa").base_value
+        return result
+    inlets = pressure_map(inlet_pressures, "Inlet pressure")
+    vents = pressure_map(vent_pressures, "Vent pressure")
+    ambient_values = list(vents.values())
+    ambient = ambient_values[0]
+    if any(abs(value - ambient) > 1e-9 * max(abs(ambient), abs(value), 1.0)
+           for value in ambient_values[1:]):
+        raise ValueError("All vent pressures must be equal in this gas-pressure approximation.")
+    if any(value <= ambient for value in inlets.values()):
+        raise ValueError("Every inlet pressure must exceed the vent pressure.")
+    max_dt = float(maximum_time_step_s)
+    min_dt = float(minimum_time_step_s)
+    fraction_step = float(maximum_fraction_increment)
+    tolerance = float(continuity_tolerance)
+    if not math.isfinite(max_dt) or max_dt <= 0:
+        raise ValueError("maximum_time_step_s must be finite and positive.")
+    if not math.isfinite(min_dt) or min_dt <= 0 or min_dt > max_dt:
+        raise ValueError("minimum_time_step_s must be positive and no greater than maximum_time_step_s.")
+    if not math.isfinite(fraction_step) or not 0 < fraction_step <= 1:
+        raise ValueError("maximum_fraction_increment must be in (0, 1].")
+    if not math.isfinite(tolerance) or tolerance <= 0:
+        raise ValueError("continuity_tolerance must be finite and positive.")
+    if isinstance(maximum_steps, bool) or not isinstance(maximum_steps, int) or maximum_steps < 1:
+        raise ValueError("maximum_steps must be a positive integer.")
+    network.validate()
+    outgoing = _directed_order(network, set(inlets))
+    if any(node not in network.nodes for node in vents):
+        raise ValueError("Invalid vent node.")
+    if not set(vents).issubset(set(network.nodes)):
+        raise ValueError("Invalid vent nodes.")
+
+    resistances = {}
+    areas = {}
+    reynolds_factors = {}
+    volumes = {}
+    warnings = [
+        "Quasi-steady laminar pressure is solved at each front-advance step; fluid inertia and water-hammer effects are omitted.",
+        "Each active wax front is assumed to have negligible-resistance communication with a declared vent; gas pressure is uniform and fixed.",
+        "Air compression, finite vent resistance, air traps, gas dissolution and back-pressure dynamics are not modelled.",
+        "The model fills only the supplied feed-network segments; it does not include the mold cavity unless cavity passages are explicitly represented as segments.",
+        "Circular constant-section segment resistance is exact for fully developed laminar flow; tapered and non-circular resistance uses a hydraulic-diameter approximation.",
+    ]
+    for sid, segment in network.segments.items():
+        temperature = segment_temperatures[sid]
+        if not isinstance(temperature, Quantity) or temperature.dimension != "temperature":
+            raise TypeError("Every segment temperature must be a temperature Quantity.")
+        viscosity = viscosity_model.viscosity_at(temperature).to("Pa.s").base_value
+        if not math.isfinite(viscosity) or viscosity <= 0:
+            raise ValueError("Wax viscosity must be finite and positive.")
+        factor, area, hydraulic_diameter, length = _segment_geometry(segment)
+        resistance = viscosity * factor
+        if not math.isfinite(resistance) or resistance <= 0:
+            raise ValueError("Segment resistance must be finite and positive.")
+        resistances[sid] = resistance
+        areas[sid] = area
+        reynolds_factors[sid] = density.to("kg/m3").base_value * hydraulic_diameter / (
+            viscosity * area)
+        volumes[sid] = segment.volume_m3
+    wet_nodes = set(inlets)
+    fractions = {sid: 0.0 for sid in network.segments}
+    arrival = {}
+    filled = set()
+    time_s = 0.0
+    injected_volume = 0.0
+    history = []
+    last_pressures = dict(inlets)
+    last_flows = {}
+    steps = 0
+
+    while len(filled) < len(network.segments):
+        steps += 1
+        if steps > maximum_steps:
+            raise RuntimeError("Transient filling exceeded maximum_steps.")
+        active = sorted(
+            sid for sid, segment in network.segments.items()
+            if sid not in filled and segment.start_node_id in wet_nodes)
+        if not active:
+            remaining = sorted(set(network.segments) - filled)
+            raise RuntimeError(
+                "Filling stalled with unreachable/unfilled segments: " +
+                ", ".join(remaining))
+        for sid in active:
+            end_node = network.segments[sid].end_node_id
+            if not _dry_path_to_vent(network, end_node, filled, set(vents)):
+                raise ValueError(
+                    "Air ahead of front in segment {!r} has no declared vent path; "
+                    "gas compression is not modelled.".format(
+                        network.segments[sid].name))
+        _solve_front_pressures.fractions = fractions
+        pressures, flows = _solve_front_pressures(
+            network, filled, active, wet_nodes, inlets, ambient, resistances)
+        for sid in filled:
+            if flows[sid] < -tolerance:
+                raise ValueError(
+                    "Reverse flow detected in already filled directed segment {!r}.".format(
+                        network.segments[sid].name))
+        front_flows = {sid: flows[sid] for sid in active}
+        if any(not math.isfinite(q) or q <= 0 for q in front_flows.values()):
+            raise RuntimeError(
+                "One or more active wax fronts have no positive advancing flow.")
+        dt = min(
+            max_dt,
+            min(fraction_step * volumes[sid] / front_flows[sid]
+                for sid in active))
+        if dt < min_dt:
+            raise RuntimeError(
+                "Required adaptive front-advance time step fell below minimum_time_step_s.")
+        node_residual = {node: 0.0 for node in wet_nodes}
+        for sid in filled:
+            segment = network.segments[sid]
+            q = flows[sid]
+            node_residual[segment.start_node_id] += q
+            node_residual[segment.end_node_id] -= q
+        for sid in active:
+            node_residual[network.segments[sid].start_node_id] += flows[sid]
+        internal_error = max(
+            (abs(node_residual[node]) for node in wet_nodes if node not in inlets),
+            default=0.0)
+        inlet_flow = math.fsum(
+            node_residual[node] for node in inlets)
+        front_flow = math.fsum(front_flows.values())
+        flow_scale = max(abs(inlet_flow), abs(front_flow), 1e-30)
+        if abs(inlet_flow - front_flow) > tolerance * flow_scale:
+            raise RuntimeError("Instantaneous inlet/front flow balance failed.")
+        if internal_error > tolerance * flow_scale:
+            raise RuntimeError("Instantaneous internal-node continuity failed.")
+
+        before = dict(fractions)
+        newly_filled = []
+        for sid in active:
+            increment = flows[sid] * dt / volumes[sid]
+            fractions[sid] = min(1.0, fractions[sid] + increment)
+            if fractions[sid] >= 1.0 - 1e-12:
+                fractions[sid] = 1.0
+                filled.add(sid)
+                arrival[sid] = time_s + dt
+                newly_filled.append(sid)
+        step_volume = inlet_flow * dt
+        injected_volume += step_volume
+        time_s += dt
+        for sid in newly_filled:
+            wet_nodes.add(network.segments[sid].end_node_id)
+        current_filled_volume = math.fsum(
+            fractions[sid] * volumes[sid] for sid in fractions)
+        residual = injected_volume - current_filled_volume
+        balance_scale = max(injected_volume, current_filled_volume, 1e-30)
+        if abs(residual) > max(1e-15, 1e-8 * balance_scale):
+            raise RuntimeError("Cumulative wax-volume conservation failed.")
+        last_pressures = pressures
+        last_flows = flows
+        history.append({
+            "time_s": time_s,
+            "time_step_s": dt,
+            "inlet_flow_m3_s": inlet_flow,
+            "front_flow_m3_s": front_flow,
+            "inlet_volume_m3": injected_volume,
+            "filled_volume_m3": current_filled_volume,
+            "volume_balance_residual_m3": residual,
+            "fill_fractions": dict(fractions),
+            "front_positions_m": {
+                sid: fractions[sid] * network.segments[sid].length_m
+                for sid in fractions},
+            "node_pressures_Pa": dict(pressures),
+            "segment_flows_m3_s": dict(flows),
+            "newly_filled_segments": list(newly_filled),
+        })
+
+    final_volume = math.fsum(volumes.values())
+    final_residual = injected_volume - final_volume
+    final_flows = {
+        sid: last_flows.get(sid, 0.0) for sid in network.segments}
+    warnings.append(
+        "Front resistance is approximated as the full-segment laminar resistance multiplied by the filled length fraction; this is exact only for uniform circular sections under the stated laminar assumptions.")
+    warnings.append(
+        "No temperature evolution, latent-heat coupling, viscosity rise, solidification blockage or mold-wall heat transfer is solved during filling.")
+    return FeedNetworkFillingResult(
+        "screening_estimate", time_s, dict(fractions), dict(arrival),
+        {sid: fractions[sid] * network.segments[sid].length_m
+         for sid in fractions},
+        final_flows, dict(last_pressures), injected_volume, final_volume,
+        final_residual, tuple(history), tuple(warnings),
+        ("Directed acyclic feed network with prescribed inlet and vent pressures.",
+         "Wax is incompressible, Newtonian and isothermal per segment during this fill calculation.",
+         "Every moving front is assumed gas-vented at uniform declared vent pressure.",
+         "Quasi-steady one-dimensional laminar resistance governs instantaneous flow.",
+         "The result is feed-network filling screening, not mold-cavity filling or a validated prediction."),
+    )
