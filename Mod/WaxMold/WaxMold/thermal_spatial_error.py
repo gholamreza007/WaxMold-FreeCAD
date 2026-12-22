@@ -37,8 +37,10 @@ def _gradient(points, values):
     b = tuple(points[2][i]-points[0][i] for i in range(3))
     c = tuple(points[3][i]-points[0][i] for i in range(3))
     det = _det(a, b, c)
-    if not math.isfinite(det) or abs(det) <= 1e-30:
-        raise ValueError("Spatial estimator encountered a degenerate tetrahedron.")
+    edge_scale = max(math.sqrt(_dot(edge, edge)) for edge in (a, b, c))
+    if (not math.isfinite(det) or not math.isfinite(edge_scale)
+            or edge_scale == 0.0 or abs(det) <= 1e-14 * edge_scale**3):
+        raise ValueError("Spatial estimator encountered a degenerate or numerically singular tetrahedron.")
     # Solve J^T grad(T) = [T1-T0, T2-T0, T3-T0].
     m = ((a[0], a[1], a[2]), (b[0], b[1], b[2]), (c[0], c[1], c[2]))
     inv = (
@@ -92,13 +94,61 @@ def estimate_thermal_spatial_error(coordinates, tetrahedra, temperatures,
     fraction = float(marking_fraction)
     if not math.isfinite(fraction) or not 0.0 < fraction <= 1.0:
         raise ValueError("marking_fraction must be in (0, 1].")
-    nodes = {int(tag): tuple(float(x)*_LENGTH_TO_M[coordinate_unit] for x in xyz)
-             for tag, xyz in coordinates.items()}
-    cells = {int(tag): tuple(int(n) for n in cell) for tag, cell in tetrahedra.items()}
-    if not cells or set(temperatures) != set(nodes) or set(element_conductivity) != set(cells):
+    def normalize_tag_map(mapping, label):
+        if not hasattr(mapping, "items"):
+            raise TypeError("{} must be a tag-to-value mapping.".format(label))
+        result = {}
+        for raw_tag, value in mapping.items():
+            if isinstance(raw_tag, bool):
+                raise ValueError("{} tags must be positive integers.".format(label))
+            try:
+                tag = int(raw_tag)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("{} tags must be positive integers.".format(label))
+            if tag <= 0 or str(tag) != str(raw_tag).strip():
+                raise ValueError("{} tags must be canonical positive integers.".format(label))
+            if tag in result:
+                raise ValueError("{} contains duplicate tags after normalization.".format(label))
+            result[tag] = value
+        return result
+
+    raw_nodes = normalize_tag_map(coordinates, "Coordinate")
+    raw_cells = normalize_tag_map(tetrahedra, "Tetrahedron")
+    raw_temperatures = normalize_tag_map(temperatures, "Temperature")
+    raw_conductivity = normalize_tag_map(element_conductivity, "Conductivity")
+    if not raw_cells or set(raw_temperatures) != set(raw_nodes) or set(raw_conductivity) != set(raw_cells):
         raise ValueError("Coordinates, nodal temperatures, cells and conductivity maps must have exact coverage.")
-    temp = {int(k): float(v) for k, v in temperatures.items()}
-    conductivity = {int(k): float(v) for k, v in element_conductivity.items()}
+    nodes = {}
+    for tag, xyz in raw_nodes.items():
+        try:
+            point = tuple(float(x) * _LENGTH_TO_M[coordinate_unit] for x in xyz)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Each coordinate must contain three finite numeric values.")
+        if len(point) != 3 or not all(math.isfinite(x) for x in point):
+            raise ValueError("Each coordinate must contain three finite numeric values.")
+        nodes[tag] = point
+    cells = {}
+    for tag, cell in raw_cells.items():
+        try:
+            if any(isinstance(n, bool) for n in cell):
+                raise ValueError()
+            normalized = tuple(int(n) for n in cell)
+            if any(str(n) != str(raw).strip() or n <= 0
+                   for n, raw in zip(normalized, cell)):
+                raise ValueError()
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError("Each tetrahedron must reference four positive integer node tags.")
+        if len(normalized) != 4 or len(set(normalized)) != 4:
+            raise ValueError("Only valid 4-node tetrahedra are supported.")
+        cells[tag] = normalized
+    temp = {tag: float(value) for tag, value in raw_temperatures.items()}
+    conductivity = {tag: float(value) for tag, value in raw_conductivity.items()}
+    used_nodes = {node for cell in cells.values() for node in cell}
+    if used_nodes != set(nodes):
+        raise ValueError("Coordinate map contains unused nodes or tetrahedra reference missing nodes.")
+    canonical_cells = [tuple(sorted(cell)) for cell in cells.values()]
+    if len(set(canonical_cells)) != len(canonical_cells):
+        raise ValueError("Duplicate tetrahedral cell connectivity detected.")
     if any(not math.isfinite(v) or v <= 0.0 for v in conductivity.values()):
         raise ValueError("Element conductivity must be finite and positive in W/(m K).")
     if any(not math.isfinite(v) or v <= 0.0 for v in temp.values()):
@@ -126,8 +176,13 @@ def estimate_thermal_spatial_error(coordinates, tetrahedra, temperatures,
                        tuple(p[2][i]-p[0][i] for i in range(3)))
         twice_area = math.sqrt(_dot(cross, cross))
         area = 0.5*twice_area
-        if area <= 1e-24:
-            raise ValueError("Degenerate tetrahedral face encountered.")
+        face_edge_scale = max(math.sqrt(_dot(
+            tuple(p[i][j]-p[k][j] for j in range(3)),
+            tuple(p[i][j]-p[k][j] for j in range(3))))
+            for i, k in ((0, 1), (1, 2), (2, 0)))
+        if (not math.isfinite(area) or face_edge_scale == 0.0
+                or area <= 1e-14 * face_edge_scale**2):
+            raise ValueError("Degenerate or numerically singular tetrahedral face encountered.")
         if len(owners) == 2:
             interior_count += 1
             a, b = owners
