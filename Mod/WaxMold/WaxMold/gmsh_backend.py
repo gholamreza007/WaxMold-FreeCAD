@@ -11,7 +11,10 @@ import os
 from .mesh_model import (
     MeshArtifact, MeshFormat, MeshQualityMetrics, MeshStatus, MeshTopology,
 )
-from .mesh_adapter import MeshGenerationRequest, RegionRole\nfrom .mesh_validation import (\n    MeshValidationCriteria, validate_tetrahedral_connectivity,\n)
+from .mesh_adapter import MeshGenerationRequest, RegionRole
+from .mesh_validation import (
+    MeshValidationCriteria, validate_tetrahedral_connectivity,
+)
 
 
 @dataclass(frozen=True)
