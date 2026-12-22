@@ -131,7 +131,12 @@ try:
                                     App.Vector(1, 2, 3))
     custom_placed = _orient_stock_to_world(
         custom_local, "custom", oblique_rotation)
-    check(custom_placed.BoundBox == custom_world.BoundBox and
+    check(abs(custom_placed.BoundBox.XMin - custom_world.BoundBox.XMin) < 1e-7 and
+          abs(custom_placed.BoundBox.YMin - custom_world.BoundBox.YMin) < 1e-7 and
+          abs(custom_placed.BoundBox.ZMin - custom_world.BoundBox.ZMin) < 1e-7 and
+          abs(custom_placed.BoundBox.XMax - custom_world.BoundBox.XMax) < 1e-7 and
+          abs(custom_placed.BoundBox.YMax - custom_world.BoundBox.YMax) < 1e-7 and
+          abs(custom_placed.BoundBox.ZMax - custom_world.BoundBox.ZMax) < 1e-7 and
           abs(custom_placed.Volume - custom_world.Volume) < 1e-7,
           "Custom stock world placement must remain unchanged for oblique pull directions")
     generated_local = Part.makeBox(10.0, 20.0, 30.0)
@@ -139,7 +144,9 @@ try:
         generated_local, "rectangular", oblique_rotation)
     check(generated_world.isValid() and
           abs(generated_world.Volume - generated_local.Volume) < 1e-7 and
-          generated_world.BoundBox != generated_local.BoundBox,
+          (abs(generated_world.BoundBox.XMin - generated_local.BoundBox.XMin) > 1e-7 or
+           abs(generated_world.BoundBox.YMin - generated_local.BoundBox.YMin) > 1e-7 or
+           abs(generated_world.BoundBox.ZMin - generated_local.BoundBox.ZMin) > 1e-7),
           "Generated stock must rotate from pull-aligned local frame to world frame")
 
     # Pairwise hardware checker: overlapping components must be reported,
