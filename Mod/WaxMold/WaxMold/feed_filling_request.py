@@ -23,6 +23,9 @@ class FeedFillingControls:
     maximum_steps: int = 200000
     continuity_tolerance: float = 1e-8
     minimum_front_fraction: float = 1e-2
+    maximum_rheology_iterations: int = 100
+    rheology_tolerance: float = 1e-6
+    rheology_relaxation: float = 0.5
 
     def __post_init__(self):
         for name, value in (("maximum_time_step", self.maximum_time_step),
@@ -42,9 +45,21 @@ class FeedFillingControls:
             raise ValueError("minimum_front_fraction must be in (0, 1).")
         if isinstance(self.maximum_steps, bool) or not isinstance(self.maximum_steps, int) or self.maximum_steps < 1:
             raise ValueError("maximum_steps must be a positive integer.")
+        if (isinstance(self.maximum_rheology_iterations, bool) or
+                not isinstance(self.maximum_rheology_iterations, int) or
+                self.maximum_rheology_iterations < 1):
+            raise ValueError("maximum_rheology_iterations must be a positive integer.")
+        rheology_tolerance = float(self.rheology_tolerance)
+        rheology_relaxation = float(self.rheology_relaxation)
+        if not math.isfinite(rheology_tolerance) or rheology_tolerance <= 0:
+            raise ValueError("rheology_tolerance must be finite and positive.")
+        if not math.isfinite(rheology_relaxation) or not 0 < rheology_relaxation <= 1:
+            raise ValueError("rheology_relaxation must be in (0, 1].")
         object.__setattr__(self, "maximum_fraction_increment", fraction)
         object.__setattr__(self, "continuity_tolerance", tolerance)
         object.__setattr__(self, "minimum_front_fraction", front_floor)
+        object.__setattr__(self, "rheology_tolerance", rheology_tolerance)
+        object.__setattr__(self, "rheology_relaxation", rheology_relaxation)
 
     def to_dict(self):
         return {
@@ -54,6 +69,9 @@ class FeedFillingControls:
             "maximum_steps": self.maximum_steps,
             "continuity_tolerance": self.continuity_tolerance,
             "minimum_front_fraction": self.minimum_front_fraction,
+            "maximum_rheology_iterations": self.maximum_rheology_iterations,
+            "rheology_tolerance": self.rheology_tolerance,
+            "rheology_relaxation": self.rheology_relaxation,
         }
 
     @classmethod
@@ -65,6 +83,9 @@ class FeedFillingControls:
             data.get("maximum_steps", 200000),
             data.get("continuity_tolerance", 1e-8),
             data.get("minimum_front_fraction", 1e-2),
+            data.get("maximum_rheology_iterations", 100),
+            data.get("rheology_tolerance", 1e-6),
+            data.get("rheology_relaxation", 0.5),
         )
 
 
@@ -287,9 +308,6 @@ class FeedNetworkFillingRequest:
             raise ValueError("Rheology-model identity does not match the request.")
         if rheology_model.revision != self.rheology_model_revision:
             raise ValueError("Rheology-model revision is stale; rebuild the analysis request.")
-        if rheology_model.model_type != RheologyModelType.NEWTONIAN_TEMPERATURE_CURVE:
-            raise NotImplementedError(
-                "This transient filling request currently requires Newtonian temperature-curve rheology.")
         if set(self.segment_temperatures) != set(network.segments):
             raise ValueError("Request segment-temperature map does not match the feed network.")
         return simulate_feed_network_filling(
@@ -310,4 +328,7 @@ class FeedNetworkFillingRequest:
             maximum_gas_coupling_iterations=self.maximum_gas_coupling_iterations,
             shared_gas_vent_network=self.shared_gas_vent_network,
             front_gas_node_by_segment=(self.front_gas_node_by_segment or None),
+            maximum_rheology_iterations=self.controls.maximum_rheology_iterations,
+            rheology_tolerance=self.controls.rheology_tolerance,
+            rheology_relaxation=self.controls.rheology_relaxation,
         )
