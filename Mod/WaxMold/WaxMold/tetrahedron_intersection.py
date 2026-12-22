@@ -1,5 +1,6 @@
 """Conservative separating-axis checks for positive-volume tetrahedron overlap."""
 from itertools import combinations
+import math
 from math import sqrt, isfinite
 
 
