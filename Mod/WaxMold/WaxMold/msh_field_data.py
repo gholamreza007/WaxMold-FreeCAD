@@ -171,7 +171,7 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
         merged.append(MshFieldDataset(dataset.section, dataset.string_tags,
                                       dataset.real_tags,
                                       ((dataset.integer_tags[0], dataset.component_count, len(values))
-                                       + tuple(dataset.integer_tags[3:]),
+                                       + tuple(dataset.integer_tags[3:])),
                                       values))
     return tuple(merged)
 
