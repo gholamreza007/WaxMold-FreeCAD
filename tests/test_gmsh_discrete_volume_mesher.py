@@ -181,7 +181,7 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
     def generate(self):
         return self.mesher.generate(
             self.surface, self.coordinates, self.output,
-            mesh_size_min=0.2, mesh_size_max=1.0)
+            mesh_size_min=0.2, mesh_size_max=1.0, coordinate_unit="mm")
 
     def test_generates_and_independently_reads_tetrahedral_artifact(self):
         result = self.generate()
@@ -189,6 +189,9 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
         self.assertEqual(result.tetrahedron_count, 1)
         self.assertEqual(result.node_count, 4)
         self.assertEqual(result.tetrahedron_node_counts, (4,))
+        self.assertEqual(result.coordinate_unit, "mm")
+        self.assertEqual(result.mesh_size_min, 0.2)
+        self.assertEqual(result.mesh_size_max, 1.0)
         self.assertTrue(os.path.isfile(self.output))
         self.assertEqual(self.gmsh.model.names, [])
         calls = self.gmsh.model.mesh.calls
@@ -219,6 +222,11 @@ class GmshDiscreteVolumeMesherTests(unittest.TestCase):
                 mesh_size_min=2.0, mesh_size_max=1.0)
         self.assertEqual(self.gmsh.model.names, [])
 
+    def test_requires_explicit_coordinate_unit(self):
+        with self.assertRaisesRegex(ValueError, "coordinate_unit"):
+            self.mesher.generate(
+                self.surface, self.coordinates, self.output,
+                mesh_size_min=0.2, mesh_size_max=1.0)
     def test_refuses_to_overwrite_existing_output(self):
         with open(self.output, "w", encoding="ascii") as stream:
             stream.write("existing")
