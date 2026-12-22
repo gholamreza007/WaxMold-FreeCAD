@@ -123,12 +123,11 @@ class GasCompartmentStateTracker:
              "Gas temperature and specific gas constant remain fixed for this state-tracking run."))
         return tracker
 
-    def update(self, topology, new_trapped_initial_pressures=None):
+    def update(self, topology):
         if self.snapshot is None:
             raise RuntimeError("Gas compartment tracker must be initialized first.")
         if not isinstance(topology, GasCompartmentTopology):
             raise TypeError("topology must be a GasCompartmentTopology.")
-        new_trapped_initial_pressures = dict(new_trapped_initial_pressures or {})
         old_states = self.snapshot.states
         new_compartments = {
             item.compartment_id: item for item in topology.compartments}
@@ -196,15 +195,9 @@ class GasCompartmentStateTracker:
                 pressure = self.outlet_absolute_pressure_Pa
             else:
                 if mass <= 0:
-                    pressure_input = new_trapped_initial_pressures.get(new_id)
-                    if not isinstance(pressure_input, Quantity) or pressure_input.dimension != "pressure":
-                        raise ValueError(
-                            "A newly formed trapped compartment without inherited gas "
-                            "mass requires an explicit initial absolute pressure.")
-                    pressure_input = pressure_input.to("Pa").value
-                    if not math.isfinite(pressure_input) or pressure_input <= 0:
-                        raise ValueError("New trapped initial pressure must be positive absolute pressure.")
-                    mass = pressure_input * volume / gas_r_t
+                    raise ValueError(
+                        "A newly formed trapped compartment must inherit gas mass "
+                        "from a previous connected compartment.")
                 pressure = mass * gas_r_t / volume
             if not math.isfinite(pressure) or pressure <= 0:
                 raise RuntimeError("Gas compartment state produced invalid pressure.")
@@ -213,8 +206,6 @@ class GasCompartmentStateTracker:
                 dict(compartment.segment_gas_volumes_m3),
                 volume, mass, pressure, compartment.is_vented)
 
-        if set(new_trapped_initial_pressures) - set(new_compartments):
-            raise ValueError("New trapped-pressure map contains unknown compartments.")
         new_total = math.fsum(item.gas_mass_kg for item in new_states.values())
         old_total = self.snapshot.total_gas_mass_kg
         cumulative_exchange = (
