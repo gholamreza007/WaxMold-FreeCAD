@@ -125,7 +125,7 @@ class GmshDiscreteVolumeMesher:
                     volume_input = {
                         "status": "discrete_surface_imported",
                         "entity_tag": boundary_surface_tags[0],
-                        "connected_components": [list(range(len(boundary_surface_tags)))],
+                        "connected_components": [[0]],
                         "boundary_surface_tags": list(boundary_surface_tags),
                     }
                     volume = GmshDiscreteVolumeAdapter(gmsh).create_volume_boundary(
