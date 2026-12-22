@@ -107,3 +107,100 @@ class MeshRepairContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_coordinator_verifies_artifact_hashes_and_preserved_interfaces(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from WaxMold.mesh_repair_contracts import MeshRepairCoordinator
+
+        class PassingBackend(MeshRepairBackend):
+            name = "test-backend"
+            version = "1"
+
+            def supports(self, request):
+                return True
+
+            def repair(self, request):
+                output.write_bytes(b"repaired mesh")
+                digest = hashlib.sha256(output.read_bytes()).hexdigest()
+                return MeshRepairResult(
+                    request.request_id, MeshRepairStatus.VALIDATED,
+                    request.source_mesh_checksum_sha256, self.name, self.version,
+                    output_mesh_uri=str(output),
+                    output_mesh_checksum_sha256=digest,
+                    preserved_interface_faces=((3, 2, 1),),
+                    boundary_deviation_maximum=0.001,
+                    validation_report={"passed": True},
+                )
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.msh"
+            output = Path(directory) / "repaired.msh"
+            source.write_bytes(b"source mesh")
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            request = self.request(
+                source_mesh_uri=str(source),
+                source_mesh_checksum_sha256=digest,
+                output_mesh_uri=str(output),
+                maximum_boundary_deviation=0.01,
+            )
+            result = MeshRepairCoordinator().execute(request, PassingBackend())
+            self.assertEqual(result.status, MeshRepairStatus.VALIDATED)
+
+    def test_coordinator_rejects_source_mesh_mutation(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from WaxMold.mesh_repair_contracts import MeshRepairCoordinator
+
+        class MutatingBackend(MeshRepairBackend):
+            name = "mutator"
+            version = "1"
+
+            def supports(self, request):
+                return True
+
+            def repair(self, request):
+                Path(request.source_mesh_uri).write_bytes(b"tampered")
+                raise RuntimeError("backend failed")
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.msh"
+            source.write_bytes(b"source")
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            request = self.request(source_mesh_uri=str(source),
+                                   source_mesh_checksum_sha256=digest)
+            with self.assertRaisesRegex(RuntimeError, "immutable source"):
+                MeshRepairCoordinator().execute(request, MutatingBackend())
+
+    def test_coordinator_rejects_output_overwrite_of_source(self):
+        import hashlib
+        import tempfile
+        from pathlib import Path
+        from WaxMold.mesh_repair_contracts import MeshRepairCoordinator
+
+        class OverwriteBackend(MeshRepairBackend):
+            name = "overwrite"
+            version = "1"
+
+            def supports(self, request):
+                return True
+
+            def repair(self, request):
+                return MeshRepairResult(
+                    request.request_id, MeshRepairStatus.REPAIRED_UNVALIDATED,
+                    request.source_mesh_checksum_sha256, self.name, self.version,
+                    output_mesh_uri=request.source_mesh_uri,
+                    output_mesh_checksum_sha256=request.source_mesh_checksum_sha256,
+                )
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "source.msh"
+            source.write_bytes(b"source")
+            digest = hashlib.sha256(source.read_bytes()).hexdigest()
+            request = self.request(source_mesh_uri=str(source),
+                                   source_mesh_checksum_sha256=digest)
+            with self.assertRaisesRegex(ValueError, "overwrite"):
+                MeshRepairCoordinator().execute(request, OverwriteBackend())
