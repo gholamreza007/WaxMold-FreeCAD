@@ -1,0 +1,367 @@
+"""Gmsh-native local tetrahedral mesh replacement.
+
+The source MSH is opened as a Gmsh model, selected volume elements are removed,
+replacement tetrahedra are inserted on the same volume entity, and Gmsh writes
+the result. This preserves the source model's other mesh entities and physical
+group definitions instead of reconstructing a lossy MSH file.
+"""
+from dataclasses import dataclass
+import hashlib
+import math
+import os
+import tempfile
+
+from .gmsh_model_session import GmshModelSession
+from .gmsh_msh_reader import GmshMshConnectivityReader
+from .mesh_boundary_conformity import validate_tetrahedral_boundary
+
+
+@dataclass(frozen=True)
+class GmshNativeStitchReport:
+    output_mesh_uri: str
+    output_mesh_checksum_sha256: str
+    source_element_count: int
+    removed_element_count: int
+    replacement_element_count: int
+    merged_element_count: int
+    merged_node_count: int
+    interface_face_count: int
+    inserted_node_count: int
+    physical_groups_before: tuple
+    physical_groups_after: tuple
+    status: str
+    warnings: tuple
+
+    def to_dict(self):
+        return {
+            "output_mesh_uri": self.output_mesh_uri,
+            "output_mesh_checksum_sha256": self.output_mesh_checksum_sha256,
+            "source_element_count": self.source_element_count,
+            "removed_element_count": self.removed_element_count,
+            "replacement_element_count": self.replacement_element_count,
+            "merged_element_count": self.merged_element_count,
+            "merged_node_count": self.merged_node_count,
+            "interface_face_count": self.interface_face_count,
+            "inserted_node_count": self.inserted_node_count,
+            "physical_groups_before": [list(x) for x in self.physical_groups_before],
+            "physical_groups_after": [list(x) for x in self.physical_groups_after],
+            "status": self.status,
+            "warnings": list(self.warnings),
+        }
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _physical_group_manifest(gmsh):
+    result = []
+    for dim, tag in sorted(gmsh.model.getPhysicalGroups()):
+        name = str(gmsh.model.getPhysicalName(dim, tag))
+        entities = tuple(sorted(int(v) for v in
+                                gmsh.model.getEntitiesForPhysicalGroup(dim, tag)))
+        result.append((int(dim), int(tag), name, entities))
+    return tuple(result)
+
+
+def _node_map(gmsh):
+    tags, coordinates, _ = gmsh.model.mesh.getNodes()
+    if len(coordinates) != 3 * len(tags):
+        raise ValueError("Gmsh returned inconsistent global node coordinates.")
+    result = {}
+    for index, tag in enumerate(tags):
+        xyz = tuple(float(v) for v in coordinates[3 * index:3 * index + 3])
+        if int(tag) <= 0 or not all(math.isfinite(v) for v in xyz):
+            raise ValueError("Source model contains an invalid node.")
+        result[int(tag)] = xyz
+    return result
+
+
+def _volume_elements(gmsh):
+    by_entity = {}
+    all_elements = {}
+    for dim, entity in gmsh.model.getEntities(3):
+        types, tag_blocks, node_blocks = gmsh.model.mesh.getElements(3, entity)
+        for kind, tags, flat_nodes in zip(types, tag_blocks, node_blocks):
+            kind = int(kind)
+            if kind not in (4, 11):
+                raise NotImplementedError(
+                    "Native local stitching currently accepts only linear or quadratic tetrahedra; "
+                    "found 3D element type {}.".format(kind))
+            width = 4 if kind == 4 else 10
+            if len(flat_nodes) != len(tags) * width:
+                raise ValueError("Gmsh returned inconsistent tetrahedral connectivity.")
+            cells = {}
+            for i, element_tag in enumerate(tags):
+                tag = int(element_tag)
+                cell = tuple(int(v) for v in flat_nodes[i * width:(i + 1) * width])
+                if tag <= 0 or tag in all_elements:
+                    raise ValueError("Source model contains duplicate/invalid tetrahedron tags.")
+                cells[tag] = (kind, cell)
+                all_elements[tag] = (int(entity), kind, cell)
+            by_entity.setdefault(int(entity), {}).update(cells)
+    if not all_elements:
+        raise ValueError("Source Gmsh model contains no tetrahedral volume elements.")
+    return by_entity, all_elements
+
+
+def _corner_connectivity(elements):
+    return {tag: cell[:4] for tag, (_, cell) in elements.items()}
+
+
+def _boundary_faces(elements):
+    incidence = {}
+    local = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3))
+    for cell in elements.values():
+        corners = cell[:4]
+        for face_indices in local:
+            face = tuple(corners[i] for i in face_indices)
+            incidence.setdefault(tuple(sorted(face)), 0)
+            incidence[tuple(sorted(face))] += 1
+    nonmanifold = [face for face, count in incidence.items() if count > 2]
+    if nonmanifold:
+        raise ValueError("Source or merged model contains nonmanifold tetrahedral faces.")
+    return {face for face, count in incidence.items() if count == 1}
+
+
+def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
+                     output_mesh_uri, affected_element_tags, interface_faces,
+                     shell_triangles, coordinate_tolerance=1e-9,
+                     session_factory=GmshModelSession,
+                     connectivity_reader=None):
+    """Replace one internal repair zone while preserving source model entities.
+
+    Boundary nodes are matched by their original node tags and checked against
+    the requested coordinate tolerance. Replacement-only nodes and all new
+    element tags receive globally fresh identifiers.
+    """
+    if gmsh_module is None:
+        raise TypeError("A Gmsh module/API instance is required.")
+    if not callable(session_factory):
+        raise TypeError("session_factory must be callable.")
+    if connectivity_reader is None:
+        connectivity_reader = GmshMshConnectivityReader()
+    if not callable(connectivity_reader):
+        raise TypeError("connectivity_reader must be callable.")
+
+    source_path = os.path.abspath(os.fspath(source_mesh_uri))
+    replacement_path = os.path.abspath(os.fspath(replacement_mesh_uri))
+    output_path = os.path.abspath(os.fspath(output_mesh_uri))
+    if output_path in (source_path, replacement_path):
+        raise ValueError("Merged output must be distinct from both input artifacts.")
+    if os.path.exists(output_path):
+        raise FileExistsError("Refusing to overwrite merged mesh: " + output_path)
+    tolerance = float(coordinate_tolerance)
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("coordinate_tolerance must be finite and non-negative.")
+    if not os.path.isfile(source_path) or not os.path.isfile(replacement_path):
+        raise FileNotFoundError("Source and replacement MSH artifacts must both exist.")
+
+    affected = {int(tag) for tag in affected_element_tags}
+    if not affected or any(tag <= 0 for tag in affected):
+        raise ValueError("A non-empty set of positive affected element tags is required.")
+
+    def normalize_faces(faces, label):
+        result = set()
+        for raw in faces:
+            face = tuple(int(node) for node in raw)
+            if len(face) != 3 or len(set(face)) != 3 or any(n <= 0 for n in face):
+                raise ValueError(label + " must contain valid 3-node faces.")
+            key = tuple(sorted(face))
+            if key in result:
+                raise ValueError(label + " contains duplicate faces.")
+            result.add(key)
+        return result
+
+    interfaces = normalize_faces(interface_faces, "interface_faces")
+    shell = normalize_faces(shell_triangles, "shell_triangles")
+    if not interfaces or not interfaces.issubset(shell):
+        raise ValueError("Every non-empty interface face must belong to the repair shell.")
+
+    replacement = _read_replacement(replacement_path)
+    replacement_elements = replacement["elements"]
+    replacement_nodes = replacement["nodes"]
+    if any(len(cell) != 4 for cell in replacement_elements.values()):
+        raise NotImplementedError("Replacement region must contain linear tetrahedra only.")
+    replacement_incidence = _face_incidence(replacement_elements)
+    replacement_boundary = {
+        face for face, owners in replacement_incidence.items() if len(owners) == 1
+    }
+    if replacement_boundary != shell:
+        raise ValueError("Replacement mesh boundary does not exactly match the declared repair shell.")
+
+    output_directory = os.path.dirname(output_path)
+    if not os.path.isdir(output_directory):
+        raise FileNotFoundError(output_directory)
+    fd, temporary_path = tempfile.mkstemp(
+        prefix=".waxmold-native-stitch-", suffix=".msh", dir=output_directory)
+    os.close(fd)
+    os.remove(temporary_path)
+
+    source_count = 0
+    inserted_nodes = 0
+    before_groups = ()
+    after_groups = ()
+    final_element_count = 0
+    final_node_count = 0
+    try:
+        with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
+            gmsh_module.open(source_path)
+            before_groups = _physical_group_manifest(gmsh_module)
+            source_nodes = _node_map(gmsh_module)
+            by_entity, source_elements = _volume_elements(gmsh_module)
+            source_count = len(source_elements)
+            missing = affected - set(source_elements)
+            if missing:
+                raise ValueError("Affected element tags are absent from source model: " +
+                                 repr(sorted(missing)))
+            entities = {source_elements[tag][0] for tag in affected}
+            if len(entities) != 1:
+                raise NotImplementedError(
+                    "A single local repair zone must belong to exactly one volume entity.")
+            volume_entity = next(iter(entities))
+            if any(source_elements[tag][1] != 4 for tag in affected):
+                raise NotImplementedError("Selected source cells must be linear tetrahedra.")
+
+            all_corner_elements = {
+                tag: cell[:4] for tag, (_, _, cell) in source_elements.items()
+            }
+            source_incidence = _face_incidence(all_corner_elements)
+            for face in interfaces:
+                owners = source_incidence.get(face, [])
+                selected_owners = [tag for tag in owners if tag in affected]
+                retained_owners = [tag for tag in owners if tag not in affected]
+                if len(owners) != 2 or len(selected_owners) != 1 or len(retained_owners) != 1:
+                    raise ValueError(
+                        "Each interface must separate exactly one selected and one retained source tetrahedron.")
+                retained_tag = retained_owners[0]
+                if source_elements[retained_tag][1] != 4:
+                    raise NotImplementedError(
+                        "Quadratic tetrahedra adjacent to the repair interface are not supported.")
+
+            shell_nodes = {node for face in shell for node in face}
+            if not shell_nodes.issubset(source_nodes) or not shell_nodes.issubset(replacement_nodes):
+                raise ValueError("Source or replacement mesh is missing a repair-shell node.")
+            for tag in shell_nodes:
+                a, b = source_nodes[tag], replacement_nodes[tag]
+                deviation = math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+                if deviation > tolerance:
+                    raise ValueError(
+                        "Replacement shell coordinate mismatch at node {} ({} > {}).".format(
+                            tag, deviation, tolerance))
+
+            source_external_boundary = _boundary_faces({
+                tag: cell[:4] for tag, (_, _, cell) in source_elements.items()
+            })
+            max_node_tag = max(source_nodes)
+            max_element_tag = max(source_elements)
+            replacement_node_map = {}
+            new_tags = []
+            new_coordinates = []
+            for old_tag, xyz in sorted(replacement_nodes.items()):
+                if old_tag in shell_nodes:
+                    replacement_node_map[old_tag] = old_tag
+                else:
+                    max_node_tag += 1
+                    replacement_node_map[old_tag] = max_node_tag
+                    new_tags.append(max_node_tag)
+                    new_coordinates.extend(xyz)
+            if new_tags:
+                gmsh_module.model.mesh.addNodes(
+                    3, volume_entity, new_tags, new_coordinates)
+                inserted_nodes = len(new_tags)
+
+            gmsh_module.model.mesh.removeElements(
+                3, volume_entity, sorted(affected))
+
+            type_groups = {}
+            for _, cell in sorted(replacement_elements.items()):
+                mapped = tuple(replacement_node_map[node] for node in cell)
+                type_groups.setdefault(4, []).append(mapped)
+            for kind, cells in sorted(type_groups.items()):
+                element_tags = []
+                flat_nodes = []
+                for cell in cells:
+                    max_element_tag += 1
+                    element_tags.append(max_element_tag)
+                    flat_nodes.extend(cell)
+                gmsh_module.model.mesh.addElements(
+                    3, volume_entity, [kind], [element_tags], [flat_nodes])
+
+            gmsh_module.model.mesh.reclassifyNodes()
+            after_groups = _physical_group_manifest(gmsh_module)
+            if after_groups != before_groups:
+                raise ValueError("Physical group definitions changed during native mesh stitching.")
+
+            _, final_elements = _volume_elements(gmsh_module)
+            final_element_count = len(final_elements)
+            final_nodes = _node_map(gmsh_module)
+            final_node_count = len(final_nodes)
+            if affected.intersection(final_elements):
+                raise ValueError("Selected source tetrahedra remain after removal.")
+            if final_element_count != source_count - len(affected) + len(replacement_elements):
+                raise ValueError("Unexpected global tetrahedron count after native stitching.")
+
+            final_corner_elements = {
+                tag: cell[:4] for tag, (_, _, cell) in final_elements.items()
+            }
+            final_incidence = _face_incidence(final_corner_elements)
+            for face in interfaces:
+                if len(final_incidence.get(face, [])) != 2:
+                    raise ValueError("A protected interface is not shared by exactly two final tetrahedra.")
+            final_external_boundary = _boundary_faces(final_corner_elements)
+            if final_external_boundary != source_external_boundary:
+                raise ValueError("Global external tetrahedral boundary changed during local repair.")
+
+            gmsh_module.option.setNumber("Mesh.MshFileVersion", 4.1)
+            gmsh_module.option.setNumber("Mesh.Binary", 0)
+            gmsh_module.write(temporary_path)
+
+        written = connectivity_reader(temporary_path)
+        if not isinstance(written, dict) or len(written) != final_element_count:
+            raise ValueError("Written native MSH artifact failed independent tetrahedron read-back.")
+        report = validate_tetrahedral_boundary(written, shell_triangles)
+        # The complete merged mesh is not bounded by the local shell; therefore
+        # only interface/global-boundary checks above are authoritative here.
+        if not report.passed and report.actual_boundary_face_count == len(shell):
+            raise ValueError("Unexpected local boundary validation failure: " +
+                             ", ".join(report.warnings))
+        os.replace(temporary_path, output_path)
+    except Exception:
+        if os.path.exists(temporary_path):
+            os.remove(temporary_path)
+        raise
+
+    return GmshNativeStitchReport(
+        output_path, _sha256(output_path), source_count, len(affected),
+        len(replacement_elements), final_element_count, final_node_count,
+        len(interfaces), inserted_nodes, before_groups, after_groups,
+        "stitched_unvalidated",
+        (
+            "Gmsh native model editing preserved non-repair entities and physical group definitions.",
+            "Selected tetrahedra were removed from their original volume entity; replacement tetrahedra were added to that entity.",
+            "Protected interface topology and global external tetrahedral boundary were checked.",
+            "The source file was not modified; output was written to a separate atomic artifact.",
+            "Element Jacobians, geometric non-overlap, CAD deviation, solver-field transfer and engineering validity remain unvalidated.",
+        ),
+    )
+
+
+def _read_replacement(path):
+    from .gmsh_mesh_artifact import read_tetra_mesh
+    artifact = read_tetra_mesh(path)
+    return {"nodes": artifact.nodes, "elements": artifact.elements}
+
+
+def _face_incidence(elements):
+    incidence = {}
+    local = ((0, 2, 1), (0, 1, 3), (1, 2, 3), (2, 0, 3))
+    for tag, cell in elements.items():
+        for indices in local:
+            face = tuple(cell[i] for i in indices)
+            incidence.setdefault(tuple(sorted(face)), []).append(tag)
+    return incidence
