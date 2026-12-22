@@ -80,68 +80,71 @@ class GmshDiscreteVolumeMesher:
             raise FileNotFoundError(output_directory)
 
         gmsh = self.gmsh
-        mesh = gmsh.model.mesh
-        previous_options = {}
         option_names = ("Mesh.MshFileVersion", "Mesh.Binary")
-        if gmsh.isInitialized():
-            for name in option_names:
-                previous_options[name] = gmsh.option.getNumber(name)
-
         created_output = False
         try:
             with self.session_factory(gmsh) as _session:
-                surface = GmshDiscreteSurfaceAdapter(gmsh).import_surface(
-                    repair_surface, node_coordinates,
-                    entity_tag=surface_entity_tag,
-                    first_element_tag=first_surface_element_tag)
+                previous_options = {}
+                if not self._session_owns_gmsh_initialization(_session):
+                    for name in option_names:
+                        previous_options[name] = gmsh.option.getNumber(name)
+                try:
+                    surface = GmshDiscreteSurfaceAdapter(gmsh).import_surface(
+                        repair_surface, node_coordinates,
+                        entity_tag=surface_entity_tag,
+                        first_element_tag=first_surface_element_tag)
 
-                # Gmsh needs a parametrization for mesh-only discrete surfaces
-                # before they can participate in volume mesh generation.
-                mesh.createGeometry([(2, surface.entity_tag)])
+                    # Mesh-only discrete surfaces need a parametrization
+                    # before they can participate in volume mesh generation.
+                    gmsh.model.mesh.createGeometry([(2, surface.entity_tag)])
 
-                volume = GmshDiscreteVolumeAdapter(gmsh).create_volume_boundary(
-                    surface, volume_tag=volume_entity_tag)
+                    volume = GmshDiscreteVolumeAdapter(gmsh).create_volume_boundary(
+                        surface, volume_tag=volume_entity_tag)
 
-                mesh.generate(3)
+                    gmsh.model.mesh.generate(3)
 
-                element_types, element_tag_blocks, node_tag_blocks = (
-                    mesh.getElements(3, volume.entity_tag))
-                tetra_count = 0
-                node_counts = set()
-                unsupported_types = []
-                for element_type, tags, flat_nodes in zip(
-                        element_types, element_tag_blocks, node_tag_blocks):
-                    properties = mesh.getElementProperties(int(element_type))
-                    name = str(properties[0]).lower()
-                    dimension = int(properties[1])
-                    nodes_per_element = int(properties[3])
-                    if dimension != 3:
-                        continue
-                    if int(element_type) not in (4, 11):
-                        unsupported_types.append(
-                            (int(element_type), name, nodes_per_element))
-                        continue
-                    if nodes_per_element not in (4, 10):
-                        raise ValueError(
-                            "Gmsh returned a tetrahedron with an unexpected node count.")
-                    if len(flat_nodes) != len(tags) * nodes_per_element:
-                        raise ValueError(
-                            "Gmsh tetrahedron connectivity length is inconsistent.")
-                    tetra_count += len(tags)
-                    node_counts.add(nodes_per_element)
+                    element_types, element_tag_blocks, node_tag_blocks = (
+                        gmsh.model.mesh.getElements(3, volume.entity_tag))
+                    tetra_count = 0
+                    node_counts = set()
+                    unsupported_types = []
+                    for element_type, tags, flat_nodes in zip(
+                            element_types, element_tag_blocks, node_tag_blocks):
+                        properties = gmsh.model.mesh.getElementProperties(
+                            int(element_type))
+                        name = str(properties[0]).lower()
+                        dimension = int(properties[1])
+                        nodes_per_element = int(properties[3])
+                        if dimension != 3:
+                            continue
+                        if int(element_type) not in (4, 11):
+                            unsupported_types.append(
+                                (int(element_type), name, nodes_per_element))
+                            continue
+                        if nodes_per_element not in (4, 10):
+                            raise ValueError(
+                                "Gmsh returned a tetrahedron with an unexpected node count.")
+                        if len(flat_nodes) != len(tags) * nodes_per_element:
+                            raise ValueError(
+                                "Gmsh tetrahedron connectivity length is inconsistent.")
+                        tetra_count += len(tags)
+                        node_counts.add(nodes_per_element)
 
-                if unsupported_types:
-                    raise NotImplementedError(
-                        "Unsupported 3D element types in replacement volume: " +
-                        repr(unsupported_types))
-                if tetra_count <= 0:
-                    raise RuntimeError(
-                        "Gmsh generated no supported tetrahedral elements in the volume.")
+                    if unsupported_types:
+                        raise NotImplementedError(
+                            "Unsupported 3D element types in replacement volume: " +
+                            repr(unsupported_types))
+                    if tetra_count <= 0:
+                        raise RuntimeError(
+                            "Gmsh generated no supported tetrahedral elements in the volume.")
 
-                gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
-                gmsh.option.setNumber("Mesh.Binary", 0)
-                gmsh.write(output_path)
-                created_output = True
+                    gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
+                    gmsh.option.setNumber("Mesh.Binary", 0)
+                    gmsh.write(output_path)
+                    created_output = True
+                finally:
+                    for name, value in previous_options.items():
+                        gmsh.option.setNumber(name, value)
 
             # Re-read the artifact from disk after the temporary Gmsh model
             # has been removed; do not trust in-memory generation metadata.
@@ -176,9 +179,7 @@ class GmshDiscreteVolumeMesher:
                 except OSError:
                     pass
             raise
-        finally:
-            for name, value in previous_options.items():
-                try:
-                    gmsh.option.setNumber(name, value)
-                except Exception:
-                    pass
+
+    @staticmethod
+    def _session_owns_gmsh_initialization(session):
+        return bool(getattr(session, "owns_initialization", False))
