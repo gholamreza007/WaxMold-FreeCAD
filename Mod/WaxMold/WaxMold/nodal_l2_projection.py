@@ -210,18 +210,21 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
             field = tuple(math.fsum(source_weights[k] * source_values[k][c] for k in range(4))
                           for c in range(dataset.component_count))
             for i, node_i in enumerate(cell):
-                if node_i not in index:
-                    continue
-                row = index[node_i]
-                for c in range(dataset.component_count):
-                    rhs[row][c] += volume * 0.25 * q[i] * field[c]
-                for j, node_j in enumerate(cell):
-                    if node_j in index:
-                        col = index[node_j]
-                        matrix[row][col] = matrix[row].get(col, 0.0) + local_mass[i][j]
-                    else:
-                        for c in range(dataset.component_count):
-                            rhs[row][c] -= local_mass[i][j] * output[node_j][c]
+                if node_i in index:
+                    row = index[node_i]
+                    for c in range(dataset.component_count):
+                        rhs[row][c] += volume * 0.25 * q[i] * field[c]
+        for i, node_i in enumerate(cell):
+            if node_i not in index:
+                continue
+            row = index[node_i]
+            for j, node_j in enumerate(cell):
+                if node_j in index:
+                    col = index[node_j]
+                    matrix[row][col] = matrix[row].get(col, 0.0) + local_mass[i][j]
+                else:
+                    for c in range(dataset.component_count):
+                        rhs[row][c] -= local_mass[i][j] * output[node_j][c]
 
     projected = {}
     max_residual = 0.0
