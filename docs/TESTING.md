@@ -268,3 +268,6 @@ Solver-interface tests cover mesh constraints, dimensional validation, exclusive
 
 
 Mesh-model tests cover artifact metadata round-trip, requested-vs-generated states, required generated artifact/counts, validated-mesh quality requirements, quality metric ranges, topology defect rejection, element-count consistency, checksum shape and unique source geometry references. The FreeCAD persistence macro includes a mesh artifact linked to its analysis request and checks save/reopen reconstruction. This fixture tests metadata persistence only; it does not validate a real mesh file or run a mesher.
+
+
+Mesh-adapter tests cover geometry reference validity, required fluid/inlet/outlet/wall regions, unique physical-group IDs/names, unique boundary-condition mappings, document ownership, checksum format and JSON round-trip. The FreeCAD persistence macro verifies that a mesh-generation request links to its analysis request and that the resulting mesh artifact links to the mesh request. It uses metadata fixtures, not live geometry resolution or mesher execution.
