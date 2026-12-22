@@ -109,7 +109,7 @@ class GasCompartmentStateTests(unittest.TestCase):
         self.assertAlmostEqual(compressed_snapshot.mass_balance_residual_kg,
                                0.0, delta=1e-15)
 
-    def test_merging_compartments_sums_inherited_masses(self):
+    def test_multiple_trapped_compartments_initialize_independently(self):
         net = branch()
         ids = list(net.segments)
         initial = topology(
@@ -128,7 +128,7 @@ class GasCompartmentStateTests(unittest.TestCase):
         self.assertGreater(old_volume, 0)
         self.assertAlmostEqual(state.snapshot.mass_balance_residual_kg, 0.0)
 
-    def test_new_trapped_compartment_requires_explicit_initial_pressure(self):
+    def test_vented_mass_is_inherited_when_vent_paths_close(self):
         net = branch()
         ids = list(net.segments)
         initial = topology(
@@ -137,8 +137,8 @@ class GasCompartmentStateTests(unittest.TestCase):
         trapped = topology(
             net, {ids[0]: 1.0, ids[1]: 0.25, ids[2]: 0.5},
             {ids[1], ids[2]}, {"A", "B", "C", "D"})
-        # Both branches were vented before the split; their inherited masses
-        # are retained, so no separate initial pressure is needed here.
+        # Both branches were vented before their outlets close; their gas mass
+        # is inherited at the pressure present at the instant of sealing.
         snapshot = state.update(trapped)
         self.assertEqual(len(snapshot.states), 2)
         self.assertTrue(all(not item.is_vented for item in snapshot.states.values()))
@@ -151,6 +151,23 @@ class GasCompartmentStateTests(unittest.TestCase):
             {ids[1], ids[2]}, {"A", "B", "C", "D"})
         with self.assertRaisesRegex(ValueError, "required"):
             tracker(trapped)
+
+    def test_trapped_compartment_cannot_disappear_without_a_child(self):
+        net = branch()
+        ids = list(net.segments)
+        trapped = topology(
+            net, {ids[0]: 1.0, ids[1]: 0.25, ids[2]: 0.5},
+            {ids[1], ids[2]}, {"A", "B", "C", "D"})
+        pressures = {
+            item.compartment_id: Quantity(150000, "Pa")
+            for item in trapped.compartments}
+        state = GasCompartmentStateTracker.initialize(
+            trapped, Quantity(293.15, "K"), 287.05,
+            Quantity(101325, "Pa"), pressures)
+        filled = topology(
+            net, {sid: 1.0 for sid in ids}, set(), {"A", "B", "C", "D"})
+        with self.assertRaisesRegex(RuntimeError, "trapped gas compartment disappeared"):
+            state.update(filled)
 
     def test_snapshot_serialization_preserves_mass_balance(self):
         import json
