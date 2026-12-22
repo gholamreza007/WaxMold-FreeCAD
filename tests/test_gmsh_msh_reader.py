@@ -16,12 +16,17 @@ MSH22 = """$MeshFormat
 2.2 0 8
 $EndMeshFormat
 $Nodes
-5
+10
 1 0 0 0
 2 1 0 0
 3 0 1 0
 4 0 0 1
 5 0 0 -1
+6 0.5 0 0
+7 0.5 0.5 0
+8 0 0.5 0
+9 0 0 0.5
+10 0 0 -0.5
 $EndNodes
 $Elements
 3
