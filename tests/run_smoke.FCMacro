@@ -72,6 +72,7 @@ from WaxMold.slider_joint_contact import (analyze_preloaded_bolt_joint,
                                              analyze_nonlinear_preloaded_bolt_joint)
 from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
+from WaxMold.slider_plate_limit_states import assess_bolted_plate_limit_states
 
 
 def face_normal_z(face):
@@ -1424,6 +1425,21 @@ try:
           "Combined joint should preserve normal load and resolve bolt-group shear")
     check("decoupled" in combined_result["limitations"].lower(),
           "Combined joint report should disclose decoupled model assumptions")
+
+    plate_limit_result = assess_bolted_plate_limit_states(
+        combined_result["per_bolt_combined"],
+        120.0, 12.0, 10.5, 2, 25.0, 250.0, 400.0, 1.5)
+    check(plate_limit_result["geometry"]["critical_net_width_mm"] == 99.0,
+          "Plate net-section check should subtract the specified hole widths")
+    check(len(plate_limit_result["per_bolt"]) == 4 and
+          plate_limit_result["maximum_bearing_utilization"] >= 0.0,
+          "Plate limit-state assessment should report every bolt bearing demand")
+    check(set(plate_limit_result["checks"]) ==
+          {"net_section_yield", "net_section_rupture_screen",
+           "bearing_yield_screen", "edge_tearout_screen"},
+          "Plate limit-state assessment should expose all screening checks")
+    check("not" not in plate_limit_result["overall_status"].lower(),
+          "Plate limit-state screening should return an explicit status")
 
     joint_at_separation = analyze_preloaded_bolt_joint(
         joint_positions, 10000.0, 1000.0, 4000.0, 50000.0)
