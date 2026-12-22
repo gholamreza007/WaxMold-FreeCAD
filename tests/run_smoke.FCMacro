@@ -106,6 +106,10 @@ try:
     check(all(shape.Volume > 0.0 for shape in
               (rectangular_stock, cylindrical_stock, hexagonal_stock, octagonal_stock)),
           "All mold stock shape families must have positive volume")
+    check(all(octagonal_stock.isInside(App.Vector(x, y, 20.0), 1e-7, True)
+              for x in (stock_bounds[0], stock_bounds[1])
+              for y in (stock_bounds[2], stock_bounds[3])),
+          "Polygonal stock must enclose every corner of the expanded pattern envelope")
     check(len(_make_stock_local("polygonal", stock_bounds, polygon_sides=12).Solids) == 1,
           "Polygonal stock must support user-selected side counts")
     custom_stock_obj = doc.addObject("Part::Feature", "TestCustomMoldStock")
