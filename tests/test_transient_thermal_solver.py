@@ -89,6 +89,17 @@ class TransientThermalSolverTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             solver.solve(Quantity(1,"s"),Quantity(0.25,"s"),output_interval=0)
 
+    def test_rejects_wrong_density_dimension_and_invalid_solver_limits(self):
+        h,k=material(); coords,cells=mesh()
+        initial={n:Quantity(300,"K") for n in coords}
+        bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg"),h,k,initial,bc)
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,initial,bc,cg_max_iterations=0)
+        with self.assertRaises(ValueError):
+            TransientThermalSolver(coords,cells,"m",Quantity(1000,"kg/m3"),h,k,initial,bc,nonlinear_max_iterations=0)
+
     def test_unit_conversion_and_end_time_remainder(self):
         h,k=material(); coords,cells=mesh()
         bc={(1,2,3):ThermalBoundary(ThermalBoundaryKind.ADIABATIC)}
