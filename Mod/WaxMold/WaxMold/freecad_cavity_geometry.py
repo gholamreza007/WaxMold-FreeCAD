@@ -35,10 +35,10 @@ class CavityRegionGeometry:
     connection_tolerance_m: float = None
 
     def __post_init__(self):
-        if not self.region_id.strip() or not self.object_name.strip():
-            raise ValueError("Cavity region and object identifiers are required.")
-        if not self.feed_connection_node_id.strip() or not self.source_document_ref.strip():
-            raise ValueError("Cavity feed-node and source-document references are required.")
+        if any(not isinstance(value, str) or not value.strip() for value in (
+                self.region_id, self.object_name, self.feed_connection_node_id,
+                self.source_document_ref)):
+            raise ValueError("Cavity region, object, feed-node and source-document identifiers are required.")
         if isinstance(self.solid_index, bool) or not isinstance(self.solid_index, int) or self.solid_index < 0:
             raise ValueError("Solid index must be a non-negative integer.")
         for name in ("volume_m3", "surface_area_m2"):
@@ -137,17 +137,21 @@ class CavityGeometryManifest:
     def __post_init__(self):
         if self.schema_version != CAVITY_GEOMETRY_SCHEMA_VERSION:
             raise ValueError("Unsupported cavity geometry schema version.")
-        if not self.manifest_id.strip() or not self.geometry_document_ref.strip():
-            raise ValueError("Manifest ID and geometry document reference are required.")
-        if not self.feed_network_id.strip():
-            raise ValueError("Feed-network identity is required.")
-        if isinstance(self.revision, bool) or self.revision < 1:
+        if any(not isinstance(value, str) or not value.strip() for value in (
+                self.manifest_id, self.geometry_document_ref, self.feed_network_id)):
+            raise ValueError("Manifest, geometry document and feed-network identifiers are required.")
+        if (isinstance(self.revision, bool) or not isinstance(self.revision, int) or
+                self.revision < 1):
             raise ValueError("Manifest revision must be a positive integer.")
-        if isinstance(self.feed_network_revision, bool) or self.feed_network_revision < 1:
+        if (isinstance(self.feed_network_revision, bool) or
+                not isinstance(self.feed_network_revision, int) or
+                self.feed_network_revision < 1):
             raise ValueError("Feed-network revision must be a positive integer.")
-        if not self.regions or any(not isinstance(x, CavityRegionGeometry) for x in self.regions):
+        regions = tuple(self.regions)
+        if not regions or any(not isinstance(x, CavityRegionGeometry) for x in regions):
             raise ValueError("At least one valid cavity solid region is required.")
-        ids = [x.region_id for x in self.regions]
+        object.__setattr__(self, "regions", regions)
+        ids = [x.region_id for x in regions]
         if len(ids) != len(set(ids)):
             raise ValueError("Cavity region IDs must be unique.")
 
