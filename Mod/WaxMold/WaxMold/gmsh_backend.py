@@ -137,11 +137,11 @@ class GmshMeshGenerator:
             gmsh.write(os.path.abspath(output_path))
 
             node_tags, _, _ = gmsh.model.mesh.getNodes()
-            element_types, element_tag_blocks, _ = gmsh.model.mesh.getElements(3)
+            element_types, element_tag_blocks, element_node_blocks = gmsh.model.mesh.getElements(3)
             element_counts = {}
             quality_values = []
             inverted = 0
-            for element_type, element_tags in zip(element_types, element_tag_blocks):
+            for element_type, element_tags, node_block in zip(element_types, element_tag_blocks, element_node_blocks):
                 count = len(element_tags)
                 element_name = str(gmsh.model.mesh.getElementProperties(element_type)[0])
                 element_counts[element_name] = element_counts.get(element_name, 0) + count
