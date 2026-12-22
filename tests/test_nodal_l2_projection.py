@@ -48,6 +48,19 @@ class NodalL2ProjectionTests(unittest.TestCase):
         self.assertLess(report.maximum_constrained_boundary_error, 1e-12)
         self.assertEqual(report.overshoot_node_count, 0)
 
+    def test_solver_residual_is_relative_for_small_magnitude_fields(self):
+        base = self.dataset()
+        scaled = MshFieldDataset(
+            "NodeData", ("tiny",), base.real_tags, base.integer_tags,
+            {tag: tuple(value * 1e-20 for value in vector)
+             for tag, vector in base.values.items()})
+        values, report = project_nodal_l2(
+            scaled, [5], self.nodes, self.elements, self.targets, self.refined,
+            constrained_node_tags=[1,2,3,4])
+        expected = 2.0 + 3*0.25 - 4*0.25 + 5*0.25
+        self.assertAlmostEqual(values[5][0] / 1e-20, expected, places=9)
+        self.assertLess(report.relative_linear_residual, 1e-10)
+
     def test_constant_field_is_preserved(self):
         base = self.dataset()
         constant = MshFieldDataset("NodeData", ("constant",), (0.0,), (0,1,4),
