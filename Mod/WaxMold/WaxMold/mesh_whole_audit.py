@@ -51,6 +51,7 @@ class WholeMeshRepairAudit:
     introduced_aspect_ratio_exceedance_tags: tuple
     introduced_nonmanifold_faces: tuple
     introduced_duplicate_element_groups: tuple
+    introduced_isolated_node_tags: tuple
     coordinate_unit: str
     minimum_volume_threshold: float
     maximum_aspect_ratio_threshold: object
@@ -70,6 +71,7 @@ class WholeMeshRepairAudit:
             "introduced_aspect_ratio_exceedance_tags": list(self.introduced_aspect_ratio_exceedance_tags),
             "introduced_nonmanifold_faces": [list(x) for x in self.introduced_nonmanifold_faces],
             "introduced_duplicate_element_groups": [list(x) for x in self.introduced_duplicate_element_groups],
+            "introduced_isolated_node_tags": list(self.introduced_isolated_node_tags),
             "coordinate_unit": self.coordinate_unit,
             "minimum_volume_threshold": self.minimum_volume_threshold,
             "maximum_aspect_ratio_threshold": self.maximum_aspect_ratio_threshold,
@@ -219,6 +221,9 @@ def audit_whole_mesh_repair(source_nodes, source_elements, merged_nodes,
     introduced_duplicates = tuple(sorted(
         set(merged_audit.duplicate_element_groups) -
         set(source_audit.duplicate_element_groups)))
+    introduced_isolated = tuple(sorted(
+        set(merged_audit.isolated_node_tags) -
+        set(source_audit.isolated_node_tags)))
     warnings = []
     if source_audit.inverted_element_tags:
         warnings.append("pre_existing_inverted_elements")
@@ -238,13 +243,17 @@ def audit_whole_mesh_repair(source_nodes, source_elements, merged_nodes,
         warnings.append("introduced_nonmanifold_faces")
     if introduced_duplicates:
         warnings.append("introduced_duplicate_elements")
+    if introduced_isolated:
+        warnings.append("introduced_isolated_nodes")
     passed = (boundary_unchanged and not introduced_inverted and
               not introduced_degenerate and not introduced_aspect and
-              not introduced_nonmanifold and not introduced_duplicates)
+              not introduced_nonmanifold and not introduced_duplicates and
+              not introduced_isolated)
     return WholeMeshRepairAudit(
         passed, source_audit, merged_audit, len(replaced), len(inserted),
         len(retained), retained_unchanged, boundary_unchanged,
         introduced_inverted, introduced_degenerate, introduced_aspect,
-        introduced_nonmanifold, introduced_duplicates, coordinate_unit, minimum,
+        introduced_nonmanifold, introduced_duplicates, introduced_isolated,
+        coordinate_unit, minimum,
         maximum_aspect_ratio, tuple(warnings))
 
