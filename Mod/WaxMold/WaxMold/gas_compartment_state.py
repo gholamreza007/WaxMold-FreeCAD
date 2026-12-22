@@ -134,6 +134,7 @@ class GasCompartmentStateTracker:
             item.compartment_id: item for item in topology.compartments}
         overlap = {}
         children_by_old = {key: [] for key in old_states}
+        parents_by_new = {key: [] for key in new_compartments}
         for old_id, old_state in old_states.items():
             for new_id, new_compartment in new_compartments.items():
                 shared = set(old_state.segment_gas_volumes_m3) & set(
@@ -145,9 +146,12 @@ class GasCompartmentStateTracker:
                 if common_volume > 0:
                     overlap[(old_id, new_id)] = common_volume
                     children_by_old[old_id].append(new_id)
+                    parents_by_new[new_id].append(old_id)
 
         inherited_mass = {new_id: 0.0 for new_id in new_compartments}
         vent_exchange = 0.0
+        gas_r_t = (
+            self.gas_specific_gas_constant * self.gas_temperature_K)
         for old_id, old_state in old_states.items():
             children = children_by_old[old_id]
             if not children:
@@ -157,17 +161,28 @@ class GasCompartmentStateTracker:
                 raise RuntimeError(
                     "A trapped gas compartment disappeared without a resolvable "
                     "connected child; mass-conservative transfer is impossible.")
-            if len(children) == 1:
-                inherited_mass[children[0]] += old_state.gas_mass_kg
-                continue
             weights = {
                 new_id: overlap[(old_id, new_id)] for new_id in children}
             weight_total = math.fsum(weights.values())
             if weight_total <= 0:
-                raise RuntimeError("Gas compartment split has no positive overlap volume.")
-            for new_id, weight in weights.items():
-                inherited_mass[new_id] += (
-                    old_state.gas_mass_kg * weight / weight_total)
+                raise RuntimeError("Gas compartment transition has no positive overlap volume.")
+            if old_state.is_vented:
+                allocated = 0.0
+                for new_id, common_volume in weights.items():
+                    contribution = (
+                        self.outlet_absolute_pressure_Pa * common_volume /
+                        gas_r_t)
+                    inherited_mass[new_id] += contribution
+                    allocated += contribution
+                # The portion of an open compartment removed by advancing wax
+                # is discharged through the still-open vent.
+                vent_exchange -= old_state.gas_mass_kg - allocated
+            elif len(children) == 1:
+                inherited_mass[children[0]] += old_state.gas_mass_kg
+            else:
+                for new_id, common_volume in weights.items():
+                    inherited_mass[new_id] += (
+                        old_state.gas_mass_kg * common_volume / weight_total)
 
         new_states = {}
         for new_id, compartment in new_compartments.items():
@@ -175,33 +190,24 @@ class GasCompartmentStateTracker:
             if not math.isfinite(volume) or volume <= 0:
                 raise ValueError("New gas compartment must have positive volume.")
             mass = inherited_mass[new_id]
-            if mass <= 0:
-                if compartment.is_vented:
-                    mass = (
-                        self.outlet_absolute_pressure_Pa * volume /
-                        (self.gas_specific_gas_constant * self.gas_temperature_K))
-                else:
-                    pressure = new_trapped_initial_pressures.get(new_id)
-                    if not isinstance(pressure, Quantity) or pressure.dimension != "pressure":
-                        raise ValueError(
-                            "A newly formed trapped compartment requires an explicit initial absolute pressure.")
-                    pressure_value = pressure.to("Pa").value
-                    if not math.isfinite(pressure_value) or pressure_value <= 0:
-                        raise ValueError("New trapped initial pressure must be positive absolute pressure.")
-                    mass = (
-                        pressure_value * volume /
-                        (self.gas_specific_gas_constant * self.gas_temperature_K))
             if compartment.is_vented:
                 equilibrium_mass = (
-                    self.outlet_absolute_pressure_Pa * volume /
-                    (self.gas_specific_gas_constant * self.gas_temperature_K))
+                    self.outlet_absolute_pressure_Pa * volume / gas_r_t)
                 vent_exchange += equilibrium_mass - mass
                 mass = equilibrium_mass
                 pressure = self.outlet_absolute_pressure_Pa
             else:
-                pressure = (
-                    mass * self.gas_specific_gas_constant *
-                    self.gas_temperature_K / volume)
+                if mass <= 0:
+                    pressure_input = new_trapped_initial_pressures.get(new_id)
+                    if not isinstance(pressure_input, Quantity) or pressure_input.dimension != "pressure":
+                        raise ValueError(
+                            "A newly formed trapped compartment without inherited gas "
+                            "mass requires an explicit initial absolute pressure.")
+                    pressure_input = pressure_input.to("Pa").value
+                    if not math.isfinite(pressure_input) or pressure_input <= 0:
+                        raise ValueError("New trapped initial pressure must be positive absolute pressure.")
+                    mass = pressure_input * volume / gas_r_t
+                pressure = mass * gas_r_t / volume
             if not math.isfinite(pressure) or pressure <= 0:
                 raise RuntimeError("Gas compartment state produced invalid pressure.")
             new_states[new_id] = GasCompartmentState(
@@ -209,6 +215,8 @@ class GasCompartmentStateTracker:
                 dict(compartment.segment_gas_volumes_m3),
                 volume, mass, pressure, compartment.is_vented)
 
+        if set(new_trapped_initial_pressures) - set(new_compartments):
+            raise ValueError("New trapped-pressure map contains unknown compartments.")
         new_total = math.fsum(item.gas_mass_kg for item in new_states.values())
         old_total = self.snapshot.total_gas_mass_kg
         cumulative_exchange = (
@@ -225,9 +233,9 @@ class GasCompartmentStateTracker:
             self.snapshot.step_index + 1, new_states, new_total,
             cumulative_exchange, residual, "screening_estimate",
             ("Trapped compartments conserve gas mass during volume change.",
-             "When one compartment splits, its mass is partitioned by residual segment-volume overlap.",
+             "When one trapped compartment splits, its mass is partitioned by residual segment-volume overlap.",
              "When compartments merge, inherited gas masses are summed.",
-             "Vented compartments are reset to outlet pressure; the mass difference is recorded as vent exchange.",
+             "Vented compartments remain at outlet pressure; displaced gas mass is recorded as vent exchange.",
              "The split allocation assumes uniform pressure and temperature at the topology-change instant."))
         self.snapshot = snapshot
         return snapshot
