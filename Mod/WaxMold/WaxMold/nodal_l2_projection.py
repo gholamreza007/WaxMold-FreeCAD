@@ -10,6 +10,7 @@ import math
 
 from .linear_nodal_remap import tetrahedron_barycentric_coordinates
 from .conservative_tetra_remap import tetrahedron_volume
+from .tetrahedron_intersection import tetrahedron_intersection_tetrahedra
 
 
 def _sub(a, b):
@@ -95,6 +96,7 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
                      target_nodes, target_elements, constrained_node_tags=(),
                      containment_tolerance=1e-10, value_tolerance=1e-10,
                      determinant_tolerance=1e-14, solver_tolerance=1e-11,
+                     coverage_relative_tolerance=1e-8, coverage_absolute_tolerance=0.0,
                      maximum_iterations=10000):
     """Project a continuous source P1 field onto target P1 nodes by consistent L2.
 
@@ -108,11 +110,13 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
                           ("target_nodes", target_nodes), ("target_elements", target_elements)):
         if not isinstance(mapping, dict):
             raise TypeError(name + " must be a dictionary.")
-    tolerances = (containment_tolerance, value_tolerance, determinant_tolerance, solver_tolerance)
+    tolerances = (containment_tolerance, value_tolerance, determinant_tolerance, solver_tolerance,
+                  coverage_relative_tolerance, coverage_absolute_tolerance)
     tolerances = tuple(float(v) for v in tolerances)
     if any(not math.isfinite(v) or v < 0 for v in tolerances) or solver_tolerance == 0:
         raise ValueError("Projection tolerances must be finite and non-negative; solver tolerance must be positive.")
-    containment_tolerance, value_tolerance, determinant_tolerance, solver_tolerance = tolerances
+    (containment_tolerance, value_tolerance, determinant_tolerance, solver_tolerance,
+     coverage_relative_tolerance, coverage_absolute_tolerance) = tolerances
     max_iter = int(maximum_iterations)
     if max_iter <= 0:
         raise ValueError("maximum_iterations must be positive.")
@@ -167,18 +171,33 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
                 raise ValueError("Source NodeData is discontinuous at a target interface.")
         return candidates
 
-    # Determine target-cell containment and constrain patch-boundary nodes.
-    cell_sources = {}
+    # Build exact convex overlap sub-tetrahedra and audit target-cell coverage.
+    cell_intersections = {}
+    source_covered = {item[0]: 0.0 for item in source_cells}
     for tag, cell in cells:
-        points = tuple(tuple(float(v) for v in target_nodes[n]) for n in cell)
-        tetrahedron_volume(points)
-        candidates_per_vertex = [locate(point) for point in points]
-        common = set(item[0] for item in candidates_per_vertex[0])
-        for candidates in candidates_per_vertex[1:]:
-            common.intersection_update(item[0] for item in candidates)
-        if len(common) != 1:
-            raise NotImplementedError("Exact L2 quadrature currently requires each target tetrahedron to be contained in exactly one source tetrahedron.")
-        cell_sources[tag] = next(iter(common))
+        target_points = tuple(tuple(float(v) for v in target_nodes[n]) for n in cell)
+        target_volume = tetrahedron_volume(target_points)
+        intersections = []
+        covered = 0.0
+        for source_tag, source_cell, source_points, source_values in source_cells:
+            pieces = tetrahedron_intersection_tetrahedra(
+                target_points, source_points, tolerance=0.0,
+                determinant_tolerance=determinant_tolerance)
+            if not pieces:
+                continue
+            piece_volume = math.fsum(tetrahedron_volume(piece) for piece in pieces)
+            if piece_volume <= 0:
+                continue
+            intersections.append((source_tag, source_points, source_values, pieces))
+            covered += piece_volume
+            source_covered[source_tag] += piece_volume
+        if abs(covered - target_volume) > coverage_absolute_tolerance + coverage_relative_tolerance * target_volume:
+            raise ValueError("Source mesh does not fully cover target tetrahedron {}.".format(tag))
+        cell_intersections[tag] = intersections
+    for source_tag, _, _, _ in source_cells:
+        source_volume = tetrahedron_volume(next(item[2] for item in source_cells if item[0] == source_tag))
+        if abs(source_covered[source_tag] - source_volume) > coverage_absolute_tolerance + coverage_relative_tolerance * source_volume:
+            raise ValueError("Target mesh does not fully cover source tetrahedron {}.".format(source_tag))
 
     constrained.update(all_target_nodes - set(selected))
     output = {}
@@ -197,23 +216,26 @@ def project_nodal_l2(dataset, target_node_tags, source_nodes, source_elements,
     for tag, cell in cells:
         points = tuple(tuple(float(v) for v in target_nodes[n]) for n in cell)
         volume = tetrahedron_volume(points)
-        source_tag = cell_sources[tag]
-        _, source_cell, source_points, source_values = next(
-            item for item in source_cells if item[0] == source_tag)
         local_mass = [[volume * (2.0 if i == j else 1.0) / 20.0
                        for j in range(4)] for i in range(4)]
-        for q in quadrature:
-            xyz = tuple(math.fsum(q[k] * points[k][axis] for k in range(4))
-                        for axis in range(3))
-            source_weights = tetrahedron_barycentric_coordinates(
-                xyz, source_points, determinant_tolerance=determinant_tolerance)
-            field = tuple(math.fsum(source_weights[k] * source_values[k][c] for k in range(4))
-                          for c in range(dataset.component_count))
-            for i, node_i in enumerate(cell):
-                if node_i in index:
-                    row = index[node_i]
-                    for c in range(dataset.component_count):
-                        rhs[row][c] += volume * 0.25 * q[i] * field[c]
+        for source_tag, source_points, source_values, pieces in cell_intersections[tag]:
+            for piece in pieces:
+                piece_volume = tetrahedron_volume(piece)
+                for q in quadrature:
+                    xyz = tuple(math.fsum(q[k] * piece[k][axis] for k in range(4))
+                                for axis in range(4))
+                    target_weights = tetrahedron_barycentric_coordinates(
+                        xyz, points, determinant_tolerance=determinant_tolerance)
+                    source_weights = tetrahedron_barycentric_coordinates(
+                        xyz, source_points, determinant_tolerance=determinant_tolerance)
+                    field = tuple(math.fsum(source_weights[k] * source_values[k][component]
+                                            for k in range(4))
+                                  for component in range(dataset.component_count))
+                    for i, node_i in enumerate(cell):
+                        if node_i in index:
+                            row = index[node_i]
+                            for component in range(dataset.component_count):
+                                rhs[row][component] += piece_volume * 0.25 * target_weights[i] * field[component]
         for i, node_i in enumerate(cell):
             if node_i not in index:
                 continue
