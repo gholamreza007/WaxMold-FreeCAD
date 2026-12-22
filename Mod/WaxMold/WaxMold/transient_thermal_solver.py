@@ -425,7 +425,9 @@ class TransientThermalSolver:
                 snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
         return {"status": "computed_unvalidated", "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
                 "material_mode": "elementwise" if self.element_material_input is not None else "homogeneous",
-                "material_count": len({id(v["enthalpy_model"]) for v in self.element_materials.values()}),
+                "material_count": len({(v["density"], id(v["enthalpy_model"]),
+                                        id(v["conductivity_model"]))
+                                       for v in self.element_materials.values()}),
                 "element_materials": {tag: {"density_kg_m3": value["density"],
                     "enthalpy_model_id": getattr(value["enthalpy_model"], "material_id", None),
                     "conductivity_model_id": getattr(value["conductivity_model"], "material_id", None)}
