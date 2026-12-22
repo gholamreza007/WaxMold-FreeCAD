@@ -102,8 +102,7 @@ def _path_flow_at_pressure(inlet_pressure, outlet_pressure, resistance_factor):
 def solve_isothermal_vent_network(
         paths, required_inlet_volume_flow, gas_dynamic_viscosity,
         gas_temperature, gas_specific_gas_constant,
-        outlet_absolute_pressure, pressure_tolerance_Pa=1e-3,
-        maximum_iterations=200):
+        outlet_absolute_pressure):
     """Find common vent-inlet pressure and parallel-path flow split.
 
     Flow is referenced to the common vent-network inlet pressure. Each path
@@ -139,12 +138,6 @@ def solve_isothermal_vent_network(
     p_out = outlet_absolute_pressure.to("Pa").value
     if not math.isfinite(p_out) or p_out <= 0:
         raise ValueError("Vent outlet pressure must be positive absolute pressure.")
-    tolerance = float(pressure_tolerance_Pa)
-    if not math.isfinite(tolerance) or tolerance <= 0:
-        raise ValueError("Pressure tolerance must be finite and positive.")
-    if isinstance(maximum_iterations, bool) or not isinstance(maximum_iterations, int) or maximum_iterations < 1:
-        raise ValueError("maximum_iterations must be a positive integer.")
-
     factors = {path.path_id: path.resistance_factor(gas_dynamic_viscosity)
                for path in paths}
     if q_required == 0:
@@ -152,37 +145,17 @@ def solve_isothermal_vent_network(
         p_in = p_out
         iterations = 0
     else:
-        def total_flow(pressure):
-            return math.fsum(
-                _path_flow_at_pressure(pressure, p_out, factor)
-                for factor in factors.values())
-
-        low = p_out
-        high = max(2.0 * p_out, p_out + 1.0)
-        while total_flow(high) < q_required:
-            high *= 2.0
-            if not math.isfinite(high) or high > 1e12:
-                raise RuntimeError("Unable to bracket vent pressure below 1e12 Pa.")
-        flow_tolerance = max(1e-15, 1e-9 * q_required)
-        iterations = 0
-        while iterations < maximum_iterations:
-            iterations += 1
-            middle = 0.5 * (low + high)
-            middle_flow = total_flow(middle)
-            if middle_flow < q_required:
-                low = middle
-            else:
-                high = middle
-            if (high - low <= tolerance and
-                    abs(middle_flow - q_required) <= flow_tolerance):
-                break
-        else:
-            raise RuntimeError("Vent pressure solve did not converge.")
-        p_in = 0.5 * (low + high)
-        raw_flows = {
+        equivalent_conductance = math.fsum(
+            1.0 / factor for factor in factors.values())
+        equivalent_resistance = 1.0 / equivalent_conductance
+        pressure_flow_product = equivalent_resistance * q_required
+        p_in = 0.5 * (
+            pressure_flow_product +
+            math.hypot(pressure_flow_product, 2.0 * p_out))
+        flows = {
             path_id: _path_flow_at_pressure(p_in, p_out, factor)
             for path_id, factor in factors.items()}
-        flows = raw_flows
+        iterations = 1
 
     residual = math.fsum(flows.values()) - q_required
     if abs(residual) > max(1e-15, 1e-9 * max(q_required, 1e-30)):
@@ -217,8 +190,7 @@ def solve_isothermal_vent_network(
             "gas_temperature": gas_temperature.to_dict(),
             "gas_specific_gas_constant_J_kg_K": gas_r,
             "outlet_absolute_pressure": outlet_absolute_pressure.to_dict(),
-            "pressure_tolerance_Pa": tolerance,
-            "maximum_iterations": maximum_iterations,
+            "solution_method": "closed_form_parallel_path_equivalent_resistance",
             "iterations": iterations,
         },
     )
