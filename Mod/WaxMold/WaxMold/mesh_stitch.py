@@ -62,6 +62,36 @@ def _face_incidence(elements):
     return incidence
 
 
+def _require_tetra_only_source(path):
+    """Prevent silent loss of physical groups and boundary element records."""
+    with open(path, "r", encoding="ascii") as stream:
+        lines = stream.read().splitlines()
+    if "$PhysicalNames" in lines:
+        index = lines.index("$PhysicalNames")
+        if index + 1 < len(lines) and int(lines[index + 1].strip()) > 0:
+            raise NotImplementedError(
+                "Source MSH physical groups are not yet preserved by the stitch writer.")
+    if "$Elements" not in lines:
+        raise ValueError("Source MSH has no Elements section.")
+    index = lines.index("$Elements") + 1
+    header = lines[index].split()
+    if len(header) == 1:
+        count = int(header[0])
+        for row in lines[index + 1:index + 1 + count]:
+            values = row.split()
+            if len(values) < 3 or int(values[1]) not in (4, 11):
+                raise NotImplementedError(
+                    "Source MSH lower-dimensional or non-tetrahedral elements are not yet preserved.")
+    else:
+        blocks = int(header[0])
+        cursor = index + 1
+        for _ in range(blocks):
+            dim, entity, kind, count = map(int, lines[cursor].split())
+            cursor += 1
+            if dim != 3 or kind not in (4, 11):
+                raise NotImplementedError(
+                    "Source MSH lower-dimensional or non-tetrahedral elements are not yet preserved.")
+            cursor += count
 def stitch_replacement_region(source_mesh_uri, replacement_mesh_uri,
                               output_mesh_uri, affected_element_tags,
                               interface_faces, shell_triangles,
@@ -84,6 +114,7 @@ def stitch_replacement_region(source_mesh_uri, replacement_mesh_uri,
         raise ValueError("coordinate_tolerance must be finite and non-negative.")
     tolerance = float(coordinate_tolerance)
 
+    _require_tetra_only_source(source_path)
     source = read_tetra_mesh(source_path)
     replacement = read_tetra_mesh(replacement_path)
     affected = {int(tag) for tag in affected_element_tags}
