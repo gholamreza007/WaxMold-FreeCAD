@@ -268,10 +268,16 @@ class TransientThermalSolver:
             if face_a in self.assigned_boundary_faces or face_b in self.assigned_boundary_faces:
                 raise ValueError("Contact faces cannot also carry external boundary conditions.")
             conductance = item["conductance"]
-            if not isinstance(conductance, Quantity) or conductance.dimension != "heat_transfer_coefficient":
-                raise ValueError("Contact conductance must be a heat-transfer coefficient quantity.")
-            if conductance.base_value <= 0.0:
-                raise ValueError("Contact conductance must be positive.")
+            if isinstance(conductance, Quantity):
+                if conductance.dimension != "heat_transfer_coefficient" or conductance.base_value <= 0.0:
+                    raise ValueError("Contact conductance must be a positive heat-transfer coefficient.")
+                conductance_model = None
+                constant_conductance = conductance.base_value
+            elif callable(getattr(conductance, "conductance_at", None)):
+                conductance_model = conductance
+                constant_conductance = None
+            else:
+                raise TypeError("Contact conductance must be a Quantity or a temperature-dependent contact model.")
             remaining = list(face_b)
             pairs = []
             for node_a in face_a:
@@ -293,16 +299,28 @@ class TransientThermalSolver:
             cross = (u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0])
             area = 0.5 * math.sqrt(_dot(cross, cross))
             self.contact_interfaces.append({"pairs": tuple(pairs), "area_m2": area,
-                                             "conductance_W_m2K": conductance.base_value,
+                                             "conductance_W_m2K": constant_conductance,
+                                             "conductance_model": conductance_model,
                                              "face_a": face_a, "face_b": face_b})
             used_faces.update((face_a, face_b))
         self.unassigned_boundary_faces = tuple(sorted(
             self.external_faces - self.assigned_boundary_faces - used_faces))
 
-    def _assemble_contact_conduction(self, matrix):
+    def _assemble_contact_conduction(self, matrix, temperatures):
         for interface in self.contact_interfaces:
             pairs = interface["pairs"]
-            factor = interface["conductance_W_m2K"] * interface["area_m2"] / 12.0
+            if interface["conductance_model"] is None:
+                conductance = interface["conductance_W_m2K"]
+            else:
+                interface_temperature = math.fsum(
+                    0.5 * (temperatures[self.index[a]] + temperatures[self.index[b]])
+                    for a, b in pairs) / 3.0
+                value = interface["conductance_model"].conductance_at(
+                    Quantity(interface_temperature, "K"))
+                if not isinstance(value, Quantity) or value.dimension != "heat_transfer_coefficient" or value.base_value <= 0.0:
+                    raise ValueError("Contact model returned an invalid conductance.")
+                conductance = value.base_value
+            factor = conductance * interface["area_m2"] / 12.0
             for a, (node_a_i, node_b_i) in enumerate(pairs):
                 i_a, i_b = self.index[node_a_i], self.index[node_b_i]
                 for b, (node_a_j, node_b_j) in enumerate(pairs):
@@ -326,7 +344,7 @@ class TransientThermalSolver:
                     j = self.index[node_j]
                     value = conductivity * volume * _dot(gradients[local_i], gradients[local_j])
                     matrix[i][j] = matrix[i].get(j, 0.0) + value
-        self._assemble_contact_conduction(matrix)
+        self._assemble_contact_conduction(matrix, temperatures)
         return matrix
 
     def _assemble_boundary(self, matrix, rhs, temperatures):
@@ -505,6 +523,10 @@ class TransientThermalSolver:
         return {"status": "computed_unvalidated", "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
                 "material_mode": "elementwise" if self.element_material_input is not None else "homogeneous",
                 "contact_interface_count": len(self.contact_interfaces),
+                "contact_conductance_models": [
+                    interface["conductance_model"].provenance_summary()
+                    for interface in self.contact_interfaces
+                    if interface["conductance_model"] is not None],
                 "material_count": len({(v["density"], id(v["enthalpy_model"]),
                                         id(v["conductivity_model"]))
                                        for v in self.element_materials.values()}),
@@ -521,7 +543,7 @@ class TransientThermalSolver:
                 "warnings": ["Linear 4-node tetrahedra only.", "Isotropic scalar conductivity only.",
                              "Lumped thermal capacity and backward Euler time integration.",
                              "Radiation uses a surface-mean Newton tangent; view factors and participating media are not modeled.",
-                             "Finite contact resistance is supported only for explicitly paired coincident triangular faces with duplicated nodes; nonconforming contact meshes are unsupported.",
+                             "Finite contact resistance supports constant or provenance-aware temperature-dependent conductance on explicitly paired coincident triangular faces with duplicated nodes; nonconforming contact meshes are unsupported.",
                              "No latent phase kinetics or adaptive time stepping.",
                              "Unassigned external faces use the natural zero-flux (adiabatic) condition.",
                              "Boundary energy balance is a diagnostic; validation against analytical and experimental cases is required."]}
