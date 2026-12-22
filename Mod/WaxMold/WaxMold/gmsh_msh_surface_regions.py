@@ -223,8 +223,10 @@ def resolve_contact_surface_pairs(surface_data, contact_interfaces, physical_reg
             raise TypeError("contact_interfaces must contain ThermalContactInterface records.")
         names_a = region_to_names.get(interface.side_a_geometry_tag, [])
         names_b = region_to_names.get(interface.side_b_geometry_tag, [])
-        if interface.name in explicit_group_map:
-            selection = explicit_group_map[interface.name]
+        if interface.name in explicit_group_map or interface.side_a_surface_group:
+            selection = explicit_group_map.get(interface.name, {
+                "side_a": interface.side_a_surface_group,
+                "side_b": interface.side_b_surface_group})
             if isinstance(selection, dict):
                 if set(selection) != {"side_a", "side_b"}:
                     raise ValueError("Explicit contact group selection requires side_a and side_b.")
