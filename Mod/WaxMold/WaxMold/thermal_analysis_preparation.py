@@ -121,10 +121,15 @@ def prepare_transient_thermal_analysis_from_msh(
         contact_audit = contact_result["audit"]
         resolved_contacts = contacts
         contacts = []
-        contact_modes = {"perfect_bonded": 0, "finite_resistance": 0, "undefined": 0}
+        contact_modes_by_name = {}
         for item in resolved_contacts:
             mode = item["contact_mode"]
-            contact_modes[mode] = contact_modes.get(mode, 0) + 1
+            previous_mode = contact_modes_by_name.setdefault(item["name"], mode)
+            if previous_mode != mode:
+                raise ValueError("One named contact interface cannot mix thermal contact modes.")
+        contact_modes = {"perfect_bonded": 0, "finite_resistance": 0, "undefined": 0}
+        for mode in contact_modes_by_name.values():
+            contact_modes[mode] += 1
             contact_group_names.update((item["surface_group_a"], item["surface_group_b"]))
             contact_face_keys.add(tuple(sorted(item["face_a"])))
             contact_face_keys.add(tuple(sorted(item["face_b"])))
@@ -235,7 +240,8 @@ def prepare_transient_thermal_analysis_from_msh(
          "material_assignment_summary": material_result.summary,
          "boundary_face_count": len(boundary_conditions),
          "boundary_surface_group_count": len(used_boundary_groups),
-         "contact_interface_count": sum(contact_audit.get("contact_modes", {}).values()),
-         "finite_resistance_contact_count": len(contacts),
+         "contact_interface_count": len(contact_modes_by_name) if request.contact_interfaces else 0,
+         "contact_face_pair_count": len(resolved_contacts) if request.contact_interfaces else 0,
+         "finite_resistance_contact_face_pair_count": len(contacts),
          "contact_audit": contact_audit,
          "time_stepping": "adaptive" if request.time_control.adaptive else "fixed"})
