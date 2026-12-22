@@ -128,12 +128,16 @@ class ThermalBoundary:
         if kind == ThermalBoundaryKind.FIXED_TEMPERATURE:
             if self.temperature is None or self.temperature.dimension != "temperature":
                 raise ValueError("Fixed-temperature boundary requires temperature.")
-            if any(v is not None for v in (self.heat_flux, self.heat_transfer_coefficient, self.ambient_temperature)):
+            if any(v is not None for v in (self.heat_flux, self.heat_transfer_coefficient,
+                                           self.ambient_temperature, self.emissivity,
+                                           self.radiative_temperature)):
                 raise ValueError("Fixed-temperature boundary has conflicting thermal values.")
         elif kind == ThermalBoundaryKind.HEAT_FLUX:
             if self.heat_flux is None or self.heat_flux.dimension != "heat_flux":
                 raise ValueError("Heat-flux boundary requires W/m2.")
-            if any(v is not None for v in (self.temperature, self.heat_transfer_coefficient, self.ambient_temperature)):
+            if any(v is not None for v in (self.temperature, self.heat_transfer_coefficient,
+                                           self.ambient_temperature, self.emissivity,
+                                           self.radiative_temperature)):
                 raise ValueError("Heat-flux boundary has conflicting thermal values.")
         elif kind == ThermalBoundaryKind.CONVECTION:
             if (self.heat_transfer_coefficient is None or
@@ -142,7 +146,8 @@ class ThermalBoundary:
                 self.ambient_temperature is None or
                 self.ambient_temperature.dimension != "temperature"):
                 raise ValueError("Convection requires positive heat-transfer coefficient and ambient temperature.")
-            if self.temperature is not None or self.heat_flux is not None:
+            if any(v is not None for v in (self.temperature, self.heat_flux,
+                                           self.emissivity, self.radiative_temperature)):
                 raise ValueError("Convection boundary has conflicting thermal values.")
         elif kind == ThermalBoundaryKind.RADIATION:
             if (self.emissivity is None or not math.isfinite(float(self.emissivity))
@@ -167,7 +172,10 @@ class ThermalBoundary:
                 "heat_transfer_coefficient": self.heat_transfer_coefficient.to_dict()
                     if self.heat_transfer_coefficient else None,
                 "ambient_temperature": self.ambient_temperature.to_dict()
-                    if self.ambient_temperature else None}
+                    if self.ambient_temperature else None,
+                "emissivity": self.emissivity,
+                "radiative_temperature": self.radiative_temperature.to_dict()
+                    if self.radiative_temperature else None}
 
     @classmethod
     def from_dict(cls, data):
@@ -177,7 +185,10 @@ class ThermalBoundary:
             Quantity.from_dict(data["heat_transfer_coefficient"])
                 if data.get("heat_transfer_coefficient") else None,
             Quantity.from_dict(data["ambient_temperature"])
-                if data.get("ambient_temperature") else None)
+                if data.get("ambient_temperature") else None,
+            data.get("emissivity"),
+            Quantity.from_dict(data["radiative_temperature"])
+                if data.get("radiative_temperature") else None)
 
 
 @dataclass(frozen=True)
