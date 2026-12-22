@@ -45,10 +45,12 @@ class FakeMesh:
         self.order = order
 
     def getNodes(self):
-        return list(range(1, 6)), [], []
+        return list(range(1, 6)), [
+            0,0,0, 1,0,0, 0,1,0, 0,0,1, 0,0,-1
+        ], []
 
     def getElements(self, dimension):
-        return [4], [[101, 102]], [[1, 2, 3, 4, 1, 2, 3, 5]]
+        return [4], [[101, 102]], [[1, 2, 3, 4, 1, 3, 2, 5]]
 
     def getElementProperties(self, element_type):
         return ("Tetrahedron 4", 3, 1, 4, [], 4)
@@ -154,7 +156,9 @@ class GmshBackendTests(unittest.TestCase):
             self.assertEqual(report.artifact.element_count, 2)
             self.assertEqual(report.artifact.quality.minimum_gmsh_sicn, 0.45)
             self.assertEqual(report.artifact.quality.boundary_face_count, 6)
+            self.assertGreater(report.artifact.quality.maximum_aspect_ratio, 1.0)
             self.assertEqual(report.artifact.status.value, "validated")
+            self.assertIn("geometry_quality", report.artifact.metadata)
             self.assertTrue(report.artifact.metadata["mesh_validation"]["passed"])
             self.assertIn("growth_rate", report.artifact.metadata["unapplied_controls"])
             self.assertEqual(len(report.artifact.checksum_sha256), 64)
