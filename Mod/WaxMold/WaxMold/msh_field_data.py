@@ -29,9 +29,30 @@ class MshFieldDataset:
     def component_count(self):
         return self.integer_tags[1]
 
+    @property
+    def dataset_key(self):
+        identity = {
+            "section": self.section,
+            "string_tags": list(self.string_tags),
+            "real_tags": list(self.real_tags),
+            "integer_identity": list(self.integer_tags[:2]) + list(self.integer_tags[3:]),
+        }
+        return json.dumps(identity, sort_keys=True, separators=(",", ":"))
+
+    @property
+    def time_step_index(self):
+        return self.integer_tags[0]
+
+    @property
+    def time_value(self):
+        return self.real_tags[0] if self.real_tags else None
+
     def to_dict(self):
         return {
             "section": self.section, "name": self.name,
+            "dataset_key": self.dataset_key,
+            "time_step_index": self.time_step_index,
+            "time_value": self.time_value,
             "string_tags": list(self.string_tags),
             "real_tags": list(self.real_tags),
             "integer_tags": list(self.integer_tags),
@@ -102,20 +123,32 @@ def merge_msh_field_data(source_datasets, retained_node_tags, retained_element_t
     inserted_node_values = inserted_node_values or {}
     inserted_element_values = inserted_element_values or {}
     merged = []
+    name_counts = {}
+    for item in source_datasets:
+        name_counts[item.name] = name_counts.get(item.name, 0) + 1
+
+    def values_for(mapping, dataset, association):
+        mapping = mapping or {}
+        if dataset.dataset_key in mapping:
+            return mapping[dataset.dataset_key]
+        if name_counts[dataset.name] == 1 and dataset.name in mapping:
+            return mapping[dataset.name]
+        raise ValueError(
+            "Missing explicit {} field transfer for dataset key {}.".format(
+                association, dataset.dataset_key))
+
     for dataset in source_datasets:
         if dataset.section == "NodeData":
             retained = set(int(v) for v in retained_node_tags)
-            inserted_map = inserted_node_values.get(dataset.name)
+            inserted_map = values_for(inserted_node_values, dataset, 'node')
             association = "node"
         elif dataset.section == "ElementData":
             retained = set(int(v) for v in retained_element_tags)
-            inserted_map = inserted_element_values.get(dataset.name)
+            inserted_map = values_for(inserted_element_values, dataset, 'element')
             association = "element"
         else:
             raise NotImplementedError("Unsupported MSH field association.")
         values = {tag: vector for tag, vector in dataset.values.items() if tag in retained}
-        if inserted_map is None:
-            raise ValueError("Missing explicit {} field transfer for dataset {!r}.".format(association, dataset.name))
         required = set(int(v) for v in (
             required_inserted_node_tags if association == "node"
             else required_inserted_element_tags))
