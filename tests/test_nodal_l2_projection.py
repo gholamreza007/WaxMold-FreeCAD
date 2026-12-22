@@ -48,6 +48,27 @@ class NodalL2ProjectionTests(unittest.TestCase):
             constrained_node_tags=[1,2,3,4])
         self.assertAlmostEqual(values[5][0], 7.5, places=11)
 
+    def test_projection_crosses_multiple_source_cell_interfaces(self):
+        source_nodes = {**self.nodes, 5:(0.25,0.25,0.25)}
+        source_elements = {
+            10:(5,2,3,4), 11:(1,5,3,4),
+            12:(1,2,5,4), 13:(1,2,3,5),
+        }
+        target_nodes = {**self.nodes, 6:(0.2,0.2,0.2)}
+        target_elements = {
+            20:(6,2,3,4), 21:(1,6,3,4),
+            22:(1,2,6,4), 23:(1,2,3,6),
+        }
+        source_values = {}
+        for tag, (x,y,z) in source_nodes.items():
+            source_values[tag] = (2.0 + 3*x - 4*y + 5*z,)
+        field = MshFieldDataset("NodeData", ("crossing",), (0.0,), (0,1,5), source_values)
+        values, report = project_nodal_l2(
+            field, [6], source_nodes, source_elements, target_nodes, target_elements,
+            constrained_node_tags=[1,2,3,4])
+        expected = 2.0 + 3*0.2 - 4*0.2 + 5*0.2
+        self.assertAlmostEqual(values[6][0], expected, places=8)
+        self.assertEqual(report.status, "consistent_l2_projection_completed")
     def test_rejects_target_cell_crossing_source_interface(self):
         source_nodes = {**self.nodes, 5:(0,0,-1), 6:(0.5,0,0)}
         source_elements = {10:(1,2,3,4), 11:(1,3,2,5)}
