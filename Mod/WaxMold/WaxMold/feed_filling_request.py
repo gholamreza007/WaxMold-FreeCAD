@@ -8,6 +8,7 @@ from .feed_network_filling import simulate_feed_network_filling
 from .units import Quantity
 from .wax_rheology import WaxRheologyModel, RheologyModelType
 from .gas_venting import VentDuct, VentPath
+from .gas_vent_network import GasVentNetwork
 
 FEED_FILLING_REQUEST_SCHEMA_VERSION = 1
 
@@ -91,6 +92,8 @@ class FeedNetworkFillingRequest:
     gas_outlet_absolute_pressure: Quantity = None
     vent_pressure_tolerance_Pa: float = 1e-3
     maximum_gas_coupling_iterations: int = 50
+    shared_gas_vent_network: GasVentNetwork = None
+    front_gas_node_by_segment: dict = field(default_factory=dict)
 
     def __post_init__(self):
         for name in ("name", "feed_network_id", "wax_material_id",
@@ -116,6 +119,7 @@ class FeedNetworkFillingRequest:
         self.metadata = dict(self.metadata)
         self.vent_paths_by_front = {
             sid: tuple(paths) for sid, paths in self.vent_paths_by_front.items()}
+        self.front_gas_node_by_segment = dict(self.front_gas_node_by_segment)
         if not self.segment_temperatures:
             raise ValueError("At least one segment temperature is required.")
         if not self.inlet_pressures or not self.vent_pressures:
@@ -130,18 +134,34 @@ class FeedNetworkFillingRequest:
             for node_id, pressure in mapping.items():
                 if not str(node_id).strip() or not isinstance(pressure, Quantity) or pressure.dimension != "pressure":
                     raise ValueError(mapping_name + " must map node IDs to pressure Quantities.")
+        shared_venting = self.shared_gas_vent_network is not None
+        if self.vent_paths_by_front and shared_venting:
+            raise ValueError("Choose independent vent paths or one shared gas network, not both.")
         if self.vent_paths_by_front:
             if set(self.vent_paths_by_front) != set(self.segment_temperatures):
                 raise ValueError("Finite vent-path map must cover every feed segment exactly.")
             if any(not paths or any(not isinstance(path, VentPath) for path in paths)
                    for paths in self.vent_paths_by_front.values()):
                 raise ValueError("Every segment requires valid finite vent paths.")
+        if shared_venting:
+            if not isinstance(self.shared_gas_vent_network, GasVentNetwork):
+                raise TypeError("shared_gas_vent_network must be a GasVentNetwork.")
+            if set(self.front_gas_node_by_segment) != set(self.segment_temperatures):
+                raise ValueError("Front gas-node map must cover every feed segment exactly.")
+            if any(node not in self.shared_gas_vent_network.nodes or
+                   node in self.shared_gas_vent_network.outlet_node_ids
+                   for node in self.front_gas_node_by_segment.values()):
+                raise ValueError("Every front must map to a valid non-outlet gas node.")
+        elif self.front_gas_node_by_segment:
+            raise ValueError("Front gas-node mapping requires a shared gas network.")
+        gas_coupling = bool(self.vent_paths_by_front) or shared_venting
+        if gas_coupling:
             if not isinstance(self.gas_dynamic_viscosity, Quantity) or self.gas_dynamic_viscosity.dimension != "dynamic_viscosity" or self.gas_dynamic_viscosity.base_value <= 0:
-                raise ValueError("Finite venting requires positive gas dynamic viscosity.")
+                raise ValueError("Gas coupling requires positive gas dynamic viscosity.")
             if not isinstance(self.gas_temperature, Quantity) or self.gas_temperature.dimension != "temperature" or self.gas_temperature.base_value <= 0:
-                raise ValueError("Finite venting requires positive absolute gas temperature.")
+                raise ValueError("Gas coupling requires positive absolute gas temperature.")
             if not isinstance(self.gas_outlet_absolute_pressure, Quantity) or self.gas_outlet_absolute_pressure.dimension != "pressure" or self.gas_outlet_absolute_pressure.base_value <= 0:
-                raise ValueError("Finite venting requires positive absolute outlet pressure.")
+                raise ValueError("Gas coupling requires positive absolute outlet pressure.")
             gas_r = float(self.gas_specific_gas_constant)
             tolerance = float(self.vent_pressure_tolerance_Pa)
             if not math.isfinite(gas_r) or gas_r <= 0:
@@ -153,7 +173,7 @@ class FeedNetworkFillingRequest:
         elif any(value is not None for value in (
                 self.gas_dynamic_viscosity, self.gas_temperature,
                 self.gas_specific_gas_constant, self.gas_outlet_absolute_pressure)):
-            raise ValueError("Gas properties cannot be supplied without finite vent paths.")
+            raise ValueError("Gas properties cannot be supplied without a finite vent network.")
 
     def to_dict(self):
         return {
@@ -189,6 +209,10 @@ class FeedNetworkFillingRequest:
                 if self.gas_outlet_absolute_pressure else None),
             "vent_pressure_tolerance_Pa": self.vent_pressure_tolerance_Pa,
             "maximum_gas_coupling_iterations": self.maximum_gas_coupling_iterations,
+            "shared_gas_vent_network": (
+                self.shared_gas_vent_network.to_dict()
+                if self.shared_gas_vent_network else None),
+            "front_gas_node_by_segment": dict(self.front_gas_node_by_segment),
         }
 
     def to_json(self, indent=2):
@@ -240,6 +264,10 @@ class FeedNetworkFillingRequest:
                 if data.get("gas_outlet_absolute_pressure") else None),
             vent_pressure_tolerance_Pa=data.get("vent_pressure_tolerance_Pa", 1e-3),
             maximum_gas_coupling_iterations=data.get("maximum_gas_coupling_iterations", 50),
+            shared_gas_vent_network=(
+                GasVentNetwork.from_dict(data["shared_gas_vent_network"])
+                if data.get("shared_gas_vent_network") else None),
+            front_gas_node_by_segment=dict(data.get("front_gas_node_by_segment", {})),
         )
 
     @classmethod
@@ -280,4 +308,6 @@ class FeedNetworkFillingRequest:
             gas_outlet_absolute_pressure=self.gas_outlet_absolute_pressure,
             vent_pressure_tolerance_Pa=self.vent_pressure_tolerance_Pa,
             maximum_gas_coupling_iterations=self.maximum_gas_coupling_iterations,
+            shared_gas_vent_network=self.shared_gas_vent_network,
+            front_gas_node_by_segment=(self.front_gas_node_by_segment or None),
         )
