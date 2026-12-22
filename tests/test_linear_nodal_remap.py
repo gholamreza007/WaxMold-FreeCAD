@@ -98,9 +98,10 @@ class LinearNodalRemapTests(unittest.TestCase):
 
     def test_provider_refuses_mixed_or_unselected_associations(self):
         dataset = self._dataset()
-        provider = make_linear_nodal_field_provider([dataset.dataset_key])
         element_dataset = MshFieldDataset(
             "ElementData", ("density",), (0.0,), (0, 1, 1), {10: (1.0,)})
+        provider = make_linear_nodal_field_provider(
+            [dataset.dataset_key, element_dataset.dataset_key])
         with self.assertRaisesRegex(NotImplementedError, "NodeData only"):
             provider(
                 datasets=[dataset, element_dataset], source_nodes=self.nodes,
