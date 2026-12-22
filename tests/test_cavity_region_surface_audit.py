@@ -42,7 +42,7 @@ class RegionalSurfaceAuditTests(unittest.TestCase):
         self.addCleanup(lambda: os.path.exists(f.name) and os.unlink(f.name)); return f.name
     def run_audit(self,path,doc=None,limit=1e-9,checksum=None,mapping=None):
         return audit_cavity_region_surfaces_from_msh(path,doc or Doc(Shape()),
-            mapping or {"Cavity Boundary":"cavity-1"},{"cavity-1":"Cavity"},
+            ({"Cavity Boundary":"cavity-1"} if mapping is None else mapping),{"cavity-1":"Cavity"},
             "mm",limit,0.01,expected_mesh_checksum_sha256=checksum)
     def test_exact_surface_match_and_mm_to_m_conversion(self):
         result=self.run_audit(self.fixture())
@@ -50,7 +50,7 @@ class RegionalSurfaceAuditTests(unittest.TestCase):
         self.assertEqual(result["regions"][0]["mesh_triangle_count"],1)
         self.assertAlmostEqual(result["regions"][0]["sampled_maximum_deviation_m"],0.0)
     def test_detects_surface_offset(self):
-        result=self.run_audit(self.fixture(),Doc(Shape(0.01)),limit=1e-4)
+        result=self.run_audit(self.fixture(),Doc(Shape(10.0)),limit=1e-4)
         self.assertEqual(result["status"],"surface_deviation_exceeded")
         self.assertAlmostEqual(result["regions"][0]["sampled_maximum_deviation_m"],0.01)
     def test_requires_named_surface_mapping_and_group(self):
