@@ -1,0 +1,195 @@
+"""Validated, solver-neutral contract for transient thermal analyses.
+
+This module defines inputs only; it does not claim to solve the heat equation.
+All material properties and boundary values must be supplied with provenance.
+"""
+from dataclasses import dataclass, field
+import hashlib
+import json
+import math
+import uuid
+
+from .units import Quantity
+from .solver_interface import ThermalBoundary
+
+THERMAL_ANALYSIS_SCHEMA_VERSION = 1
+
+
+@dataclass(frozen=True)
+class InitialTemperatureRegion:
+    geometry_tag: str
+    temperature: Quantity
+
+    def __post_init__(self):
+        if not str(self.geometry_tag).strip():
+            raise ValueError("Initial-temperature region requires a geometry tag.")
+        if not isinstance(self.temperature, Quantity) or self.temperature.dimension != "temperature":
+            raise ValueError("Initial temperature must be a temperature quantity.")
+
+    def to_dict(self):
+        return {"geometry_tag": self.geometry_tag, "temperature": self.temperature.to_dict()}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data["geometry_tag"], Quantity.from_dict(data["temperature"]))
+
+
+@dataclass(frozen=True)
+class ThermalBoundaryCondition:
+    name: str
+    geometry_tag: str
+    condition: ThermalBoundary
+
+    def __post_init__(self):
+        if not str(self.name).strip() or not str(self.geometry_tag).strip():
+            raise ValueError("Thermal boundary name and geometry tag are required.")
+        if not isinstance(self.condition, ThermalBoundary):
+            raise TypeError("condition must be a ThermalBoundary.")
+
+    def to_dict(self):
+        return {"name": self.name, "geometry_tag": self.geometry_tag, "condition": self.condition.to_dict()}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data["name"], data["geometry_tag"], ThermalBoundary.from_dict(data["condition"]))
+
+
+@dataclass(frozen=True)
+class ThermalTimeControl:
+    end_time: Quantity
+    time_step: Quantity
+    output_interval: Quantity
+    minimum_time_step: Quantity = None
+    maximum_time_step: Quantity = None
+    adaptive: bool = False
+
+    def __post_init__(self):
+        values = (("end_time", self.end_time), ("time_step", self.time_step), ("output_interval", self.output_interval))
+        for name, value in values:
+            if not isinstance(value, Quantity) or value.dimension != "time" or value.base_value <= 0:
+                raise ValueError(name + " must be a positive time quantity.")
+        if self.output_interval.base_value > self.end_time.base_value:
+            raise ValueError("Output interval cannot exceed analysis end time.")
+        if self.minimum_time_step is not None:
+            if self.minimum_time_step.dimension != "time" or self.minimum_time_step.base_value <= 0:
+                raise ValueError("Minimum time step must be positive.")
+            if self.minimum_time_step.base_value > self.time_step.base_value:
+                raise ValueError("Minimum time step cannot exceed nominal time step.")
+        if self.maximum_time_step is not None:
+            if self.maximum_time_step.dimension != "time" or self.maximum_time_step.base_value <= 0:
+                raise ValueError("Maximum time step must be positive.")
+            if self.maximum_time_step.base_value < self.time_step.base_value:
+                raise ValueError("Maximum time step cannot be below nominal time step.")
+        if self.minimum_time_step and self.maximum_time_step and self.minimum_time_step.base_value > self.maximum_time_step.base_value:
+            raise ValueError("Minimum time step exceeds maximum time step.")
+        if self.adaptive and (self.minimum_time_step is None or self.maximum_time_step is None):
+            raise ValueError("Adaptive stepping requires explicit minimum and maximum time steps.")
+
+    def to_dict(self):
+        return {"end_time": self.end_time.to_dict(), "time_step": self.time_step.to_dict(),
+                "output_interval": self.output_interval.to_dict(),
+                "minimum_time_step": self.minimum_time_step.to_dict() if self.minimum_time_step else None,
+                "maximum_time_step": self.maximum_time_step.to_dict() if self.maximum_time_step else None,
+                "adaptive": self.adaptive}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(Quantity.from_dict(data["end_time"]), Quantity.from_dict(data["time_step"]),
+                   Quantity.from_dict(data["output_interval"]),
+                   Quantity.from_dict(data["minimum_time_step"]) if data.get("minimum_time_step") else None,
+                   Quantity.from_dict(data["maximum_time_step"]) if data.get("maximum_time_step") else None,
+                   data.get("adaptive", False))
+
+
+@dataclass(frozen=True)
+class TransientThermalAnalysisRequest:
+    name: str
+    mesh_artifact_uri: str
+    mesh_checksum_sha256: str
+    coordinate_unit: str
+    material_id: str
+    enthalpy_model_id: str
+    conductivity_model_id: str
+    density: Quantity
+    initial_conditions: tuple
+    boundaries: tuple
+    time_control: ThermalTimeControl
+    request_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+    revision: int = 1
+    geometry_document_ref: str = ""
+    geometry_object_refs: tuple = ()
+    solver_preferences: dict = field(default_factory=dict)
+    metadata: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        for name in ("name", "mesh_artifact_uri", "material_id", "enthalpy_model_id", "conductivity_model_id", "request_id"):
+            if not str(getattr(self, name)).strip():
+                raise ValueError(name + " is required.")
+        if len(self.mesh_checksum_sha256) != 64 or any(c not in "0123456789abcdefABCDEF" for c in self.mesh_checksum_sha256):
+            raise ValueError("Mesh checksum must be a SHA-256 hexadecimal digest.")
+        if self.coordinate_unit not in ("m", "cm", "mm", "um", "in"):
+            raise ValueError("Unsupported mesh coordinate unit.")
+        if isinstance(self.revision, bool) or int(self.revision) != self.revision or self.revision < 1:
+            raise ValueError("Revision must be a positive integer.")
+        if not isinstance(self.density, Quantity) or self.density.dimension != "density" or self.density.base_value <= 0:
+            raise ValueError("Material density must be a positive density quantity.")
+        if not isinstance(self.time_control, ThermalTimeControl):
+            raise TypeError("A ThermalTimeControl is required.")
+        initial = tuple(self.initial_conditions)
+        boundaries = tuple(self.boundaries)
+        if not initial or any(not isinstance(x, InitialTemperatureRegion) for x in initial):
+            raise ValueError("At least one valid initial-temperature region is required.")
+        if not boundaries or any(not isinstance(x, ThermalBoundaryCondition) for x in boundaries):
+            raise ValueError("At least one valid thermal boundary condition is required.")
+        initial_tags = [x.geometry_tag for x in initial]
+        boundary_names = [x.name for x in boundaries]
+        boundary_tags = [x.geometry_tag for x in boundaries]
+        if len(initial_tags) != len(set(initial_tags)):
+            raise ValueError("Initial-temperature geometry regions must be unique.")
+        if len(boundary_names) != len(set(boundary_names)) or len(boundary_tags) != len(set(boundary_tags)):
+            raise ValueError("Thermal boundary names and geometry tags must be unique.")
+        if any(not str(x).strip() for x in self.geometry_object_refs):
+            raise ValueError("Geometry object references cannot be empty.")
+        object.__setattr__(self, "initial_conditions", initial)
+        object.__setattr__(self, "boundaries", boundaries)
+        object.__setattr__(self, "geometry_object_refs", tuple(self.geometry_object_refs))
+
+    def to_dict(self):
+        return {"schema_version": THERMAL_ANALYSIS_SCHEMA_VERSION, "request_id": self.request_id,
+                "revision": self.revision, "name": self.name, "mesh_artifact_uri": self.mesh_artifact_uri,
+                "mesh_checksum_sha256": self.mesh_checksum_sha256, "coordinate_unit": self.coordinate_unit,
+                "material_id": self.material_id, "enthalpy_model_id": self.enthalpy_model_id,
+                "conductivity_model_id": self.conductivity_model_id, "density": self.density.to_dict(),
+                "initial_conditions": [x.to_dict() for x in self.initial_conditions],
+                "boundaries": [x.to_dict() for x in self.boundaries], "time_control": self.time_control.to_dict(),
+                "geometry_document_ref": self.geometry_document_ref, "geometry_object_refs": list(self.geometry_object_refs),
+                "solver_preferences": dict(self.solver_preferences), "metadata": dict(self.metadata)}
+
+    def to_json(self, indent=2):
+        return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True, indent=indent, allow_nan=False)
+
+    @classmethod
+    def from_dict(cls, data):
+        if data.get("schema_version") != THERMAL_ANALYSIS_SCHEMA_VERSION:
+            raise ValueError("Unsupported thermal analysis schema version.")
+        return cls(data["name"], data["mesh_artifact_uri"], data["mesh_checksum_sha256"],
+                   data["coordinate_unit"], data["material_id"], data["enthalpy_model_id"],
+                   data["conductivity_model_id"], Quantity.from_dict(data["density"]),
+                   tuple(InitialTemperatureRegion.from_dict(x) for x in data["initial_conditions"]),
+                   tuple(ThermalBoundaryCondition.from_dict(x) for x in data["boundaries"]),
+                   ThermalTimeControl.from_dict(data["time_control"]), data["request_id"],
+                   data["revision"], data.get("geometry_document_ref", ""),
+                   tuple(data.get("geometry_object_refs", [])), data.get("solver_preferences", {}),
+                   data.get("metadata", {}))
+
+    @classmethod
+    def from_json(cls, payload):
+        return cls.from_dict(json.loads(payload))
+
+    def input_manifest(self):
+        return {"request_id": self.request_id, "revision": self.revision,
+                "mesh_artifact_uri": self.mesh_artifact_uri, "mesh_checksum_sha256": self.mesh_checksum_sha256,
+                "material_id": self.material_id, "enthalpy_model_id": self.enthalpy_model_id,
+                "conductivity_model_id": self.conductivity_model_id,
+                "boundary_count": len(self.boundaries), "initial_region_count": len(self.initial_conditions),
+                "time_control": self.time_control.to_dict(), "status": "inputs_declared_not_solved"}
