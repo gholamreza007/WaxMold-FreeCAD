@@ -296,3 +296,8 @@ Mesh specification tests cover local-refinement paired-input requirements, size 
 ### Geometric mesh checks
 
 `test_mesh_geometry_quality.py` covers positive/inverted orientation, an explicit minimum-volume threshold, aspect-ratio screening and missing node coordinates. The Gmsh API double now supplies actual coordinates so backend integration exercises the geometric checks. Live Gmsh/FreeCAD execution is still required to validate API behavior and mesh results on exported CAD.
+
+
+### Mesh revision history
+
+`test_mesh_revision.py` verifies append-only revision creation, actual artifact checksum validation, optimistic revision conflicts, rollback as a new history entry, preservation of prior artifact files, tamper detection, invalid parent/operation rejection and manifest sequence validation. These tests exercise filesystem-backed bookkeeping only; they do not execute remeshing or prove mesh quality improvement.
