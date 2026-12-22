@@ -24,6 +24,14 @@ def _det(a, b, c):
     return _dot(a, _cross(b, c))
 
 
+def _tetra_volume(nodes, cell):
+    p = [nodes[n] for n in cell]
+    a = tuple(p[1][i]-p[0][i] for i in range(3))
+    b = tuple(p[2][i]-p[0][i] for i in range(3))
+    c = tuple(p[3][i]-p[0][i] for i in range(3))
+    return abs(_det(a, b, c)) / 6.0
+
+
 def _gradient(points, values):
     a = tuple(points[1][i]-points[0][i] for i in range(3))
     b = tuple(points[2][i]-points[0][i] for i in range(3))
@@ -126,14 +134,8 @@ def estimate_thermal_spatial_error(coordinates, tetrahedra, temperatures,
             # Face normal is arbitrary; the jump magnitude is orientation independent.
             normal = tuple(v/twice_area for v in cross)
             jump = _dot(tuple(fluxes[a][i]-fluxes[b][i] for i in range(3)), normal)
-            h_face = 2.0*min(
-                abs(_det(tuple(nodes[cells[a][j]][i]-nodes[cells[a][0]][i] for i in range(3)),
-                         tuple(nodes[cells[a][2]][i]-nodes[cells[a][0]][i] for i in range(3)),
-                         tuple(nodes[cells[a][3]][i]-nodes[cells[a][0]][i] for i in range(3))))/6.0,
-                abs(_det(tuple(nodes[cells[b][j]][i]-nodes[cells[b][0]][i] for i in range(3)),
-                         tuple(nodes[cells[b][2]][i]-nodes[cells[b][0]][i] for i in range(3)),
-                         tuple(nodes[cells[b][3]][i]-nodes[cells[b][0]][i] for i in range(3))))/6.0
-            ) / area
+            h_face = 2.0*min(_tetra_volume(nodes, cells[a]),
+                                 _tetra_volume(nodes, cells[b])) / area
             k_face = 2.0*conductivity[a]*conductivity[b]/(conductivity[a]+conductivity[b])
             contribution = h_face*area*jump*jump/k_face
             contributions[a] += 0.5*contribution
@@ -151,10 +153,7 @@ def estimate_thermal_spatial_error(coordinates, tetrahedra, temperatures,
                 if _dot(normal, inward) > 0.0:
                     normal = tuple(-v for v in normal)
                 normal_flux = _dot(fluxes[owner], normal)
-                volume = abs(_det(
-                    tuple(nodes[cell[1]][i]-nodes[cell[0]][i] for i in range(3)),
-                    tuple(nodes[cell[2]][i]-nodes[cell[0]][i] for i in range(3)),
-                    tuple(nodes[cell[3]][i]-nodes[cell[0]][i] for i in range(3))) / 6.0)
+                volume = _tetra_volume(nodes, cell)
                 h_face = 3.0*volume/area
                 contribution = h_face*area*normal_flux*normal_flux/conductivity[owner]
                 contributions[owner] += contribution
