@@ -64,7 +64,8 @@ class TransientThermalSolver:
     def __init__(self, coordinates, tetrahedra, coordinate_unit, density,
                  enthalpy_model, conductivity_model, initial_temperature,
                  boundary_conditions, cg_tolerance=1e-10, cg_max_iterations=None,
-                 nonlinear_tolerance=1e-7, nonlinear_max_iterations=50):
+                 nonlinear_tolerance=1e-7, nonlinear_max_iterations=50,
+                 element_materials=None):
         self.coordinates = {int(k): tuple(float(v) for v in xyz) for k, xyz in coordinates.items()}
         self.tetrahedra = {int(k): tuple(int(n) for n in cell) for k, cell in tetrahedra.items()}
         self.coordinate_unit = coordinate_unit
@@ -76,6 +77,7 @@ class TransientThermalSolver:
             self.density = float(density)
         self.enthalpy = enthalpy_model
         self.conductivity = conductivity_model
+        self.element_material_input = element_materials
         self.initial_temperature = dict(initial_temperature)
         self.boundary_conditions = dict(boundary_conditions)
         self.cg_tolerance = float(cg_tolerance)
@@ -132,7 +134,19 @@ class TransientThermalSolver:
     def _prepare_elements(self):
         self.elements = []
         self.node_mass = [0.0] * len(self.node_tags)
+        self.node_material_terms = [[] for _ in self.node_tags]
         self.element_geometry = {}
+        if self.element_material_input is None:
+            if self.enthalpy is None or self.conductivity is None:
+                raise ValueError("Homogeneous mode requires enthalpy and conductivity models.")
+            homogeneous = {"density": self.density, "enthalpy_model": self.enthalpy,
+                           "conductivity_model": self.conductivity}
+            material_map = {tag: homogeneous for tag in self.tetrahedra}
+        else:
+            if set(self.element_material_input) != set(self.tetrahedra):
+                raise ValueError("Element material map must cover every tetrahedron exactly once.")
+            material_map = self.element_material_input
+        self.element_materials = {}
         seen_cells = set()
         for tag, cell in self.tetrahedra.items():
             canonical_cell = tuple(sorted(cell))
@@ -153,8 +167,31 @@ class TransientThermalSolver:
             grad = [tuple(inv[j][i] for j in range(3)) for i in range(3)]
             grad0 = tuple(-sum(grad[k][i] for k in range(3)) for i in range(3))
             gradients = (grad0,) + tuple(grad)
+            raw = material_map[tag]
+            if not isinstance(raw, dict) or not {"density", "enthalpy_model", "conductivity_model"} <= set(raw):
+                raise ValueError("Each element material requires density, enthalpy_model and conductivity_model.")
+            density = raw["density"]
+            if isinstance(density, Quantity):
+                if density.dimension != "density":
+                    raise ValueError("Element density must have kg/m3 dimensions.")
+                density = density.base_value
+            density = float(density)
+            if not math.isfinite(density) or density <= 0.0:
+                raise ValueError("Element density must be finite and positive.")
+            enthalpy_model = raw["enthalpy_model"]
+            conductivity_model = raw["conductivity_model"]
+            if not callable(getattr(enthalpy_model, "enthalpy_at", None)) or not callable(
+                    getattr(enthalpy_model, "apparent_specific_heat_at", None)):
+                raise TypeError("Element enthalpy model does not implement the required thermal interface.")
+            if not callable(getattr(conductivity_model, "conductivity_at", None)):
+                raise TypeError("Element conductivity model does not implement conductivity_at.")
+            self.element_materials[tag] = {"density": density, "enthalpy_model": enthalpy_model,
+                                           "conductivity_model": conductivity_model}
+            nodal_weight = density * volume / 4.0
             for node in cell:
-                self.node_mass[self.index[node]] += self.density * volume / 4.0
+                idx = self.index[node]
+                self.node_mass[idx] += nodal_weight
+                self.node_material_terms[idx].append((nodal_weight, enthalpy_model))
             self.elements.append((tag, cell, volume, gradients))
             self.element_geometry[tag] = (volume, gradients)
         if any(m <= 0.0 for m in self.node_mass):
@@ -203,9 +240,10 @@ class TransientThermalSolver:
     def _assemble_conduction(self, temperatures):
         n = len(self.node_tags)
         matrix = [dict() for _ in range(n)]
-        for _, cell, volume, gradients in self.elements:
+        for element_tag, cell, volume, gradients in self.elements:
             tmean = math.fsum(temperatures[self.index[node]] for node in cell) / 4.0
-            conductivity = self.conductivity.conductivity_at(Quantity(tmean, "K")).base_value
+            conductivity_model = self.element_materials[element_tag]["conductivity_model"]
+            conductivity = conductivity_model.conductivity_at(Quantity(tmean, "K")).base_value
             for local_i, node_i in enumerate(cell):
                 i = self.index[node_i]
                 for local_j, node_j in enumerate(cell):
@@ -259,9 +297,16 @@ class TransientThermalSolver:
             matrix[index] = {index: 1.0}
             rhs[index] = value
 
+    def _nodal_enthalpy(self, index, temperature):
+        return math.fsum(weight * model.enthalpy_at(Quantity(temperature, "K")).base_value
+                         for weight, model in self.node_material_terms[index])
+
+    def _nodal_capacity(self, index, temperature):
+        return math.fsum(weight * model.apparent_specific_heat_at(Quantity(temperature, "K")).base_value
+                         for weight, model in self.node_material_terms[index])
+
     def _total_enthalpy(self, temperatures):
-        return math.fsum(self.node_mass[i] * self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value
-                         for i, t in enumerate(temperatures))
+        return math.fsum(self._nodal_enthalpy(i, t) for i, t in enumerate(temperatures))
 
     def _discrete_energy_balance(self, old, new, dt, fixed):
         """Evaluate the backward-Euler energy balance, including Dirichlet reactions."""
@@ -269,8 +314,8 @@ class TransientThermalSolver:
         boundary_matrix = [dict(row) for row in conduction]
         boundary_rhs = [0.0] * len(self.node_tags)
         self._assemble_boundary(boundary_matrix, boundary_rhs, new)
-        old_h = [self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value for t in old]
-        new_h = [self.enthalpy.enthalpy_at(Quantity(t, "K")).base_value for t in new]
+        old_h = [self._nodal_enthalpy(i, t) for i, t in enumerate(old)]
+        new_h = [self._nodal_enthalpy(i, t) for i, t in enumerate(new)]
         residual = []
         for i in range(len(self.node_tags)):
             spatial = math.fsum(value * new[column] for column, value in boundary_matrix[i].items())
@@ -345,12 +390,11 @@ class TransientThermalSolver:
                 rhs = [0.0] * len(self.node_tags)
                 for i, node in enumerate(self.node_tags):
                     t_iter = iterate[i]
-                    cp = self.enthalpy.apparent_specific_heat_at(Quantity(t_iter, "K")).base_value
-                    h_iter = self.enthalpy.enthalpy_at(Quantity(t_iter, "K")).base_value
-                    h_old = self.enthalpy.enthalpy_at(Quantity(old[i], "K")).base_value
-                    mass_rate = self.node_mass[i] / dt
-                    matrix[i][i] = matrix[i].get(i, 0.0) + mass_rate * cp
-                    rhs[i] += mass_rate * (cp * t_iter - h_iter + h_old)
+                    capacity = self._nodal_capacity(i, t_iter)
+                    h_iter = self._nodal_enthalpy(i, t_iter)
+                    h_old = self._nodal_enthalpy(i, old[i])
+                    matrix[i][i] = matrix[i].get(i, 0.0) + capacity / dt
+                    rhs[i] += (capacity * t_iter - h_iter + h_old) / dt
                 self._assemble_boundary(matrix, rhs, iterate)
                 self._apply_dirichlet(matrix, rhs, fixed)
                 candidate, cg_iterations, residual = _cg(matrix, rhs, self.cg_tolerance, self.cg_max_iterations)
@@ -378,7 +422,13 @@ class TransientThermalSolver:
                     next_output += output_interval
             if should_snapshot:
                 snapshots.append({"time_s": time, "temperatures_K": dict(zip(self.node_tags, temperatures))})
-        return {"status": "computed_unvalidated", "solver": "implicit_enthalpy_picard_pcg_linear_tet_v1",
+        return {"status": "computed_unvalidated", "solver": "implicit_multimaterial_enthalpy_picard_pcg_linear_tet_v1",
+                "material_mode": "elementwise" if self.element_material_input is not None else "homogeneous",
+                "material_count": len({id(v["enthalpy_model"]) for v in self.element_materials.values()}),
+                "element_materials": {tag: {"density_kg_m3": value["density"],
+                    "enthalpy_model_id": getattr(value["enthalpy_model"], "material_id", None),
+                    "conductivity_model_id": getattr(value["conductivity_model"], "material_id", None)}
+                    for tag, value in self.element_materials.items()},
                 "coordinate_unit_input": self.coordinate_unit, "coordinate_unit_internal": "m",
                 "time_steps": step_count, "snapshots": snapshots, "energy_balance": energy_history,
                 "unassigned_boundary_face_count": len(self.unassigned_boundary_faces),
