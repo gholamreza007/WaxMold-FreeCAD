@@ -16,6 +16,7 @@ from .gmsh_msh_reader import GmshMshConnectivityReader
 from .mesh_geometry_quality import validate_tetrahedral_geometry
 from .tetrahedron_intersection import find_positive_volume_overlap_pairs
 from .mesh_surface_deviation import measure_symmetric_surface_deviation
+from .mesh_whole_audit import audit_whole_mesh_repair
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class GmshNativeStitchReport:
     maximum_aspect_ratio_threshold: float
     cad_surface_deviation: dict
     cad_deviation_limit: float
+    whole_mesh_audit: dict
     physical_groups_before: tuple
     physical_groups_after: tuple
     status: str
@@ -65,6 +67,7 @@ class GmshNativeStitchReport:
             "maximum_aspect_ratio_threshold": self.maximum_aspect_ratio_threshold,
             "cad_surface_deviation": self.cad_surface_deviation,
             "cad_deviation_limit": self.cad_deviation_limit,
+            "whole_mesh_audit": self.whole_mesh_audit,
             "physical_groups_before": [list(x) for x in self.physical_groups_before],
             "physical_groups_after": [list(x) for x in self.physical_groups_after],
             "status": self.status,
@@ -255,6 +258,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
     replacement_degenerate_count = 0
     replacement_overlap_count = 0
     cad_deviation = None
+    whole_mesh_audit = None
     new_element_tags = []
     try:
         with session_factory(gmsh_module, name="WaxMoldNativeStitch") as _session:
@@ -432,6 +436,23 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
                             cad_deviation.symmetric_sampled_maximum,
                             maximum_cad_deviation))
 
+            source_cell_map = {
+                tag: cell for tag, (_, _, cell) in source_elements.items()
+            }
+            merged_cell_map = {
+                tag: cell for tag, (_, _, cell) in final_elements.items()
+            }
+            whole_mesh_audit = audit_whole_mesh_repair(
+                source_nodes, source_cell_map, final_nodes, merged_cell_map,
+                affected, new_element_tags, coordinate_unit=coordinate_unit,
+                coordinate_tolerance=tolerance,
+                minimum_volume=minimum_volume_threshold,
+                maximum_aspect_ratio=maximum_replacement_aspect_ratio)
+            if not whole_mesh_audit.passed:
+                raise ValueError(
+                    "Independent whole-mesh post-repair audit failed: " +
+                    repr(whole_mesh_audit.to_dict()["warnings"]))
+
             previous_version = gmsh_module.option.getNumber("Mesh.MshFileVersion")
             previous_binary = gmsh_module.option.getNumber("Mesh.Binary")
             try:
@@ -476,6 +497,7 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
          if maximum_replacement_aspect_ratio is not None else 0.0),
         (cad_deviation.to_dict() if cad_deviation is not None else None),
         (maximum_cad_deviation if maximum_cad_deviation is not None else None),
+        (whole_mesh_audit.to_dict() if whole_mesh_audit is not None else None),
         before_groups, after_groups, "stitched_unvalidated",
         (
             "Gmsh native model editing preserved non-repair entities and physical group definitions.",
@@ -484,6 +506,8 @@ def stitch_with_gmsh(gmsh_module, source_mesh_uri, replacement_mesh_uri,
             ("Merged external surface was checked against the supplied CAD tessellation using bidirectional sampled distance." if cad_deviation is not None else "CAD surface deviation was not measured because no CAD surface tessellation was supplied."),
             "Replacement tetrahedra were checked for signed orientation, the configured minimum volume, and any configured maximum aspect ratio.",
             "Replacement-to-retained and replacement-to-replacement positive-volume intersections were checked using the separating-axis theorem.",
+            "An independent whole-mesh audit compared source and merged geometry, retained elements, duplicate cells, nonmanifold faces and global boundary topology.",
+            "Pre-existing defects are reported separately from newly introduced defects.",
             "The source file was not modified; output was written to a separate atomic artifact.",
             "A user-approved minimum-volume criterion, mesh-quality threshold, CAD deviation, curved/high-order geometry, solver-field transfer and engineering validity remain unvalidated.",
         ),
