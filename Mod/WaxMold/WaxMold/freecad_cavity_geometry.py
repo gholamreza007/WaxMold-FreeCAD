@@ -1,0 +1,220 @@
+"""Extract explicit closed FreeCAD cavity solids into a versioned SI manifest.
+
+The adapter measures CAD B-rep geometry only. It does not infer cavity filling
+order, hydraulic resistance, gas connectivity, or a moving free surface.
+"""
+from dataclasses import dataclass
+import hashlib
+import json
+import math
+
+from .feed_network import FeedNetwork
+
+
+CAVITY_GEOMETRY_SCHEMA_VERSION = 1
+_MM_TO_M = 1e-3
+
+
+@dataclass(frozen=True)
+class CavityRegionGeometry:
+    region_id: str
+    object_name: str
+    solid_index: int
+    feed_connection_node_id: str
+    volume_m3: float
+    surface_area_m2: float
+    centroid_m: tuple
+    bounds_m: tuple
+    face_count: int
+    edge_count: int
+    vertex_count: int
+    source_document_ref: str
+
+    def to_dict(self):
+        return {
+            "region_id": self.region_id,
+            "object_name": self.object_name,
+            "solid_index": self.solid_index,
+            "feed_connection_node_id": self.feed_connection_node_id,
+            "volume_m3": self.volume_m3,
+            "surface_area_m2": self.surface_area_m2,
+            "centroid_m": list(self.centroid_m),
+            "bounds_m": list(self.bounds_m),
+            "face_count": self.face_count,
+            "edge_count": self.edge_count,
+            "vertex_count": self.vertex_count,
+            "source_document_ref": self.source_document_ref,
+            "coordinate_unit": "m",
+            "volume_unit": "m^3",
+            "area_unit": "m^2",
+            "evidence": "freecad_brep_kernel_measurement_not_filling_validation",
+        }
+
+
+@dataclass(frozen=True)
+class CavityGeometryManifest:
+    manifest_id: str
+    revision: int
+    geometry_document_ref: str
+    feed_network_id: str
+    feed_network_revision: int
+    regions: tuple
+    schema_version: int = CAVITY_GEOMETRY_SCHEMA_VERSION
+
+    def __post_init__(self):
+        if self.schema_version != CAVITY_GEOMETRY_SCHEMA_VERSION:
+            raise ValueError("Unsupported cavity geometry schema version.")
+        if not self.manifest_id.strip() or not self.geometry_document_ref.strip():
+            raise ValueError("Manifest ID and geometry document reference are required.")
+        if not self.feed_network_id.strip():
+            raise ValueError("Feed-network identity is required.")
+        if isinstance(self.revision, bool) or self.revision < 1:
+            raise ValueError("Manifest revision must be a positive integer.")
+        if isinstance(self.feed_network_revision, bool) or self.feed_network_revision < 1:
+            raise ValueError("Feed-network revision must be a positive integer.")
+        if not self.regions or any(not isinstance(x, CavityRegionGeometry) for x in self.regions):
+            raise ValueError("At least one valid cavity solid region is required.")
+        ids = [x.region_id for x in self.regions]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Cavity region IDs must be unique.")
+
+    @property
+    def total_volume_m3(self):
+        return math.fsum(item.volume_m3 for item in self.regions)
+
+    def validate_against_feed_network(self, network):
+        if not isinstance(network, FeedNetwork):
+            raise TypeError("A FeedNetwork is required.")
+        if network.network_id != self.feed_network_id:
+            raise ValueError("Cavity manifest belongs to a different feed network.")
+        if network.revision != self.feed_network_revision:
+            raise ValueError("Cavity manifest references a stale feed-network revision.")
+        unknown = sorted({
+            item.feed_connection_node_id for item in self.regions
+            if item.feed_connection_node_id not in network.nodes
+        })
+        if unknown:
+            raise ValueError("Cavity regions reference unknown feed nodes: " +
+                             ", ".join(unknown))
+        return {
+            "status": "geometry_and_feed_node_links_consistent",
+            "region_count": len(self.regions),
+            "total_cavity_volume_m3": self.total_volume_m3,
+            "unresolved_physics": [
+                "Cavity geometry is not yet represented as hydraulic/filling cells.",
+                "Feed-node association does not establish actual gate-to-cavity connectivity.",
+                "No cavity front, gas-pocket evolution, or thermal coupling is solved.",
+            ],
+        }
+
+    def to_dict(self):
+        return {
+            "schema_version": self.schema_version,
+            "manifest_id": self.manifest_id,
+            "revision": self.revision,
+            "geometry_document_ref": self.geometry_document_ref,
+            "feed_network_id": self.feed_network_id,
+            "feed_network_revision": self.feed_network_revision,
+            "coordinate_unit": "m",
+            "regions": [item.to_dict() for item in self.regions],
+            "total_volume_m3": self.total_volume_m3,
+            "evidence": "cad_brep_measurement_and_explicit_node_association",
+        }
+
+    def to_json(self, indent=2):
+        return json.dumps(self.to_dict(), ensure_ascii=False, sort_keys=True,
+                          indent=indent, allow_nan=False)
+
+    @property
+    def manifest_sha256(self):
+        return hashlib.sha256(self.to_json(indent=None).encode("utf-8")).hexdigest()
+
+
+def _finite(value, label):
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError(label + " must be finite.")
+    return result
+
+
+def _measure_solid(solid, object_name, solid_index, feed_node_id,
+                   document_ref):
+    if solid is None or not hasattr(solid, "isValid") or not solid.isValid():
+        raise ValueError("Cavity solid is null or invalid: " + object_name)
+    if not hasattr(solid, "isClosed") or not solid.isClosed():
+        raise ValueError("Cavity solid must be a closed B-rep: " + object_name)
+    volume_mm3 = _finite(solid.Volume, "Solid volume")
+    area_mm2 = _finite(solid.Area, "Solid surface area")
+    if volume_mm3 <= 0 or area_mm2 <= 0:
+        raise ValueError("Cavity solid must have positive volume and surface area.")
+    center = solid.CenterOfMass
+    centroid = tuple(_finite(getattr(center, axis), "Center of mass") *
+                     _MM_TO_M for axis in ("x", "y", "z"))
+    box = solid.BoundBox
+    bounds = tuple(_finite(getattr(box, key), "Bounding box") * _MM_TO_M
+                   for key in ("XMin", "YMin", "ZMin", "XMax", "YMax", "ZMax"))
+    if any(bounds[i] > bounds[i + 3] for i in range(3)):
+        raise ValueError("Cavity solid has inverted bounding-box limits.")
+    for attr in ("Faces", "Edges", "Vertexes"):
+        if not hasattr(solid, attr):
+            raise TypeError("FreeCAD solid is missing topology attribute " + attr)
+    return CavityRegionGeometry(
+        region_id=object_name + "::Solid" + str(solid_index + 1),
+        object_name=object_name,
+        solid_index=solid_index,
+        feed_connection_node_id=feed_node_id,
+        volume_m3=volume_mm3 * 1e-9,
+        surface_area_m2=area_mm2 * 1e-6,
+        centroid_m=centroid,
+        bounds_m=bounds,
+        face_count=len(solid.Faces),
+        edge_count=len(solid.Edges),
+        vertex_count=len(solid.Vertexes),
+        source_document_ref=document_ref,
+    )
+
+
+def extract_freecad_cavity_geometry(document, geometry_document_ref,
+                                   feed_network, object_to_feed_node,
+                                   manifest_id, revision=1):
+    """Measure each explicitly selected solid and bind it to an explicit feed node.
+
+    object_to_feed_node maps exact FreeCAD object names to FeedNetwork node IDs.
+    Every solid inside each selected object's Shape is emitted separately.
+    """
+    if document is None or not hasattr(document, "getObject"):
+        raise TypeError("A live FreeCAD-like document is required.")
+    if not isinstance(feed_network, FeedNetwork):
+        raise TypeError("A FeedNetwork is required.")
+    if not str(geometry_document_ref).strip():
+        raise ValueError("geometry_document_ref is required.")
+    mapping = dict(object_to_feed_node)
+    if not mapping:
+        raise ValueError("At least one explicit cavity-object/feed-node mapping is required.")
+    if any(not str(name).strip() or not str(node).strip()
+           for name, node in mapping.items()):
+        raise ValueError("Object names and feed-node IDs must be non-empty.")
+    regions = []
+    for object_name, node_id in sorted(mapping.items()):
+        if node_id not in feed_network.nodes:
+            raise ValueError("Unknown feed connection node: " + node_id)
+        obj = document.getObject(object_name)
+        if obj is None or not hasattr(obj, "Shape"):
+            raise ValueError("Cavity object is missing or has no Shape: " + object_name)
+        shape = obj.Shape
+        if shape is None or not hasattr(shape, "isNull") or shape.isNull():
+            raise ValueError("Cavity object has a null Shape: " + object_name)
+        if not hasattr(shape, "isValid") or not shape.isValid():
+            raise ValueError("Cavity object has an invalid Shape: " + object_name)
+        solids = tuple(getattr(shape, "Solids", ()))
+        if not solids:
+            raise ValueError("Cavity object must contain at least one closed solid: " +
+                             object_name)
+        for index, solid in enumerate(solids):
+            regions.append(_measure_solid(
+                solid, object_name, index, node_id, geometry_document_ref))
+    manifest = CavityGeometryManifest(
+        str(manifest_id), revision, str(geometry_document_ref),
+        feed_network.network_id, feed_network.revision, tuple(regions))
+    manifest.validate_against_feed_network(feed_network)
+    return manifest
