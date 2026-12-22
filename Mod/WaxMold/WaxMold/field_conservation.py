@@ -24,6 +24,7 @@ class FieldConservationSpec:
             value = float(getattr(self, name))
             if not math.isfinite(value) or value < 0:
                 raise ValueError(name + " must be finite and non-negative.")
+            object.__setattr__(self, name, value)
 
 
 def _normalize_integrals(values, expected_tags, component_count, label):
