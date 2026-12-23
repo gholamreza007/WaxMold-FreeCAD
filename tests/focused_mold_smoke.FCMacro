@@ -23,8 +23,8 @@ group, lower, upper = create_two_plate_blank(
 doc.recompute()
 assert lower.Shape.isValid() and upper.Shape.isValid()
 assert len(lower.Shape.Solids) == 1 and len(upper.Shape.Solids) == 1
-assert abs((lower.Shape.Volume + upper.Shape.Volume) -
-           (lower.Shape.Volume + upper.Shape.Volume)) < 1e-8
+assert abs(float(group.LowerPatternCutVolume.Value + group.UpperPatternCutVolume.Value) -
+           float(pattern.Shape.Volume)) < max(1e-5, float(pattern.Shape.Volume) * 1e-7)
 
 runner = make_cylindrical_feed(
     doc, "Smoke runner", 1.5, 25.0, App.Vector(0, 0, 25),
