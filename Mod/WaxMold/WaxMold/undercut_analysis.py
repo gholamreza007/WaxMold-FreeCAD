@@ -545,3 +545,103 @@ def propose_side_action_directions(shape, regions, pull_direction,
             "status": status,
         })
     return output
+
+
+
+def create_side_action_envelope(doc, source_obj, region, travel_direction,
+                                lateral_padding=3.0, axial_extension=5.0,
+                                samples_per_axis=9):
+    """Create a review-only prismatic envelope around a candidate face region.
+
+    The envelope is built in a local orthonormal frame aligned with the
+    proposed travel vector. It is a packaging/space-claim preview, not a
+    conformal slider insert, mating core, guide design or release proof.
+    """
+    if doc is None or source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A document and source Part object are required.")
+    shape = source_obj.Shape
+    if shape.isNull() or not shape.isValid():
+        raise ValueError("Source pattern shape must be valid and non-null.")
+    if not hasattr(region, "get"):
+        raise ValueError("Candidate region must be a mapping.")
+    indices = [int(value) for value in region.get("face_indices", [])]
+    if not indices or len(set(indices)) != len(indices):
+        raise ValueError("Region must contain unique face indices.")
+    if any(index < 1 or index > len(shape.Faces) for index in indices):
+        raise ValueError("Region face index is outside the source pattern.")
+    axis = App.Vector(float(travel_direction[0]), float(travel_direction[1]),
+                      float(travel_direction[2]))
+    if not all(math.isfinite(value) for value in (axis.x, axis.y, axis.z)) or axis.Length <= 1e-9:
+        raise ValueError("Travel direction must be finite and non-zero.")
+    axis.normalize()
+    padding = float(lateral_padding)
+    extension = float(axial_extension)
+    divisions = int(samples_per_axis)
+    if not math.isfinite(padding) or padding <= 0.0:
+        raise ValueError("Lateral padding must be finite and positive (mm).")
+    if not math.isfinite(extension) or extension < 0.0:
+        raise ValueError("Axial extension must be finite and non-negative (mm).")
+    if divisions < 2 or divisions > 50:
+        raise ValueError("Samples per parameter axis must be between 2 and 50.")
+
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0),
+                     App.Vector(0, 0, 1)), key=lambda vector: abs(vector.dot(axis)))
+    basis_u = axis.cross(reference)
+    basis_u.normalize()
+    basis_v = axis.cross(basis_u)
+    basis_v.normalize()
+    projections = [[], [], []]
+    sampled_count = 0
+    vertex_count = 0
+    for index in indices:
+        face = shape.Faces[index - 1]
+        points = [vertex.Point for vertex in face.Vertexes]
+        vertex_count += len(points)
+        sampled = _sample_face(face, divisions)
+        points.extend(point for point, normal in sampled)
+        sampled_count += len(sampled)
+        for point in points:
+            projections[0].append(point.dot(basis_u))
+            projections[1].append(point.dot(basis_v))
+            projections[2].append(point.dot(axis))
+    if any(not values for values in projections):
+        raise ValueError("Candidate region has no measurable vertices or surface samples.")
+    u_min, u_max = min(projections[0]) - padding, max(projections[0]) + padding
+    v_min, v_max = min(projections[1]) - padding, max(projections[1]) + padding
+    t_min, t_max = min(projections[2]) - extension, max(projections[2]) + extension
+    length = t_max - t_min
+    p0 = basis_u * u_min + basis_v * v_min + axis * t_min
+    p1 = basis_u * u_max + basis_v * v_min + axis * t_min
+    p2 = basis_u * u_max + basis_v * v_max + axis * t_min
+    p3 = basis_u * u_min + basis_v * v_max + axis * t_min
+    wire = Part.makePolygon([p0, p1, p2, p3, p0])
+    profile = Part.Face(wire)
+    envelope = profile.extrude(axis * length)
+    if envelope.isNull() or not envelope.isValid() or envelope.Volume <= 1e-9:
+        raise RuntimeError("Generated side-action envelope is not a valid positive-volume solid.")
+    obj = doc.addObject("Part::Feature", "WaxMoldSideActionEnvelope")
+    obj.Label = "Side-action envelope — region {}".format(region.get("region_id", indices[0]))
+    obj.Shape = envelope
+    obj.ViewObject.ShapeColor = (0.15, 0.55, 0.95)
+    obj.ViewObject.Transparency = 78
+    properties = [
+        ("SourcePattern", "App::PropertyLink", source_obj),
+        ("RegionId", "App::PropertyInteger", int(region.get("region_id", indices[0]))),
+        ("CandidateFaceIndices", "App::PropertyString", ", ".join(str(i) for i in indices)),
+        ("TravelDirection", "App::PropertyVector", axis),
+        ("LateralPaddingMM", "App::PropertyLength", padding),
+        ("AxialExtensionMM", "App::PropertyLength", extension),
+        ("EnvelopeLengthMM", "App::PropertyLength", length),
+        ("EnvelopeWidthMM", "App::PropertyLength", u_max - u_min),
+        ("EnvelopeHeightMM", "App::PropertyLength", v_max - v_min),
+        ("VertexCount", "App::PropertyInteger", vertex_count),
+        ("SurfaceSampleCount", "App::PropertyInteger", sampled_count),
+        ("GeometryRole", "App::PropertyString", "Preliminary side-action packaging envelope"),
+        ("ReviewStatus", "App::PropertyString",
+         "Envelope only: no conformal shutoff, slider/core interface, guide, retention, drive or motion clearance is designed."),
+    ]
+    for name, prop_type, value in properties:
+        obj.addProperty(prop_type, name, "WaxMold")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj
