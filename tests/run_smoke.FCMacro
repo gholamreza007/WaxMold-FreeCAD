@@ -107,6 +107,9 @@ try:
           len(split_result["upper"].Solids) == 1 and
           split_result["report"]["volume_error"] < 1e-7,
           "Split regions should remain valid single solids with negligible volume error")
+    check(split_result["report"]["shared_boundary_volume"] < 1e-7 and
+          split_result["report"]["shared_boundary_area"] > 0.0,
+          "Split halves should share a finite planar boundary without volumetric overlap")
     interface_report = split_result["report"]["interface"]
     check(interface_report["status"] == "section_measured" and
           interface_report["edge_count"] >= 4 and
