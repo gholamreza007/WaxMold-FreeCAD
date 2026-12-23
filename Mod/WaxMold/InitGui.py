@@ -34,6 +34,9 @@ class WaxMoldWorkbench(Gui.Workbench):
             ],
             "Feed & Air Vent": [
                 "WaxMold_CreateFeedPrimitive",
+                "WaxMold_CreateFeedNetwork",
+                "WaxMold_RebuildFeedNetwork",
+                "WaxMold_CreateVentGroove",
                 "WaxMold_ExportSTEP",
             ],
         }
