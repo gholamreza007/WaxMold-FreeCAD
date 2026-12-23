@@ -184,6 +184,15 @@ def build_feed_network_shape(network, boolean_fuzzy_tolerance=1e-7):
 
 
 class FeedNetworkFeatureProxy:
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        pass
+
+    def onDocumentRestored(self, obj):
+        obj.touch()
+
     def execute(self, obj):
         payload = str(obj.NetworkJSON)
         network = FeedNetwork.from_json(payload)
@@ -201,6 +210,12 @@ class FeedNetworkFeatureProxy:
 
 
 class FeedNetworkViewProvider:
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        pass
+
     def __init__(self, view_object):
         view_object.Proxy = self
 
