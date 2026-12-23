@@ -12,7 +12,7 @@ from .cam_planner import create_tool_definition, build_integrated_cam_plan, TOOL
 from .validation import validate_shape
 from .draft_analysis import analyze_draft
 from .parting import (create_parting_plane, create_silhouette_candidates, propose_midplane,
-                     create_manual_parting_plane_from_face, create_pattern_split_objects)
+                     create_manual_parting_plane_from_face, create_pattern_split_objects, create_parting_interface_preview)
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
 from .parting_optimizer import rank_planar_parting_candidates
@@ -3501,6 +3501,48 @@ class SplitPatternByPartingPlaneCommand:
 
 Gui.addCommand("WaxMold_SplitPatternByPartingPlane",
                SplitPatternByPartingPlaneCommand())
+
+
+class PreviewPartingInterfaceCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Preview Parting Interface Contour",
+            "ToolTip": "Measure and display the planar pattern/parting intersection contour",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "parting-blank.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            plane = next((item for item in selected
+                          if hasattr(item, "PlanePoint") and
+                          hasattr(item, "PullDirection")), None)
+            pattern = next((item for item in selected
+                            if item is not plane and hasattr(item, "Shape")), None)
+            if plane is None or pattern is None:
+                raise ValueError("Select exactly one pattern and one planar parting proposal.")
+            if getattr(plane, "SourcePattern", None) not in (None, pattern):
+                raise ValueError("The parting proposal belongs to a different pattern.")
+            contour, report = create_parting_interface_preview(
+                App.ActiveDocument, pattern, plane.PlanePoint, plane.PullDirection,
+                label=pattern.Label + " — parting contour")
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Parting contour",
+                "Contour length: {:.6g} mm\\n"
+                "Edges: {}\\nClosed wires: {}\\nOpen wires: {}\\n\\n"
+                "This preview is not a validated shutoff or seal surface.".format(
+                    report["total_section_length"], report["edge_count"],
+                    report["closed_wire_count"], report["open_wire_count"]))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Parting contour", str(exc))
+
+
+Gui.addCommand("WaxMold_PreviewPartingInterface",
+               PreviewPartingInterfaceCommand())
 
 
 
