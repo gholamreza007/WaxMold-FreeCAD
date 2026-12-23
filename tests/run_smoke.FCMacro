@@ -29,7 +29,7 @@ from WaxMold.undercut_analysis import (
     create_bidirectionally_blocked_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
     propose_side_action_directions, measure_region_vertex_span,
-    create_side_action_envelope)
+    create_side_action_envelope, create_side_action_insert_blank)
 from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
                              create_silhouette_candidates, analyze_planar_parting_interface, split_pattern_by_parting_plane,
                              create_pattern_split_objects, create_parting_interface_preview)
@@ -398,6 +398,35 @@ try:
         zero_envelope_direction_rejected = True
     check(zero_envelope_direction_rejected,
           "Side-action envelope generation must reject a zero travel direction")
+    insert_blank = create_side_action_insert_blank(
+        doc, pattern, envelope_region, lateral_test["direction"],
+        lateral_padding=2.0, insert_depth=10.0, backing_thickness=8.0,
+        samples_per_axis=5)
+    check(insert_blank.Shape.isValid() and insert_blank.Shape.Solids and
+          insert_blank.Shape.Volume > 0.0 and
+          insert_blank.SourcePattern == pattern and
+          insert_blank.RegionId == 902 and
+          insert_blank.PatternOverlapVolumeMM3.Value > 0.0,
+          "Boolean-matched slider insert blank should be a valid source-linked solid with measured pattern overlap")
+    check(insert_blank.ResultSolidCount >= 1 and
+          insert_blank.NormalAlignment > 0.05 and
+          abs(insert_blank.InsertDepthMM.Value - 10.0) < 1e-9 and
+          abs(insert_blank.BackingThicknessMM.Value - 8.0) < 1e-9 and
+          "Boolean-matched" in insert_blank.GeometryRole,
+          "Insert blank should retain sizing, alignment and geometry provenance")
+
+    reversed_insert_direction_rejected = False
+    try:
+        create_side_action_insert_blank(
+            doc, pattern, envelope_region, (-lateral_test["direction"][0],
+                                             -lateral_test["direction"][1],
+                                             -lateral_test["direction"][2]),
+            lateral_padding=2.0, insert_depth=10.0, backing_thickness=8.0,
+            samples_per_axis=5)
+    except ValueError:
+        reversed_insert_direction_rejected = True
+    check(reversed_insert_direction_rejected,
+          "Insert blank generation must reject a travel direction opposed to candidate face normals")
     selected_normal = face_normal_at_center(pattern.Shape.Faces[side_face_index - 1])
     opposite_face_index = next(
         index for index, face in enumerate(pattern.Shape.Faces, 1)
