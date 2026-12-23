@@ -23,6 +23,8 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_ValidatePattern",
                 "WaxMold_AnalyzeDraft",
                 "WaxMold_FindSilhouette",
+                "WaxMold_RankPartingCandidates",
+                "WaxMold_ScreenUndercuts",
                 "WaxMold_CreatePartingPlane",
                 "WaxMold_CreateManualPartingFace",
             ],
@@ -32,6 +34,7 @@ class WaxMoldWorkbench(Gui.Workbench):
             ],
             "Feed & Air Vent": [
                 "WaxMold_CreateFeedPrimitive",
+                "WaxMold_ExportSTEP",
             ],
         }
         toolbars = {
