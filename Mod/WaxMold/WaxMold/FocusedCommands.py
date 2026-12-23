@@ -16,6 +16,7 @@ from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .step_export import export_step_components
 from .feed_cad import (create_feed_network_feature, build_feed_network_shape, network_from_json,
                       create_vent_groove, vent_spec_from_json)
+from .vent_screening import screen_shape_air_traps
 
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "Resources", "icons", "tools")
 try:
@@ -261,10 +262,11 @@ class CreateConnectedFeedNetwork(_Command):
             if not ok: return
             network = network_from_json(raw)
             selected = Gui.Selection.getSelection()
-            if len(selected) > 1:
-                raise ValueError("Select either no object (standalone feed solid) or exactly one mold half to cut the channels into.")
+            if len(selected) > 2:
+                raise ValueError("Select no object, one mold half, or two objects in order: mold half then cavity/pattern reference.")
             target = selected[0] if selected else None
-            obj = create_feed_network_feature(App.ActiveDocument, network, target_mold_object=target)
+            cavity = selected[1] if len(selected) == 2 else None
+            obj = create_feed_network_feature(App.ActiveDocument, network, target_mold_object=target, cavity_object=cavity)
             App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
             audit = network.audit()
             _report("WaxMold — Connected feed network", ["Created: {}".format(obj.Label), "Nodes: {}".format(audit["node_count"]), "Segments: {}".format(audit["segment_count"]), "Route length: {:.3f} mm".format(audit["total_length_m"]*1000), "Theoretical section volume: {:.3f} mm³".format(audit["total_volume_m3"]*1e9), "CAD: one fused valid solid.", "Output mode: {}".format("subtractive mold channels; original mold preserved" if target else "standalone positive feed solid"), "Review branch bulbs, cavity intersections, wall clearances and process sizing before manufacture."])
@@ -280,7 +282,7 @@ class RebuildConnectedFeedNetwork(_Command):
         def run():
             obj = Gui.Selection.getSelection()[0]
             network = network_from_json(str(obj.NetworkJSON))
-            obj.Shape = build_feed_network_shape(network)
+            obj.touch()
             App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
         self._run(run)
 
@@ -301,7 +303,7 @@ class CreateVentGroove(_Command):
             _report("WaxMold — Vent groove", ["Created: {}".format(obj.Label), "Removed volume: {:.6f} mm³".format(float(obj.RemovedVolume.Value)), "Outlet edge distance: {:.4f} mm".format(float(obj.OutletEdgeDistance.Value)), "Source mold was not modified.", "This geometric check does not prove air evacuation or process adequacy."])
         self._run(run)
 
-class CreateAutoPartingCandidates(_Command):
+\nclass ScreenLikelyAirTraps(_Command):\n    def GetResources(self):\n        return {"MenuText": "Screen Likely Air-Trap High Points", "ToolTip": "Rank upward-facing high-point faces as vent-location screening candidates", "Pixmap": os.path.join(_ROOT, "undercut-rays.svg")}\n    def IsActive(self):\n        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "Shape")\n    def Activated(self):\n        def run():\n            obj = _selected_part()\n            axis = _pull_direction()\n            if axis is None: return\n            count, ok = QtGui.QInputDialog.getInt(None, "WaxMold", "Maximum high-point candidates:", 20, 1, 200, 1)\n            if not ok: return\n            group, ranked = screen_shape_air_traps(App.ActiveDocument, obj, (axis.x, axis.y, axis.z), count)\n            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()\n            _report("WaxMold — Air-trap screening", ["Candidates: {}".format(len(ranked)), "Markers: {}".format(group.Label), "These are geometric high-point candidates only. They are not predictions of trapped air; inspect the actual fill direction, cavity, parting surface and vent outlet."])\n        self._run(run)\n\nclass CreateAutoPartingCandidates(_Command):
     def GetResources(self):
         return {"MenuText": "Rank Automatic Parting Candidates", "ToolTip": "Generate and rank planar split candidates for review", "Pixmap": os.path.join(_ROOT, "parting-ranking.svg")}
     def IsActive(self):
@@ -366,6 +368,7 @@ for name, command in [
     ("WaxMold_CreateFeedNetwork", CreateConnectedFeedNetwork()),
     ("WaxMold_RebuildFeedNetwork", RebuildConnectedFeedNetwork()),
     ("WaxMold_CreateVentGroove", CreateVentGroove()),
+    ("WaxMold_ScreenAirTraps", ScreenLikelyAirTraps()),
     ("WaxMold_ExportSTEP", ExportSelectedSTEP()),
 ]:
     Gui.addCommand(name, command)
