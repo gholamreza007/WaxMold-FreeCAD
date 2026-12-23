@@ -4436,7 +4436,7 @@ class CreateSideActionInsertBlanksCommand:
                 except Exception as exc:
                     failures.append("Region {}: {}".format(region["region_id"], exc))
             if not created:
-                raise RuntimeError("No insert blanks were created.\\n" + "\\n".join(failures))
+                raise RuntimeError("No insert blanks were created.\n" + "\n".join(failures))
             lines = ["Created {} preliminary insert blank(s).".format(len(created)),
                      "Candidate regions: {}".format(len(regions)),
                      "Padding: {:.2f} mm | inward depth: {:.2f} mm | outward backing: {:.2f} mm".format(
@@ -4447,7 +4447,7 @@ class CreateSideActionInsertBlanksCommand:
                 lines.extend(["", "Manual review / generation failures:"] + failures)
             lines.append("Check contact boundaries, shutoff, neighboring mold parts, guide layout and the full swept travel before manufacturing.")
             QtGui.QMessageBox.information(
-                None, "WaxMold — Slider insert generation", "\\n".join(lines))
+                None, "WaxMold — Slider insert generation", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Slider insert generation", str(exc))
