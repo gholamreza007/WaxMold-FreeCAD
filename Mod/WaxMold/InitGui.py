@@ -37,6 +37,7 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_CreateFeedNetwork",
                 "WaxMold_RebuildFeedNetwork",
                 "WaxMold_CreateVentGroove",
+                "WaxMold_ScreenAirTraps",
                 "WaxMold_ExportSTEP",
             ],
         }
