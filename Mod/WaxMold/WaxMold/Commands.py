@@ -4015,28 +4015,22 @@ class AnalyzeSynchronizedSliderMotionCommand:
 
             doc = App.ActiveDocument
             group = doc.addObject("App::DocumentObjectGroup", "SynchronizedMotionReview")
-            group.Label = "Synchronized Slider Motion Review"
-            report_obj = doc.addObject("App::FeaturePython", "SynchronizedMotionReport")
-            report_obj.Label = "Synchronized Motion Analysis — {}".format(result["status"])
-            report_obj.addProperty("App::PropertyString", "AnalysisStatus", "WaxMold")
-            report_obj.addProperty("App::PropertyInteger", "ComponentCount", "WaxMold")
-            report_obj.addProperty("App::PropertyInteger", "PairCount", "WaxMold")
-            report_obj.addProperty("App::PropertyLength", "RequiredClearance", "WaxMold")
-            report_obj.addProperty("App::PropertyString", "TimingAssumption", "WaxMold")
-            report_obj.addProperty("App::PropertyString", "Method", "WaxMold")
-            report_obj.addProperty("App::PropertyString", "AnalysisJSON", "WaxMold")
-            report_obj.AnalysisStatus = result["status"]
-            report_obj.ComponentCount = result["component_count"]
-            report_obj.PairCount = result["pair_count"]
-            report_obj.RequiredClearance = clearance
-            report_obj.TimingAssumption = result["timing_assumption"]
-            report_obj.Method = result["method"]
-            report_obj.AnalysisJSON = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
-            report_obj.setEditorMode("AnalysisJSON", 1)
-            group.addObject(report_obj)
-            for obj in selected:
-                if obj.Name in seen and obj not in group.Group:
-                    group.addObject(obj)
+            group.Label = "Synchronized Slider Motion Review — {}".format(result["status"])
+            group.addProperty("App::PropertyString", "AnalysisStatus", "WaxMold")
+            group.addProperty("App::PropertyInteger", "ComponentCount", "WaxMold")
+            group.addProperty("App::PropertyInteger", "PairCount", "WaxMold")
+            group.addProperty("App::PropertyLength", "RequiredClearance", "WaxMold")
+            group.addProperty("App::PropertyString", "TimingAssumption", "WaxMold")
+            group.addProperty("App::PropertyString", "Method", "WaxMold")
+            group.addProperty("App::PropertyString", "AnalysisJSON", "WaxMold")
+            group.AnalysisStatus = result["status"]
+            group.ComponentCount = result["component_count"]
+            group.PairCount = result["pair_count"]
+            group.RequiredClearance = clearance
+            group.TimingAssumption = result["timing_assumption"]
+            group.Method = result["method"]
+            group.AnalysisJSON = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
+            group.setEditorMode("AnalysisJSON", 1)
             doc.recompute()
 
             lines = [
@@ -4052,7 +4046,7 @@ class AnalyzeSynchronizedSliderMotionCommand:
                     "unavailable" if pair["minimum_separation"] is None else
                     "{:.6g} mm".format(pair["minimum_separation"])))
             lines.extend(["", result["timing_assumption"], result["method"],
-                          "", "Persistent report: {}".format(report_obj.Label)])
+                          "", "Persistent report: {}".format(group.Label)])
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Synchronized slider motion", "\n".join(lines))
