@@ -146,6 +146,7 @@ def build_feed_network_shape(network, boolean_fuzzy_tolerance=1e-7):
     if not isinstance(network, FeedNetwork):
         raise TypeError("network must be a FeedNetwork.")
     network.validate()
+    network.validate_flow_topology(require_sprue_gate=True)
     audit = network.audit()
     if not network.segments:
         raise ValueError("Feed network contains no segments.")
