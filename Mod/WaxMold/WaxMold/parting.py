@@ -450,9 +450,9 @@ def create_pattern_split_objects(doc, source_obj, plane_point, pull_direction,
             obj.PartingPlaneNormal = App.Vector(*result["report"]["plane_normal"])
             obj.addProperty("App::PropertyFloat", "SourceVolume", "WaxMold")
             obj.SourceVolume = result["report"]["original_volume"]
-            obj.addProperty("App::PropertyFloat", "SharedBoundaryArea", "WaxMold")
+            obj.addProperty("App::PropertyArea", "SharedBoundaryArea", "WaxMold")
             obj.SharedBoundaryArea = result["report"]["shared_boundary_area"]
-            obj.addProperty("App::PropertyFloat", "HalfOverlapVolume", "WaxMold")
+            obj.addProperty("App::PropertyVolume", "HalfOverlapVolume", "WaxMold")
             obj.HalfOverlapVolume = result["report"]["shared_boundary_volume"]
             obj.addProperty("App::PropertyFloat", "SplitVolumeError", "WaxMold")
             obj.SplitVolumeError = result["report"]["volume_error"]
