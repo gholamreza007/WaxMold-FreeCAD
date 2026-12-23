@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path
 
 
 def face_normal_z(face):
@@ -1363,6 +1363,36 @@ try:
     check(unresolved_sequence["status"] == "possible-interference-unresolved" and
           unresolved_sequence["analyzed_stage_count"] == 1,
           "An unresolved stage must stop the sequence before later poses are propagated")
+
+    ejection_shapes = [
+        ("wax_part", "Wax part", Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))),
+        ("open_mold_wall", "Open mold wall", Part.makeBox(1.0, 1.0, 1.0, App.Vector(5, 0, 0)))
+    ]
+    ejection_clear = analyze_part_ejection_path(
+        ejection_shapes, "wax_part", (1, 0, 0), 3.0, 1.0,
+        required_clearance=0.5, max_phase_step=0.25)
+    check(ejection_clear["status"] == "continuous-clearance-certified" and
+          ejection_clear["stroke_mm"] == 3.0 and
+          ejection_clear["analysis"]["total_geometry_evaluations"] > 0,
+          "Part ejection should certify a clear straight path through the opened mold")
+
+    ejection_collision_shapes = [
+        ejection_shapes[0],
+        ("near_wall", "Near mold wall", Part.makeBox(1.0, 1.0, 1.0, App.Vector(2, 0, 0)))
+    ]
+    ejection_collision = analyze_part_ejection_path(
+        ejection_collision_shapes, "wax_part", (1, 0, 0), 3.0, 1.0,
+        required_clearance=0.0, max_phase_step=0.25)
+    check(ejection_collision["status"] == "collision-at-sample",
+          "Part ejection must detect a collision along the ejection stroke")
+
+    invalid_ejection_rejected = False
+    try:
+        analyze_part_ejection_path(ejection_shapes, "wax_part", (0, 0, 0), 3.0, 1.0)
+    except ValueError:
+        invalid_ejection_rejected = True
+    check(invalid_ejection_rejected,
+          "Part ejection must reject a zero direction vector")
 
 
     timed_rotation = analyze_time_synchronized_multiaxis_paths(
