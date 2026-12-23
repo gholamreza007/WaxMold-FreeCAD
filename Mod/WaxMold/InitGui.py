@@ -73,6 +73,7 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_ExportSliderAssemblySTEP",
             ],
             "Slider Engineering": [
+                "WaxMold_CreateSliderGuideAssembly",
                 "WaxMold_ValidateSliderHardwareInterference",
                 "WaxMold_AnalyzeSliderGuideAlignment",
                 "WaxMold_AnalyzeCoreMountFastenerFit",
