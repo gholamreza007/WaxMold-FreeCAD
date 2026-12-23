@@ -1335,6 +1335,24 @@ try:
     check(bad_stage_count_rejected,
           "Whole-mold sequence analysis must reject missing stage motion definitions")
 
+    malformed_plan = dict(sequence_plan)
+    malformed_plan["stages"] = [
+        {"stage": 1, "components": [
+            {"id": "fixed_plate"}, {"id": "fixed_plate"}]},
+        {"stage": 2, "components": [{"id": "moving_slider"}]}
+    ]
+    malformed_stage_plan_rejected = False
+    try:
+        analyze_mold_mechanism_sequence_motion(
+            sequence_shapes, malformed_plan,
+            [{}, {"moving_slider": [
+                {"type": "translation", "vector": (1, 0, 0), "duration": 1.0}]}],
+            stage_durations=[1.0, 1.0])
+    except ValueError:
+        malformed_stage_plan_rejected = True
+    check(malformed_stage_plan_rejected,
+          "Whole-mold sequence analysis must reject duplicated or omitted staged components")
+
 
     timed_rotation = analyze_time_synchronized_multiaxis_paths(
         [("timed_a", "Timed A", timed_a), ("timed_b", "Timed B", timed_b)],
