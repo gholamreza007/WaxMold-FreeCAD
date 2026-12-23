@@ -8,6 +8,13 @@ The adapter rejects null/invalid shapes, open or invalid solids, empty solid set
 
 This is the first CAD-to-feed-network geometry bridge, not cavity filling physics. A feed-node association is user-declared and does not prove that a gate actually opens into that cavity. The measured cavity volume is not yet inserted into the gas-compartment state tracker or transient wax solver. No cavity hydraulic resistance, discretization, front propagation, gas escape path, or thermal coupling is inferred. Before those are enabled, the CAD cavity must be partitioned into physically connected regions and mapped to explicit gate/interface surfaces with independently checked connectivity.
 
+## Same-solid CAD region references for cavity mesh audits
+
+Regional cavity surface audits accept explicit FreeCAD references in either legacy single-solid form (`ObjectName`) or indexed form (`ObjectName::SolidN`, with one-based solid numbering). A multi-solid object must use the indexed form; an ambiguous whole-Compound reference is rejected. The selected solid alone is tessellated, and the report records the object name and zero-based solid index. Stale indices and non-closed selected solids fail closed.
+
+`freecad_cavity_mesh_audit_request.py` builds a reproducible geometry-audit request directly from these same solid references. It measures each selected B-rep solid's kernel volume in mm³, converts it to m³, hashes the exact MSH artifact, and binds the resulting volumes to the physical volume/surface maps and solid references. A single solid cannot be assigned to two independent CAD regions. This removes the prior manual-volume versus surface-object mismatch path for callers using the builder.
+
+The builder still depends on the caller's FreeCAD document remaining unchanged between request construction and execution. The request checksum protects the MSH file, not the CAD document or its B-rep revision; a future document/shape fingerprint and immutable CAD snapshot are still required for fully reproducible CAD-side evidence. The sampled surface comparison remains an approximation, not a certified Hausdorff bound.
 ## Principles
 - Keep geometry operations separate from GUI commands.
 - Never silently modify the source pattern; create new document objects.
