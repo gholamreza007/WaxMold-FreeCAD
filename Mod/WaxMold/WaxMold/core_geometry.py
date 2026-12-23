@@ -577,6 +577,7 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
             doc, carriage, values[8], values[9], values[10])
         retainer = create_slider_rear_retainer_plate(
             doc, guide_group, values[11], values[12], values[13])
+        alignment_report = analyze_slider_guide_alignment(doc, guide_group)
         assembly = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderGuideAssembly")
         assembly.Label = "Slider guide assembly — {}".format(core_obj.Label)
         for prop, typ, value in (
@@ -585,6 +586,8 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
             ("CarriagePlate", "App::PropertyLink", carriage),
             ("BushingSet", "App::PropertyLink", bushing_group),
             ("RearRetainer", "App::PropertyLink", retainer),
+            ("GuideAlignmentReport", "App::PropertyLink", alignment_report),
+            ("GuideAlignmentStatus", "App::PropertyString", alignment_report.AnalysisStatus),
             ("GuideRodCount", "App::PropertyInteger", len(rods)),
             ("BushingCount", "App::PropertyInteger", len(bushings)),
             ("AssemblyStatus", "App::PropertyString",
@@ -592,12 +595,13 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
         ):
             assembly.addProperty(typ, prop, "WaxMold")
             setattr(assembly, prop, value)
-        for child in (guide_group, carriage, bushing_group, retainer):
+        for child in (guide_group, carriage, bushing_group, retainer, alignment_report):
             assembly.addObject(child)
         doc.recompute()
         return assembly, {"guide_layout": guide_group, "guide_rods": rods,
                           "carriage": carriage, "bushing_set": bushing_group,
-                          "bushings": bushings, "rear_retainer": retainer}
+                          "bushings": bushings, "rear_retainer": retainer,
+                          "alignment_report": alignment_report}
     except Exception:
         for obj in list(doc.Objects):
             if obj.Name not in before:
