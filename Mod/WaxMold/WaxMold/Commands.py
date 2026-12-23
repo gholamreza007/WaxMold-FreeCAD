@@ -24,6 +24,7 @@ from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
 from .opening_sequence import plan_mold_mechanism_sequence
+from .opening_sequence import analyze_mold_mechanism_sequence_motion
 from .opening_sequence import analyze_synchronized_motion_paths
 from .opening_sequence import analyze_rigid_multiaxis_motion_paths
 from .opening_sequence import analyze_time_synchronized_multiaxis_paths
@@ -4040,6 +4041,135 @@ class PlanMechanismDependencySequenceCommand:
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Mechanism dependency sequence", str(exc))
+
+
+class AnalyzeMoldMechanismSequenceMotionCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Complete Mechanism Sequence Motion",
+            "ToolTip": "Check every dependency-ordered opening stage against the complete mold assembly",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "opening-order.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None]
+            if len(selected) < 2:
+                raise ValueError("Select all mold mechanism solids, including fixed components.")
+            ids = [obj.Name for obj in selected]
+            if len(set(ids)) != len(ids):
+                raise ValueError("Selection contains duplicate component identifiers.")
+            component_data = [
+                {"id": obj.Name, "label": obj.Label, "kind": "component", "requires": []}
+                for obj in selected]
+            definitions, ok = QtGui.QInputDialog.getMultiLineText(
+                None, "WaxMold — Mechanism sequence definition",
+                "Define dependency stages as JSON component objects. 'requires' contains "
+                "prerequisite object names. Every selected object must appear exactly once.",
+                json.dumps(component_data, ensure_ascii=False, indent=2))
+            if not ok:
+                return
+            definitions = json.loads(str(definitions))
+            if not isinstance(definitions, list):
+                raise ValueError("Mechanism definition must be a JSON array.")
+            plan = plan_mold_mechanism_sequence(definitions)
+            stage_paths = []
+            stage_durations = []
+            for stage in plan["stages"]:
+                stage_ids = [item["id"] for item in stage["components"]]
+                if not any(item["kind"] != "fixed_plate" for item in stage["components"]):
+                    stage_paths.append({})
+                    stage_durations.append(1.0)
+                    continue
+                example_paths = {
+                    identifier: [{"type": "translation", "vector": [0, 0, 10],
+                                  "duration": 1.0}]
+                    for identifier in stage_ids
+                    if next(item for item in stage["components"]
+                            if item["id"] == identifier)["kind"] != "fixed_plate"
+                }
+                raw, accepted = QtGui.QInputDialog.getMultiLineText(
+                    None, "WaxMold — Stage {} motion paths".format(stage["stage"]),
+                    "Enter JSON object mapping moving component IDs to arrays of timed "
+                    "translation/rotation legs. Components not listed remain stationary. "
+                    "All coordinates are in mm, durations in seconds, and rotation angles "
+                    "in degrees. Use the complete world-coordinate motion from the current "
+                    "stage-start pose. Example only — replace with measured design motion.",
+                    json.dumps(example_paths, ensure_ascii=False, indent=2))
+                if not accepted:
+                    return
+                paths = json.loads(str(raw))
+                if not isinstance(paths, dict):
+                    raise ValueError("Stage {} motion paths must be a JSON object.".format(
+                        stage["stage"]))
+                stage_paths.append(paths)
+                duration, accepted = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Stage duration",
+                    "Maximum stage duration (seconds); active paths may finish earlier:",
+                    max([sum(float(leg["duration"]) for leg in legs)
+                         for legs in paths.values()] or [1.0]),
+                    0.001, 1e9, 3)
+                if not accepted:
+                    return
+                stage_durations.append(duration)
+            if any(not path for path in stage_paths):
+                raise ValueError("A stage without motion paths is not yet supported by this GUI workflow.")
+            clearance, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Required clearance",
+                "Required clearance between every pair of mold components (mm):",
+                0.5, 0.0, 1e6, 4)
+            if not accepted:
+                return
+            result = analyze_mold_mechanism_sequence_motion(
+                [(obj.Name, obj.Label, obj.Shape) for obj in selected],
+                plan, stage_paths, stage_durations,
+                required_clearance=clearance)
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup",
+                                  "MechanismSequenceMotionReview")
+            group.Label = "Mechanism Sequence Motion — {}".format(result["status"])
+            properties = [
+                ("AnalysisStatus", "App::PropertyString", result["status"]),
+                ("PlannedStageCount", "App::PropertyInteger", result["planned_stage_count"]),
+                ("AnalyzedStageCount", "App::PropertyInteger", result["analyzed_stage_count"]),
+                ("ComponentCount", "App::PropertyInteger", result["component_count"]),
+                ("GeometryEvaluations", "App::PropertyInteger",
+                 result["total_geometry_evaluations"]),
+                ("AnalysisJSON", "App::PropertyString",
+                 json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)),
+                ("Method", "App::PropertyString", result["method"])
+            ]
+            for name, prop_type, value in properties:
+                group.addProperty(prop_type, name, "WaxMold")
+                setattr(group, name, value)
+            group.setEditorMode("AnalysisJSON", 1)
+            doc.recompute()
+            lines = ["Overall: {}".format(result["status"]),
+                     "Stages analyzed: {}/{}".format(
+                         result["analyzed_stage_count"], result["planned_stage_count"]),
+                     "Geometry evaluations: {}".format(result["total_geometry_evaluations"])]
+            for report in result["stage_reports"]:
+                lines.append("Stage {}: {} | moving: {} | evaluations: {}".format(
+                    report["stage"], report["analysis"]["status"],
+                    ", ".join(report["moving_component_ids"]),
+                    report["analysis"]["total_geometry_evaluations"]))
+            lines.extend(["", result["method"], "Persistent report: {}".format(group.Name)])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Complete sequence motion", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Complete sequence motion", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeMoldMechanismSequenceMotion",
+               AnalyzeMoldMechanismSequenceMotionCommand())
 
 
 Gui.addCommand("WaxMold_PlanMechanismDependencySequence",
