@@ -331,7 +331,7 @@ def _vent_cutter(points, surface_normal, width_mm, depth_mm):
 
 def create_vent_groove(doc, target_object, points, surface_normal, width_mm,
                        depth_mm, outlet_reaches_exterior=False,
-                       boundary_tolerance_mm=0.2, label="Air vent groove"):
+                       boundary_tolerance_mm=0.2, label="Air vent groove",\n                       cavity_object=None):
     """Cut a swept rectangular vent groove into a copy of the selected mold half.
 
     The final route point must be on an actual B-rep edge within tolerance,
@@ -351,6 +351,23 @@ def create_vent_groove(doc, target_object, points, surface_normal, width_mm,
     points = [tuple(float(v) for v in point) for point in points]
     if any(len(p) != 3 or not all(math.isfinite(v) for v in p) for p in points):
         raise ValueError("Vent path coordinates must be finite 3D points in millimetres.")
+    normal = _vector(surface_normal)
+    if normal.Length <= 1e-9:
+        raise ValueError("Vent surface normal cannot be zero.")
+    normal.normalize()
+    origin = _vector(points[0])
+    for point in points[1:]:
+        plane_error = abs((_vector(point)-origin).dot(normal))
+        if plane_error > tolerance:
+            raise ValueError("Current vent CAD supports planar parting-surface routes only; point is {:.4f} mm off the specified plane.".format(plane_error))
+    if cavity_object is not None:
+        cavity_shape = cavity_object.Shape
+        if cavity_shape.isNull() or not cavity_shape.isValid():
+            raise ValueError("Vent cavity reference must be a valid B-rep.")
+        start_vertex = Part.Vertex(origin)
+        cavity_distance = float(cavity_shape.distToShape(start_vertex)[0])
+        if cavity_distance > tolerance:
+            raise ValueError("Vent inlet is {:.4f} mm from the cavity surface (tolerance {:.4f} mm).".format(cavity_distance, tolerance))
     route_wire, route_vectors = _path_wire(points)
     route_edge = route_wire.Edges[0]
     try:
