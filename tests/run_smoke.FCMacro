@@ -1291,16 +1291,15 @@ try:
     unresolved_result = analyze_time_synchronized_multiaxis_paths(
         [("between_a", "Between A", between_a),
          ("between_b", "Between B", Part.makeBox(1.0, 1.0, 1.0, App.Vector(2.0, 0, 0)))],
-        {"between_a": [{"type": "translation", "vector": (0.1, 0, 0),
+        {"between_a": [{"type": "translation", "vector": (0, 0.1, 0),
                         "duration": 1.0}],
          "between_b": [{"type": "translation", "vector": (0, 0, 0),
                         "duration": 1.0}]},
-        max_phase_step=1.0, max_subdivision_depth=1,
-        min_phase_interval=0.1)
-    check(unresolved_result["status"] in
-          ("clearance-violation-at-sample", "possible-interference-unresolved",
-           "collision-at-sample", "continuous-clearance-certified"),
-          "Adaptive interval analysis must return an explicit conservative status")
+        required_clearance=0.99, max_phase_step=1.0,
+        max_subdivision_depth=1, min_phase_interval=0.1)
+    check(unresolved_result["status"] == "possible-interference-unresolved" and
+          bool(unresolved_result["pairwise_checks"][0]["unresolved_intervals"]),
+          "Adaptive analysis must preserve unresolved intervals instead of falsely certifying clearance")
 
     invalid_duration_rejected = False
     try:
