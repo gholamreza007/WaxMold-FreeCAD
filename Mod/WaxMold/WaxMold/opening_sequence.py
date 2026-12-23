@@ -700,3 +700,179 @@ def analyze_rigid_multiaxis_motion_paths(components, motion_paths,
                    "No synchronized time law, acceleration, actuator lag, flexible-body "
                    "deformation, contact dynamics or machine interlocks are modeled.")
     }
+
+
+def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
+                                              required_clearance=0.0,
+                                              volume_tolerance=1e-7,
+                                              max_phase_step=0.02,
+                                              max_samples=2001):
+    """Sample synchronized rigid multi-axis trajectories at shared time instants.
+
+    Each leg has a positive duration and is either a translation with a vector,
+    or a fixed-axis rotation with pivot, axis and angle_degrees. Components
+    finishing early hold their final pose. This is sampled screening, not a
+    continuous collision proof.
+    """
+    items = list(components or [])
+    if len(items) < 2:
+        raise ValueError("At least two moving components are required.")
+    clearance = float(required_clearance)
+    volume_tol = float(volume_tolerance)
+    step = float(max_phase_step)
+    sample_limit = int(max_samples)
+    if not math.isfinite(clearance) or clearance < 0.0:
+        raise ValueError("Required clearance must be finite and non-negative.")
+    if not math.isfinite(volume_tol) or volume_tol < 0.0:
+        raise ValueError("Volume tolerance must be finite and non-negative.")
+    if not math.isfinite(step) or step <= 0.0 or step > 1.0:
+        raise ValueError("Maximum normalized time step must be in (0, 1].")
+    if sample_limit < 2 or sample_limit > 100000:
+        raise ValueError("Maximum sample count must be between 2 and 100000.")
+    if not hasattr(motion_paths, "get"):
+        raise ValueError("Motion paths must be a mapping keyed by component identifier.")
+
+    prepared = []
+    seen = set()
+    for index, component in enumerate(items, 1):
+        if not isinstance(component, (tuple, list)) or len(component) != 3:
+            raise ValueError("Component {} must be a (unique_id, label, shape) tuple.".format(index))
+        unique_id, label, shape = component
+        if not unique_id or unique_id in seen:
+            raise ValueError("Every component needs a unique non-empty identifier.")
+        seen.add(unique_id)
+        _validate_component_shape(shape, label)
+        if unique_id not in motion_paths:
+            raise ValueError("Missing timed motion path for {}.".format(label))
+        raw_legs = motion_paths[unique_id]
+        if isinstance(raw_legs, (str, bytes)):
+            raise ValueError("{} timed path must be a sequence of leg dictionaries.".format(label))
+        try:
+            raw_legs = list(raw_legs)
+        except TypeError:
+            raise ValueError("{} timed path must be iterable.".format(label))
+        if not raw_legs:
+            raise ValueError("{} timed path must contain at least one leg.".format(label))
+        legs = []
+        total = 0.0
+        for leg_index, raw in enumerate(raw_legs, 1):
+            if not hasattr(raw, "get"):
+                raise ValueError("{} timed leg {} must be a mapping.".format(label, leg_index))
+            kind = str(raw.get("type", "")).strip().lower()
+            duration = float(raw.get("duration"))
+            if not math.isfinite(duration) or duration <= 0.0:
+                raise ValueError("{} leg {} duration must be finite and positive.".format(label, leg_index))
+            if kind == "translation":
+                vector = _as_vector(raw.get("vector"), "{} timed translation {}".format(label, leg_index))
+                descriptor = {"type": kind, "vector": vector, "duration": duration}
+            elif kind == "rotation":
+                pivot = _as_point(raw.get("pivot"), "{} timed pivot {}".format(label, leg_index))
+                axis = _as_vector(raw.get("axis"), "{} timed axis {}".format(label, leg_index))
+                angle = float(raw.get("angle_degrees"))
+                if not math.isfinite(angle) or abs(angle) <= 1e-12 or abs(angle) > 360.0:
+                    raise ValueError("{} leg {} angle must be non-zero and within ±360 degrees.".format(label, leg_index))
+                descriptor = {"type": kind, "pivot": pivot, "axis": axis,
+                              "angle_degrees": angle, "duration": duration}
+            else:
+                raise ValueError("{} leg {} has unsupported type '{}'.".format(label, kind))
+            total += duration
+            if not math.isfinite(total):
+                raise ValueError("{} total path duration is not finite.".format(label))
+            descriptor["end_time"] = total
+            legs.append(descriptor)
+        prepared.append({"id": unique_id, "label": str(label),
+                         "shape": shape.copy(), "legs": legs, "duration": total})
+
+    unknown = set(motion_paths.keys()) - seen
+    if unknown:
+        raise ValueError("Unknown timed path identifiers: {}.".format(
+            ", ".join(sorted(str(value) for value in unknown))))
+    total_time = max(item["duration"] for item in prepared)
+    phases = {0.0, 1.0}
+    for item in prepared:
+        for leg in item["legs"]:
+            phases.add(min(1.0, leg["end_time"] / total_time))
+    intervals = max(1, int(math.ceil(1.0 / step)))
+    phases.update(float(i) / intervals for i in range(1, intervals))
+    phases = sorted(phases)
+    if len(phases) > sample_limit:
+        raise ValueError("Synchronized breakpoint count exceeds max_samples.")
+
+    def pose_at(item, timestamp):
+        elapsed = max(0.0, min(total_time, float(timestamp)))
+        result_shape = item["shape"].copy()
+        for leg in item["legs"]:
+            start = leg["end_time"] - leg["duration"]
+            if elapsed <= start + 1e-12:
+                break
+            fraction = min(1.0, max(0.0, (elapsed - start) / leg["duration"]))
+            if leg["type"] == "translation":
+                result_shape.translate(leg["vector"] * fraction)
+            else:
+                result_shape.rotate(leg["pivot"], leg["axis"],
+                                    leg["angle_degrees"] * fraction)
+            if fraction < 1.0:
+                break
+        return result_shape
+
+    pair_reports = []
+    for i, first in enumerate(prepared):
+        for second in prepared[i + 1:]:
+            checks = []
+            pair_status = "sampled-clear"
+            min_distance = None
+            max_overlap = 0.0
+            for phase in phases:
+                timestamp = phase * total_time
+                try:
+                    first_pose = pose_at(first, timestamp)
+                    second_pose = pose_at(second, timestamp)
+                    common = first_pose.common(second_pose)
+                    overlap = abs(float(common.Volume)) if not common.isNull() else 0.0
+                    distance = float(first_pose.distToShape(second_pose)[0])
+                    if overlap > volume_tol:
+                        status = "collision-at-sample"
+                        pair_status = status
+                    elif distance + 1e-9 < clearance:
+                        status = "clearance-violation-at-sample"
+                        if pair_status == "sampled-clear":
+                            pair_status = status
+                    else:
+                        status = "clear-at-sample"
+                    min_distance = distance if min_distance is None else min(min_distance, distance)
+                    max_overlap = max(max_overlap, overlap)
+                    error = ""
+                except Exception as exc:
+                    overlap, distance = None, None
+                    status, error = "unavailable", str(exc)
+                    if pair_status in ("sampled-clear", "clearance-violation-at-sample"):
+                        pair_status = "incomplete-geometry-checks"
+                checks.append({"phase": phase, "time": timestamp, "status": status,
+                               "overlap_volume": overlap, "distance": distance,
+                               "error": error})
+            pair_reports.append({"first_id": first["id"], "first_label": first["label"],
+                                 "second_id": second["id"], "second_label": second["label"],
+                                 "status": pair_status, "sample_checks": checks,
+                                 "minimum_sampled_distance": min_distance,
+                                 "maximum_sampled_overlap_volume": max_overlap})
+    if any(pair["status"] == "collision-at-sample" for pair in pair_reports):
+        overall = "collision-at-sample"
+    elif any(pair["status"] == "clearance-violation-at-sample" for pair in pair_reports):
+        overall = "clearance-violation-at-sample"
+    elif any(pair["status"] == "incomplete-geometry-checks" for pair in pair_reports):
+        overall = "incomplete-geometry-checks"
+    else:
+        overall = "sampled-clear-not-continuously-certified"
+    return {"status": overall, "component_count": len(prepared),
+            "pair_count": len(pair_reports), "pairwise_checks": pair_reports,
+            "sample_count": len(phases), "sample_phases": phases,
+            "total_duration_seconds": total_time,
+            "required_clearance": clearance, "volume_tolerance": volume_tol,
+            "max_phase_step_requested": step,
+            "method": ("All components are evaluated at the same global timestamps; "
+                       "per-component leg boundaries are included in the shared sample set. "
+                       "Components hold their final pose after their own path ends. "
+                       "Collision and clearance are evaluated at sampled poses only. "
+                       "No continuous swept-volume certification, acceleration profile, "
+                       "actuator lag, flexible-body deformation, contact dynamics or "
+                       "machine interlocks are modeled.")}
