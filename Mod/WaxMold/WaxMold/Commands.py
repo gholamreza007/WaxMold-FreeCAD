@@ -59,7 +59,7 @@ from .slider_thermal_analysis import (analyze_slider_thermal_expansion, create_s
 from .slider_tolerance_analysis import (analyze_slider_clearance_tolerance, create_slider_tolerance_assessment_object)
 from .core_geometry import (create_planar_face_core, analyze_swept_envelope,
                             create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
-                            create_slider_guide_bushings,
+                            create_slider_guide_bushings, create_slider_guide_assembly,
                             create_slider_stop_collars,
                             create_split_slider_stop_collars,
                             create_core_mount_carriage,
@@ -440,6 +440,64 @@ class AnalyzeCoreTravelCommand:
 
 
 
+
+
+class CreateSliderGuideAssemblyCommand:
+    def GetResources(self):
+        return {"MenuText": "Build Complete Slider Guide Assembly",
+                "ToolTip": "Generate linked guide rods, carriage, bushings and rear retainer as one transactional assembly",
+                "Pixmap": os.path.join(_TOOL_ICON_DIR, "guide-rods.svg")}
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) == 1 and all(
+            hasattr(obj, "Shape") for obj in selected)
+
+    def Activated(self):
+        try:
+            core = _selected_part()
+            defaults = [6.0, 2.0, 15.0, 12.0, 0.1, 5.0, 5.0, 0.0,
+                        0.05, 0.05, 0.0, 10.0, 5.0, 5.0]
+            prompts = [
+                "Guide rod diameter (mm)", "Lateral guide margin (mm)",
+                "Guide engagement length (mm)", "Carriage plate thickness (mm)",
+                "Radial clearance in carriage bores (mm)",
+                "Carriage side margin (mm)", "Carriage vertical margin (mm)",
+                "Carriage axial offset beyond core end (mm)",
+                "Bushing inner radial clearance (mm)",
+                "Bushing outer radial clearance (mm)",
+                "Bushing extension beyond carriage faces (mm)",
+                "Rear retainer thickness (mm)",
+                "Rear retainer side margin (mm)",
+                "Rear retainer vertical margin (mm)"]
+            values = []
+            for prompt, default in zip(prompts, defaults):
+                minimum = 0.0 if "clearance" in prompt.lower() or "offset" in prompt.lower() or "extension" in prompt.lower() else 0.01
+                value, accepted = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Complete slider guide assembly",
+                    prompt + ":", default, minimum, 5000.0, 3)
+                if not accepted:
+                    return
+                values.append(value)
+            assembly, parts = create_slider_guide_assembly(
+                App.ActiveDocument, core, *values)
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider guide assembly",
+                "Created linked slider guide assembly.\\n"
+                "Guide rods: {} | Bushings: {}\\n"
+                "Carriage bores: {}\\n{}\\n"
+                "Conceptual packaging only: no load rating, fit certification,
+                lubrication, fastener design or full-stroke clearance proof.".format(
+                    len(parts["guide_rods"]), len(parts["bushings"]),
+                    parts["carriage"].GuideBoreCount, assembly.AssemblyStatus))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Slider guide assembly", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSliderGuideAssembly",
+               CreateSliderGuideAssemblyCommand())
 
 class CreateSliderGuideRodsCommand:
     def GetResources(self):
