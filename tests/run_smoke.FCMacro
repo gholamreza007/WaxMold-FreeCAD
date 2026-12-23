@@ -1422,7 +1422,9 @@ try:
          "blocked_from_both_directions_faces": []},
         [{"id": "moving_slider", "label": "Moving slider",
           "face_indices": [3], "requires": []}],
-        ejection_action={"id": "wax_ejector", "label": "Wax ejector"})
+        ejection_action={"id": "wax_ejector", "label": "Wax ejector"},
+        stationary_components=[{"id": "fixed_plate", "label": "Fixed plate",
+                               "kind": "fixed_plate"}])
     release_motion_components = [
         ("fixed_plate", "Fixed plate",
          Part.makeBox(1, 1, 1, App.Vector(0, 0, 0))),
