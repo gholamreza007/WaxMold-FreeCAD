@@ -260,10 +260,14 @@ class CreateConnectedFeedNetwork(_Command):
             raw, ok = QtGui.QInputDialog.getMultiLineText(None, "WaxMold — Feed network JSON", "Edit the complete network definition (mm coordinates; one Sprue and at least one Gate required):", json.dumps(template, indent=2))
             if not ok: return
             network = network_from_json(raw)
-            obj = create_feed_network_feature(App.ActiveDocument, network)
+            selected = Gui.Selection.getSelection()
+            if len(selected) > 1:
+                raise ValueError("Select either no object (standalone feed solid) or exactly one mold half to cut the channels into.")
+            target = selected[0] if selected else None
+            obj = create_feed_network_feature(App.ActiveDocument, network, target_mold_object=target)
             App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
             audit = network.audit()
-            _report("WaxMold — Connected feed network", ["Created: {}".format(obj.Label), "Nodes: {}".format(audit["node_count"]), "Segments: {}".format(audit["segment_count"]), "Route length: {:.3f} mm".format(audit["total_length_m"]*1000), "Theoretical section volume: {:.3f} mm³".format(audit["total_volume_m3"]*1e9), "CAD: one fused valid solid.", "Review branch bulbs, cavity intersections, wall clearances and process sizing before manufacture."])
+            _report("WaxMold — Connected feed network", ["Created: {}".format(obj.Label), "Nodes: {}".format(audit["node_count"]), "Segments: {}".format(audit["segment_count"]), "Route length: {:.3f} mm".format(audit["total_length_m"]*1000), "Theoretical section volume: {:.3f} mm³".format(audit["total_volume_m3"]*1e9), "CAD: one fused valid solid.", "Output mode: {}".format("subtractive mold channels; original mold preserved" if target else "standalone positive feed solid"), "Review branch bulbs, cavity intersections, wall clearances and process sizing before manufacture."])
         self._run(run)
 
 
