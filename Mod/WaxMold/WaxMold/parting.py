@@ -401,6 +401,15 @@ def create_pattern_split_objects(doc, source_obj, plane_point, pull_direction,
             obj.SourceVolume = result["report"]["original_volume"]
             obj.addProperty("App::PropertyFloat", "SplitVolumeError", "WaxMold")
             obj.SplitVolumeError = result["report"]["volume_error"]
+            interface = result["report"]["interface"]
+            obj.addProperty("App::PropertyFloat", "PartingContourLength", "WaxMold")
+            obj.PartingContourLength = interface["total_section_length"]
+            obj.addProperty("App::PropertyInteger", "PartingContourEdgeCount", "WaxMold")
+            obj.PartingContourEdgeCount = interface["edge_count"]
+            obj.addProperty("App::PropertyInteger", "PartingContourClosedWireCount", "WaxMold")
+            obj.PartingContourClosedWireCount = interface["closed_wire_count"]
+            obj.addProperty("App::PropertyInteger", "PartingContourOpenWireCount", "WaxMold")
+            obj.PartingContourOpenWireCount = interface["open_wire_count"]
             obj.addProperty("App::PropertyString", "GeometryStatus", "WaxMold")
             obj.GeometryStatus = "Geometric split only — engineering review required"
             created.append(obj)
