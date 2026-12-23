@@ -13,8 +13,9 @@ Effective date: 2026-12-23
 - `feed_network.py` is the solver-neutral graph and dimensional contract.
 - `feed_cad.py` builds connected FreeCAD pipe-shell geometry, adds node junction overlaps, verifies a single valid solid, and stores the editable graph in `NetworkJSON`.
 - Feed geometry can be generated standalone or subtracted from a selected mold half without modifying the source object.
-- Vent CAD uses a rectangular swept cutter, samples the centerline against the selected mold surface, requires the outlet point to lie on a B-rep edge within tolerance, and verifies that the result remains one valid solid.
-- GUI commands: Create Connected Feed Network, Rebuild Selected Feed Network, Create Vent Groove in Mold Half.
+- Vent CAD uses a rectangular swept cutter on a planar parting surface, samples the centerline against the selected mold surface, requires the outlet point to lie on a B-rep edge within tolerance, optionally verifies the inlet against a selected cavity reference, and verifies that the result remains one valid solid.
+- High-point air-trap screening ranks upward-facing high faces along a user-specified air-rise direction and creates selectable markers. It is a geometry heuristic, not a fill-front simulation.
+- GUI commands: Create Connected Feed Network, Rebuild Selected Feed Network, Screen Likely Air-Trap High Points, and Create Vent Groove in Mold Half. Selecting the mold half and then a cavity reference enables gate/inlet contact checks.
 
 ## Explicitly out of active scope
 
