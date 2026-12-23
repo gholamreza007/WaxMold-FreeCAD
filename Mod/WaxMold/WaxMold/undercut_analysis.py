@@ -548,6 +548,132 @@ def propose_side_action_directions(shape, regions, pull_direction,
 
 
 
+
+
+def create_side_action_insert_blank(doc, source_obj, region, travel_direction,
+                                   lateral_padding=3.0, insert_depth=15.0,
+                                   backing_thickness=12.0, samples_per_axis=11,
+                                   volume_tolerance=1e-7):
+    """Create a rough slider-insert stock with a Boolean-matched pattern pocket.
+
+    The stock is built around the selected region in a travel-aligned frame,
+    then the source pattern is subtracted to create a local complementary
+    impression. It is a preliminary insert blank, not a finished slider:
+    no shutoff design, split-line treatment, wear allowance, guide/retainer,
+    actuator, draft optimization or continuous release validation is implied.
+    """
+    if doc is None or source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A document and source Part object are required.")
+    shape = source_obj.Shape
+    if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
+        raise ValueError("Source pattern must be one valid solid.")
+    if not hasattr(region, "get"):
+        raise ValueError("Candidate region must be a mapping.")
+    indices = [int(value) for value in region.get("face_indices", [])]
+    if not indices or len(set(indices)) != len(indices):
+        raise ValueError("Region must contain unique face indices.")
+    if any(index < 1 or index > len(shape.Faces) for index in indices):
+        raise ValueError("Region face index is outside the source pattern.")
+    axis = App.Vector(float(travel_direction[0]), float(travel_direction[1]),
+                      float(travel_direction[2]))
+    if not all(math.isfinite(value) for value in (axis.x, axis.y, axis.z)) or axis.Length <= 1e-9:
+        raise ValueError("Travel direction must be finite and non-zero.")
+    axis.normalize()
+    padding, depth, backing = (float(lateral_padding), float(insert_depth),
+                               float(backing_thickness))
+    divisions = int(samples_per_axis)
+    tolerance = float(volume_tolerance)
+    if not all(math.isfinite(value) for value in (padding, depth, backing, tolerance)):
+        raise ValueError("Stock dimensions and volume tolerance must be finite.")
+    if padding <= 0.0 or depth <= 0.0 or backing <= 0.0 or tolerance < 0.0:
+        raise ValueError("Padding, insert depth and backing thickness must be positive; tolerance cannot be negative.")
+    if divisions < 2 or divisions > 50:
+        raise ValueError("Samples per parameter axis must be between 2 and 50.")
+
+    reference = min((App.Vector(1, 0, 0), App.Vector(0, 1, 0),
+                     App.Vector(0, 0, 1)), key=lambda vector: abs(vector.dot(axis)))
+    basis_u = axis.cross(reference)
+    basis_u.normalize()
+    basis_v = axis.cross(basis_u)
+    basis_v.normalize()
+    projections = [[], [], []]
+    normal_alignment_sum = 0.0
+    normal_weight_sum = 0.0
+    vertex_count = 0
+    sample_count = 0
+    for index in indices:
+        face = shape.Faces[index - 1]
+        area = max(float(face.Area), 1e-12)
+        vertices = [vertex.Point for vertex in face.Vertexes]
+        vertex_count += len(vertices)
+        sampled = _sample_face(face, divisions)
+        sample_count += len(sampled)
+        for point in vertices + [item[0] for item in sampled]:
+            projections[0].append(point.dot(basis_u))
+            projections[1].append(point.dot(basis_v))
+            projections[2].append(point.dot(axis))
+        for point, normal in sampled:
+            normal_alignment_sum += normal.dot(axis) * area / float(len(sampled))
+            normal_weight_sum += area / float(len(sampled))
+    if not projections[0] or normal_weight_sum <= 1e-12:
+        raise ValueError("Candidate region has no measurable surface samples.")
+    mean_alignment = normal_alignment_sum / normal_weight_sum
+    if mean_alignment <= 0.05:
+        raise ValueError("Travel vector is not outward-aligned with the candidate region normals; reverse or review it.")
+
+    u_min, u_max = min(projections[0]) - padding, max(projections[0]) + padding
+    v_min, v_max = min(projections[1]) - padding, max(projections[1]) + padding
+    face_min, face_max = min(projections[2]), max(projections[2])
+    axial_min = face_min - depth
+    axial_max = face_max + backing
+    p0 = basis_u * u_min + basis_v * v_min + axis * axial_min
+    p1 = basis_u * u_max + basis_v * v_min + axis * axial_min
+    p2 = basis_u * u_max + basis_v * v_max + axis * axial_min
+    p3 = basis_u * u_min + basis_v * v_max + axis * axial_min
+    prism = Part.Face(Part.Wire(Part.makePolygon([p0, p1, p2, p3, p0]).Edges))
+    stock = prism.extrude(axis * (axial_max - axial_min))
+    if stock.isNull() or not stock.isValid() or stock.Volume <= tolerance:
+        raise RuntimeError("Preliminary slider stock prism is invalid or has negligible volume.")
+    overlap = stock.common(shape)
+    overlap_volume = float(overlap.Volume) if not overlap.isNull() else 0.0
+    if overlap_volume <= tolerance:
+        raise RuntimeError("The proposed insert stock does not intersect the source pattern; direction/depth needs review.")
+    insert = stock.cut(shape)
+    if insert.isNull() or not insert.isValid() or not insert.Solids:
+        raise RuntimeError("Boolean pattern subtraction did not produce valid insert stock solids.")
+    solids = list(insert.Solids)
+    insert = Part.makeCompound(solids) if len(solids) > 1 else solids[0]
+    if insert.isNull() or not insert.isValid():
+        raise RuntimeError("Resulting slider insert blank is invalid.")
+
+    obj = doc.addObject("Part::Feature", "WaxMoldSideActionInsertBlank")
+    obj.Label = "Side-action insert blank — region {}".format(region.get("region_id", indices[0]))
+    obj.Shape = insert
+    obj.ViewObject.ShapeColor = (0.78, 0.66, 0.42)
+    for name, prop_type, value in (
+        ("SourcePattern", "App::PropertyLink", source_obj),
+        ("RegionId", "App::PropertyInteger", int(region.get("region_id", indices[0]))),
+        ("CandidateFaceIndices", "App::PropertyString", ", ".join(str(i) for i in indices)),
+        ("TravelDirection", "App::PropertyVector", axis),
+        ("LateralPaddingMM", "App::PropertyLength", padding),
+        ("InsertDepthMM", "App::PropertyLength", depth),
+        ("BackingThicknessMM", "App::PropertyLength", backing),
+        ("StockVolumeMM3", "App::PropertyVolume", float(stock.Volume)),
+        ("PatternOverlapVolumeMM3", "App::PropertyVolume", overlap_volume),
+        ("RemainingInsertVolumeMM3", "App::PropertyVolume", float(insert.Volume)),
+        ("NormalAlignment", "App::PropertyFloat", mean_alignment),
+        ("SourceVertexCount", "App::PropertyInteger", vertex_count),
+        ("SurfaceSampleCount", "App::PropertyInteger", sample_count),
+        ("ResultSolidCount", "App::PropertyInteger", len(solids)),
+        ("GeometryRole", "App::PropertyString", "Preliminary Boolean-matched side-action insert blank"),
+        ("DesignStatus", "App::PropertyString",
+         "Local pattern impression only; shutoff, guide, retention, drive, fit, strength and swept release remain unvalidated."),
+    ):
+        obj.addProperty(prop_type, name, "WaxMold")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj
+
 def create_side_action_envelope(doc, source_obj, region, travel_direction,
                                 lateral_padding=3.0, axial_extension=5.0,
                                 samples_per_axis=9):
