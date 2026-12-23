@@ -228,8 +228,38 @@ class FeedNetworkViewProvider:
         return []
 
 
-def create_feed_network_feature(doc, network, label=None):
+def create_feed_network_feature(doc, network, label=None, target_mold_object=None):
     shape = build_feed_network_shape(network)
+    if target_mold_object is not None:
+        source = target_mold_object.Shape
+        if source.isNull() or not source.isValid() or len(source.Solids) != 1:
+            raise ValueError("Feed-channel target must be one valid mold solid.")
+        result = source.cut(shape)
+        if result.isNull() or not result.isValid() or len(result.Solids) != 1:
+            raise RuntimeError("Feed-channel subtraction invalidated or fragmented the mold; revise the route.")
+        removed = float(source.Volume)-float(result.Volume)
+        if removed <= max(1e-8, float(source.Volume)*1e-12):
+            raise RuntimeError("Feed route does not intersect the selected mold half; no channel was cut.")
+        cutter = doc.addObject("Part::Feature", "WaxMoldFeedCutter")
+        cutter.Label = "{} — feed-channel cutter".format(network.name)
+        cutter.Shape = shape
+        cutter.ViewObject.Visibility = False
+        obj = doc.addObject("Part::Feature", "WaxMoldMoldWithFeed")
+        obj.Label = label or "WaxMold — mold half with feed channels"
+        obj.Shape = result
+        obj.addProperty("App::PropertyLink", "SourceMold", "WaxMold")
+        obj.SourceMold = target_mold_object
+        obj.addProperty("App::PropertyLink", "FeedCutter", "WaxMold")
+        obj.FeedCutter = cutter
+        obj.addProperty("App::PropertyString", "NetworkJSON", "WaxMold")
+        obj.NetworkJSON = network.to_json(indent=2)
+        obj.addProperty("App::PropertyLength", "TotalRouteLength", "WaxMold")
+        obj.TotalRouteLength = network.total_length_m*1000.0
+        obj.addProperty("App::PropertyVolume", "RemovedVolume", "WaxMold")
+        obj.RemovedVolume = removed
+        obj.addProperty("App::PropertyString", "GeometryStatus", "WaxMold")
+        obj.GeometryStatus = "valid_single_solid; source preserved; inspect gate-to-cavity connection"
+        return obj
     obj = doc.addObject("Part::FeaturePython", "WaxMoldFeedNetwork")
     obj.Label = label or "WaxMold — {}".format(network.name)
     obj.addProperty("App::PropertyString", "NetworkJSON", "WaxMold",
