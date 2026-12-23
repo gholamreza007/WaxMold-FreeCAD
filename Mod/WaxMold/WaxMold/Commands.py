@@ -25,6 +25,7 @@ from .motion_analysis import (analyze_translation_motion,
 from .opening_sequence import plan_mold_opening_sequence
 from .opening_sequence import plan_mold_mechanism_sequence
 from .opening_sequence import analyze_mold_mechanism_sequence_motion
+from .opening_sequence import analyze_part_ejection_path
 from .opening_sequence import analyze_synchronized_motion_paths
 from .opening_sequence import analyze_rigid_multiaxis_motion_paths
 from .opening_sequence import analyze_time_synchronized_multiaxis_paths
@@ -4168,6 +4169,102 @@ class AnalyzeMoldMechanismSequenceMotionCommand:
 
 Gui.addCommand("WaxMold_AnalyzeMoldMechanismSequenceMotion",
                AnalyzeMoldMechanismSequenceMotionCommand())
+
+
+class AnalyzePartEjectionPathCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Part Ejection Path",
+            "ToolTip": "Check a wax/casting part's straight ejection stroke against all selected opened-mold solids",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "mold-opening-motion.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None]
+            if len(selected) < 2:
+                raise ValueError("Select the part and every relevant opened-mold obstacle solid.")
+            ids = [obj.Name for obj in selected]
+            if len(set(ids)) != len(ids):
+                raise ValueError("Selection contains duplicate object identifiers.")
+            labels = ["{} ({})".format(obj.Label, obj.Name) for obj in selected]
+            chosen, accepted = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Ejected part", "Select the wax/casting part:",
+                labels, 0, False)
+            if not accepted:
+                return
+            part_index = labels.index(str(chosen))
+            part_id = selected[part_index].Name
+            direction_text, accepted = QtGui.QInputDialog.getText(
+                None, "WaxMold — Ejection direction",
+                "Direction vector in world coordinates (example: 0,0,1):",
+                QtGui.QLineEdit.Normal, "0,0,1")
+            if not accepted:
+                return
+            direction = [float(value.strip()) for value in str(direction_text).split(",")]
+            if len(direction) != 3:
+                raise ValueError("Ejection direction must contain exactly three comma-separated values.")
+            stroke, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Ejection stroke", "Ejection stroke (mm):",
+                20.0, 0.001, 1e7, 3)
+            if not accepted:
+                return
+            duration, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Ejection duration", "Ejection duration (seconds):",
+                1.0, 0.001, 1e7, 3)
+            if not accepted:
+                return
+            clearance, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Required clearance",
+                "Minimum part-to-obstacle clearance (mm):",
+                0.5, 0.0, 1e6, 4)
+            if not accepted:
+                return
+            result = analyze_part_ejection_path(
+                [(obj.Name, obj.Label, obj.Shape) for obj in selected],
+                part_id, direction, stroke, duration,
+                required_clearance=clearance)
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup", "PartEjectionPathReview")
+            group.Label = "Part Ejection Path — {}".format(result["status"])
+            properties = [
+                ("AnalysisStatus", "App::PropertyString", result["status"]),
+                ("PartObject", "App::PropertyString", result["part_id"]),
+                ("StrokeMM", "App::PropertyFloat", result["stroke_mm"]),
+                ("DurationSeconds", "App::PropertyFloat", result["duration_seconds"]),
+                ("RequiredClearanceMM", "App::PropertyFloat", clearance),
+                ("GeometryEvaluations", "App::PropertyInteger",
+                 result["analysis"]["total_geometry_evaluations"]),
+                ("AnalysisJSON", "App::PropertyString",
+                 json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)),
+                ("Method", "App::PropertyString", result["method"])
+            ]
+            for name, prop_type, value in properties:
+                group.addProperty(prop_type, name, "WaxMold")
+                setattr(group, name, value)
+            group.setEditorMode("AnalysisJSON", 1)
+            doc.recompute()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Part ejection path",
+                "Status: {}\nPart: {}\nStroke: {:.3f} mm\n"
+                "Geometry evaluations: {}\n\n{}\n\nPersistent report: {}".format(
+                    result["status"], result["part_id"], result["stroke_mm"],
+                    result["analysis"]["total_geometry_evaluations"],
+                    result["method"], group.Name))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Part ejection path", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzePartEjectionPath",
+               AnalyzePartEjectionPathCommand())
 
 
 Gui.addCommand("WaxMold_PlanMechanismDependencySequence",
