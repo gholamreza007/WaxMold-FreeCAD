@@ -211,3 +211,137 @@ def create_manual_parting_plane_from_face(doc, source_obj, face,
     obj.ProposalType = "Manual planar face selection; review split topology and mold opening."
     doc.recompute()
     return obj
+
+
+
+def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
+                                   relative_volume_tolerance=1e-7):
+    """Split one pattern solid by an infinite plane perpendicular to pull.
+
+    Returns the two world-coordinate B-rep regions and a conservation report.
+    This is a geometric split only: it does not design shutoffs, draft,
+    parting extensions, sliders, vents, or manufacturable mold blocks.
+    """
+    if shape is None or shape.isNull() or not shape.isValid():
+        raise ValueError("A valid non-null pattern shape is required.")
+    if len(shape.Solids) != 1:
+        raise ValueError("Pattern must contain exactly one solid.")
+    axis = normalized(pull_direction)
+    point = App.Vector(plane_point.x, plane_point.y, plane_point.z)
+    if not all(math.isfinite(float(value)) for value in
+               (point.x, point.y, point.z)):
+        raise ValueError("Parting-plane point must be finite.")
+    tolerance = float(relative_volume_tolerance)
+    if not math.isfinite(tolerance) or tolerance <= 0 or tolerance >= 1:
+        raise ValueError("Relative volume tolerance must be between zero and one.")
+
+    rotation = App.Rotation(App.Vector(0, 0, 1), axis)
+    local_shape = shape.copy()
+    local_shape.transformShape(rotation.inverted().toMatrix(), True)
+    offset = point.dot(axis)
+    bb = local_shape.BoundBox
+    scale = max(float(bb.DiagonalLength), 1.0)
+    margin = max(scale, 10.0)
+    z_low = float(bb.ZMin) - margin
+    z_high = float(bb.ZMax) + margin
+    if offset <= bb.ZMin or offset >= bb.ZMax:
+        raise ValueError("Parting plane must pass through the pattern interior.")
+    x0, x1 = float(bb.XMin) - margin, float(bb.XMax) + margin
+    y0, y1 = float(bb.YMin) - margin, float(bb.YMax) + margin
+
+    lower_tool = Part.makeBox(x1 - x0, y1 - y0, offset - z_low,
+                              App.Vector(x0, y0, z_low))
+    upper_tool = Part.makeBox(x1 - x0, y1 - y0, z_high - offset,
+                              App.Vector(x0, y0, offset))
+    try:
+        lower_local = local_shape.common(lower_tool)
+        upper_local = local_shape.common(upper_tool)
+    except Exception as exc:
+        raise RuntimeError("OpenCascade failed to split the pattern: {}".format(exc))
+
+    for label, region in (("lower", lower_local), ("upper", upper_local)):
+        if region.isNull() or not region.isValid() or not region.Solids:
+            raise RuntimeError("Parting plane produced an invalid {} region.".format(label))
+        if float(region.Volume) <= 0:
+            raise RuntimeError("Parting plane produced a zero-volume {} region.".format(label))
+
+    original_volume = float(local_shape.Volume)
+    lower_volume = float(lower_local.Volume)
+    upper_volume = float(upper_local.Volume)
+    volume_error = abs((lower_volume + upper_volume) - original_volume)
+    allowed_error = max(original_volume * tolerance, scale ** 3 * 1e-12)
+    if volume_error > allowed_error:
+        raise RuntimeError(
+            "Split volume conservation failed: error {:.9g} exceeds {:.9g}."
+            .format(volume_error, allowed_error))
+
+    lower_world = lower_local.copy()
+    upper_world = upper_local.copy()
+    matrix = rotation.toMatrix()
+    lower_world.transformShape(matrix, True)
+    upper_world.transformShape(matrix, True)
+    if not lower_world.isValid() or not upper_world.isValid():
+        raise RuntimeError("Transforming split regions back to world coordinates failed.")
+
+    return {
+        "lower": lower_world,
+        "upper": upper_world,
+        "report": {
+            "status": "geometric_split_passed",
+            "method": "oriented_halfspace_box_intersection",
+            "plane_point": (float(point.x), float(point.y), float(point.z)),
+            "plane_normal": (float(axis.x), float(axis.y), float(axis.z)),
+            "plane_offset": offset,
+            "original_volume": original_volume,
+            "lower_volume": lower_volume,
+            "upper_volume": upper_volume,
+            "volume_error": volume_error,
+            "allowed_volume_error": allowed_error,
+            "lower_solid_count": len(lower_world.Solids),
+            "upper_solid_count": len(upper_world.Solids),
+            "lower_face_count": len(lower_world.Faces),
+            "upper_face_count": len(upper_world.Faces),
+            "limitations": [
+                "Geometric half-space split only; no shutoff or parting-surface design.",
+                "No draft, demolding kinematics, slider/lifter design, or mold manufacturability assessment.",
+                "Multiple disconnected solids on either side are reported, not automatically redesigned.",
+            ],
+        },
+    }
+
+
+def create_pattern_split_objects(doc, source_obj, plane_point, pull_direction,
+                                 label_prefix="Pattern split"):
+    """Create linked, reviewable FreeCAD objects for both split regions."""
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A source pattern Part object is required.")
+    result = split_pattern_by_parting_plane(
+        source_obj.Shape, plane_point, pull_direction)
+    created = []
+    try:
+        for key, suffix, color in (
+                ("lower", "A-side", (0.25, 0.55, 0.9)),
+                ("upper", "B-side", (0.9, 0.55, 0.2))):
+            obj = doc.addObject("Part::Feature", "WaxMoldPatternSplit")
+            obj.Label = "{} — {}".format(label_prefix, suffix)
+            obj.Shape = result[key]
+            obj.ViewObject.ShapeColor = color
+            obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+            obj.SourcePattern = source_obj
+            obj.addProperty("App::PropertyVector", "PartingPlanePoint", "WaxMold")
+            obj.PartingPlanePoint = App.Vector(*result["report"]["plane_point"])
+            obj.addProperty("App::PropertyVector", "PartingPlaneNormal", "WaxMold")
+            obj.PartingPlaneNormal = App.Vector(*result["report"]["plane_normal"])
+            obj.addProperty("App::PropertyFloat", "SourceVolume", "WaxMold")
+            obj.SourceVolume = result["report"]["original_volume"]
+            obj.addProperty("App::PropertyFloat", "SplitVolumeError", "WaxMold")
+            obj.SplitVolumeError = result["report"]["volume_error"]
+            obj.addProperty("App::PropertyString", "GeometryStatus", "WaxMold")
+            obj.GeometryStatus = "Geometric split only — engineering review required"
+            created.append(obj)
+        doc.recompute()
+    except Exception:
+        for obj in created:
+            doc.removeObject(obj.Name)
+        raise
+    return created, result["report"]
