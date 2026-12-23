@@ -2146,14 +2146,14 @@ class AnalyzePlanarMachiningAccessCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Machining access",
-                "Status: {}\\nFully accessible faces: {}\\nPartially accessible faces: {}\\nBlocked faces: {}\\nAccessible samples: {}/{}\\nShank-transition-blocked faces: {}\\nShank-blocked faces: {}\\nNeck-blocked faces: {}\\nHolder-blocked faces: {}\\nSkipped faces: {}\\n\\n".format(
+                "Status: {}\nFully accessible faces: {}\nPartially accessible faces: {}\nBlocked faces: {}\nAccessible samples: {}/{}\nShank-transition-blocked faces: {}\nShank-blocked faces: {}\nNeck-blocked faces: {}\nHolder-blocked faces: {}\nSkipped faces: {}\n\n".format(
                     result.AnalysisStatus, result.AccessibleFaceCount,
                     result.PartiallyAccessibleFaceCount, result.BlockedFaceCount,
                     result.AccessibleSampleCount, result.TestedSampleCount,
                     result.ShankTransitionBlockedFaceCount, result.ShankBlockedFaceCount,
                     result.NeckBlockedFaceCount,
                     result.HolderBlockedFaceCount, result.SkippedFaceCount) +
-                "\\n".join(result.Report))
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Machining access", str(exc))
 
@@ -2304,14 +2304,14 @@ class AnalyzePlanarMachiningDirectionsCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Direction comparison",
-                "Status: {}\\nCandidate directions: {}\\nAccessible face results: {}\\nBlocked face results: {}\\nShank-transition-blocked results: {}\\nShank-blocked results: {}\\nNeck-blocked results: {}\\nHolder-blocked results: {}\\n\\n".format(
+                "Status: {}\nCandidate directions: {}\nAccessible face results: {}\nBlocked face results: {}\nShank-transition-blocked results: {}\nShank-blocked results: {}\nNeck-blocked results: {}\nHolder-blocked results: {}\n\n".format(
                     result.AnalysisStatus, result.CandidateDirectionCount,
                     result.AccessibleFaceCountTotal, result.BlockedFaceCountTotal,
                     result.ShankTransitionBlockedFaceCountTotal,
                     result.ShankBlockedFaceCountTotal,
                     result.NeckBlockedFaceCountTotal,
                     result.HolderBlockedFaceCountTotal) +
-                "\\n".join(result.Report))
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Direction comparison", str(exc))
@@ -2435,13 +2435,13 @@ class AnalyzeHelicalFlutedCutterCommand:
             report = analyze_helical_fluted_cutter(App.ActiveDocument, cutter)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Cutter integrity",
-                "Status: {}\\n".format(report.AnalysisStatus) +
-                "Solids: {}\\n".format(report.SolidCount) +
-                "Blank volume: {:.3f} mm³\\n".format(report.BlankVolume.Value) +
-                "Actual volume: {:.3f} mm³\\n".format(report.ActualVolume.Value) +
-                "Removed volume: {:.3f} mm³ ({:.2f}%)\\n\\n".format(
+                "Status: {}\n".format(report.AnalysisStatus) +
+                "Solids: {}\n".format(report.SolidCount) +
+                "Blank volume: {:.3f} mm³\n".format(report.BlankVolume.Value) +
+                "Actual volume: {:.3f} mm³\n".format(report.ActualVolume.Value) +
+                "Removed volume: {:.3f} mm³ ({:.2f}%)\n\n".format(
                     report.RemovedVolume.Value, 100.0 * report.RemovedVolumeFraction) +
-                "\\n".join(report.Findings))
+                "\n".join(report.Findings))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Cutter integrity", str(exc))
 
@@ -2467,8 +2467,8 @@ class CreateConservativeToolEnvelopeCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Collision envelope",
-                "Created a separate conservative final-position envelope.\\n"
-                "Full cutter radius plus radial clearance is retained; flute valleys are ignored.\\n"
+                "Created a separate conservative final-position envelope.\n"
+                "Full cutter radius plus radial clearance is retained; flute valleys are ignored.\n"
                 "Shank, neck, holder, spindle and swept toolpath are not included.")
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Collision envelope", str(exc))
@@ -2495,8 +2495,8 @@ class CreateConservativeToolAssemblyEnvelopeCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Tool assembly envelope",
-                "Created a conservative final-position compound.\\n"
-                "Cutter, optional transition, shank, full-diameter neck and holder are included.\\n"
+                "Created a conservative final-position compound.\n"
+                "Cutter, optional transition, shank, full-diameter neck and holder are included.\n"
                 "Flute valleys and neck reliefs are filled. No spindle or swept toolpath is included.")
         except Exception as exc:
             QtGui.QMessageBox.warning(
@@ -2541,11 +2541,11 @@ class AnalyzeToolAssemblyApproachSweepCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Tool approach sweep",
-                "Status: {}\\n".format(result.AnalysisStatus) +
-                "Collisions: {}\\n".format(result.CollisionCount) +
-                "Clearance violations: {}\\n".format(result.ClearanceViolationCount) +
-                "Incomplete checks: {}\\n\\n".format(result.UnavailableCheckCount) +
-                "\\n".join(result.Report))
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Collisions: {}\n".format(result.CollisionCount) +
+                "Clearance violations: {}\n".format(result.ClearanceViolationCount) +
+                "Incomplete checks: {}\n\n".format(result.UnavailableCheckCount) +
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Tool approach sweep", str(exc))
@@ -2593,13 +2593,13 @@ class AnalyzeToolAssemblyPolylineFeedCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Polyline feed sweep",
-                "Status: {}\\n".format(result.AnalysisStatus) +
-                "Segments: {}\\n".format(result.SegmentCount) +
-                "Path length: {:.3f} mm\\n".format(result.PathLength.Value) +
-                "Collisions: {}\\n".format(result.CollisionCount) +
-                "Clearance violations: {}\\n".format(result.ClearanceViolationCount) +
-                "Incomplete checks: {}\\n\\n".format(result.UnavailableCheckCount) +
-                "\\n".join(result.Report))
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Segments: {}\n".format(result.SegmentCount) +
+                "Path length: {:.3f} mm\n".format(result.PathLength.Value) +
+                "Collisions: {}\n".format(result.CollisionCount) +
+                "Clearance violations: {}\n".format(result.ClearanceViolationCount) +
+                "Incomplete checks: {}\n\n".format(result.UnavailableCheckCount) +
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Polyline feed sweep", str(exc))
@@ -2776,10 +2776,10 @@ class AnalyzeCoreRemovalServiceabilityCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Core removal",
-                "Status: {}\\n".format(result.AnalysisStatus) +
-                "Blocked obstacles: {} / {}\\n\\n".format(
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Blocked obstacles: {} / {}\n\n".format(
                     result.BlockedObstacleCount, result.ObstacleCount) +
-                "\\n".join(result.Report))
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Core removal", str(exc))
 
@@ -2973,17 +2973,17 @@ class RunComprehensiveMachiningAssessmentCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Comprehensive machining",
-                "Status: {}\\n".format(result.AnalysisStatus) +
-                "Direction samples: {}\\n".format(result.DirectionSampleCount) +
-                "Successful directions: {}\\n".format(result.SuccessfulDirectionCount) +
-                "Best sampled axis: ({:.4f}, {:.4f}, {:.4f})\\n".format(
+                "Status: {}\n".format(result.AnalysisStatus) +
+                "Direction samples: {}\n".format(result.DirectionSampleCount) +
+                "Successful directions: {}\n".format(result.SuccessfulDirectionCount) +
+                "Best sampled axis: ({:.4f}, {:.4f}, {:.4f})\n".format(
                     result.BestSampledDirection.x, result.BestSampledDirection.y,
                     result.BestSampledDirection.z) +
-                "Cylindrical features: {}\\n".format(result.CylindricalFeatureCount) +
-                "Narrow-gap candidates: {}\\n".format(result.NarrowGapCandidateCount) +
-                "Internal-radius candidates: {}\\n\\n".format(
+                "Cylindrical features: {}\n".format(result.CylindricalFeatureCount) +
+                "Narrow-gap candidates: {}\n".format(result.NarrowGapCandidateCount) +
+                "Internal-radius candidates: {}\n\n".format(
                     result.InternalRadiusCandidateCount) +
-                "\\n".join(result.Report))
+                "\n".join(result.Report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Comprehensive machining", str(exc))
@@ -3126,7 +3126,7 @@ class CreateCAMToolDefinitionCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Tool library",
-                "Tool definition created: {}\\nAll dimensions are user-entered; no vendor specification was assumed.".format(
+                "Tool definition created: {}\nAll dimensions are user-entered; no vendor specification was assumed.".format(
                     tool.Label))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Tool library", str(exc))
@@ -3221,21 +3221,21 @@ class BuildIntegratedCAMPlanCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Integrated CAM",
-                "Status: {}\\nAxis strategy: {}\\nSelected tools: {}\\nGenerated paths: {}\\nPath points: {}\\nSweep segments: {}\\nTap paths: {}\\n".format(
+                "Status: {}\nAxis strategy: {}\nSelected tools: {}\nGenerated paths: {}\nPath points: {}\nSweep segments: {}\nTap paths: {}\n".format(
                     result.AnalysisStatus, result.AxisMode,
                     result.SelectedToolCount, result.GeneratedPathCount,
                     result.GeneratedPointCount, result.CutterSweepSegmentCount,
                     result.TappingPathCount) +
-                "Tool assembly checks: {}\\n".format(result.ToolAssemblyCollisionReport.AnalysisStatus) +
-                "Inaccessible planar faces: {}\\n".format(result.InaccessibleFaceCount) +
-                "Unclassified faces: {}\\n".format(result.UnclassifiedFaceCount) +
-                "Inter-path travel reduction: {:.3f} mm\\n".format(
+                "Tool assembly checks: {}\n".format(result.ToolAssemblyCollisionReport.AnalysisStatus) +
+                "Inaccessible planar faces: {}\n".format(result.InaccessibleFaceCount) +
+                "Unclassified faces: {}\n".format(result.UnclassifiedFaceCount) +
+                "Inter-path travel reduction: {:.3f} mm\n".format(
                     result.PathOptimizationReport.TravelReduction.Value) +
-                "Remaining stock volume: {}\\n".format(
+                "Remaining stock volume: {}\n".format(
                     result.RemainingStockReport.RemainingVolume.Value
                     if result.RemainingStockReport else "not calculated — no stock selected") +
-                "\\n".join(result.OperationRecommendations) +
-                "\\n\\nLimitations:\\n" + "\\n".join(result.ScopeLimitations))
+                "\n".join(result.OperationRecommendations) +
+                "\n\nLimitations:\n" + "\n".join(result.ScopeLimitations))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Integrated CAM", str(exc))
 
@@ -3322,12 +3322,12 @@ class CreateMultiPieceMoldBodyCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Multi-piece body",
-                "Stock geometry: {}\\n"
-                "Stock bounding box (X/Y/Z): {:.3f} / {:.3f} / {:.3f} mm\\n"
-                "Stock volume: {:.3f} mm^3\\n"
-                "Generated main mold-body pieces: {}\\n"
-                "Selected parting planes: {}\\n"
-                "Effective stock splits: {}\\n\\n"
+                "Stock geometry: {}\n"
+                "Stock bounding box (X/Y/Z): {:.3f} / {:.3f} / {:.3f} mm\n"
+                "Stock volume: {:.3f} mm^3\n"
+                "Generated main mold-body pieces: {}\n"
+                "Selected parting planes: {}\n"
+                "Effective stock splits: {}\n\n"
                 "This is a planar partition prototype. Inspect piece connectivity, "
                 "parting interfaces, cavity continuity, clearances and opening "
                 "sequence before manufacturing.".format(
@@ -3380,7 +3380,7 @@ class CreateManualPartingPlaneFromFaceCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Manual parting",
-                "Manual planar parting proposal created from {}.\\n"
+                "Manual planar parting proposal created from {}.\n"
                 "Select the pattern and this proposal (plus any other proposals) "
                 "to generate a multi-piece main mold body. The selected face "
                 "defines a plane; it does not yet create a curved split surface."
@@ -3439,7 +3439,7 @@ class RankAutomaticPartingCandidatesCommand:
             ]
             QtGui.QMessageBox.information(
                 None, "WaxMold — Automatic parting candidates",
-                "\\n".join(lines))
+                "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Automatic parting", str(exc))
@@ -3481,11 +3481,11 @@ class SplitPatternByPartingPlaneCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Pattern split",
-                "Created two geometric pattern regions.\\n"
-                "Original volume: {:.6g} mm³\\n"
-                "A-side volume: {:.6g} mm³\\n"
-                "B-side volume: {:.6g} mm³\\n"
-                "Volume conservation error: {:.6g} mm³\\n\\n"
+                "Created two geometric pattern regions.\n"
+                "Original volume: {:.6g} mm³\n"
+                "A-side volume: {:.6g} mm³\n"
+                "B-side volume: {:.6g} mm³\n"
+                "Volume conservation error: {:.6g} mm³\n\n"
                 "This is a geometric plane split only; inspect shutoffs, "
                 "parting interfaces, draft, opening motion and manufacturability."
                 .format(report["original_volume"], report["lower_volume"],
@@ -3640,7 +3640,7 @@ class AnalyzeMoldTranslationMotionCommand:
                         else "{:.6f} mm".format(entry["minimum_sampled_distance"])))
             lines.extend(["", result["assessment"]])
             QtGui.QMessageBox.information(
-                None, "WaxMold — Opening motion analysis", "\\n".join(lines))
+                None, "WaxMold — Opening motion analysis", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Opening motion analysis", str(exc))
@@ -4098,7 +4098,7 @@ class AnalyzeSliderBushingSupportRigidityCommand:
                 result["limitations"],
             ]
             QtGui.QMessageBox.information(
-                None, "WaxMold — 6-DOF support rigidity", "\\n".join(report))
+                None, "WaxMold — 6-DOF support rigidity", "\n".join(report))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — 6-DOF support rigidity", str(exc))
@@ -5218,8 +5218,8 @@ class VisualizeMeshDefectsCommand:
             Gui.Selection.addSelection(group)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Mesh defects",
-                "Created {} selectable defect objects.\\n"
-                "Source mesh was not modified.\\n"
+                "Created {} selectable defect objects.\n"
+                "Source mesh was not modified.\n"
                 "Select a highlighted element to inspect its stored tag, "
                 "reasons and quality metrics.".format(len(objects)))
         except Exception as exc:
