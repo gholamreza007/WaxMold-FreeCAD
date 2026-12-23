@@ -4119,8 +4119,6 @@ class AnalyzeMoldMechanismSequenceMotionCommand:
                 if not accepted:
                     return
                 stage_durations.append(duration)
-            if any(not path for path in stage_paths):
-                raise ValueError("A stage without motion paths is not yet supported by this GUI workflow.")
             clearance, accepted = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Required clearance",
                 "Required clearance between every pair of mold components (mm):",
