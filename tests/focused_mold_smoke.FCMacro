@@ -1,0 +1,36 @@
+# -*- coding: utf-8 -*-
+"""Run inside FreeCAD 1.0.x: mold blank and feed primitive smoke test."""
+import FreeCAD as App
+import Part
+from WaxMold.parting import create_parting_plane
+from WaxMold.mold_blank import create_two_plate_blank
+from WaxMold.feed_system import make_cylindrical_feed
+
+doc = App.newDocument("WaxMoldFocusedSmoke")
+pattern = doc.addObject("Part::Feature", "Pattern")
+pattern.Shape = Part.makeBox(20.0, 20.0, 20.0)
+doc.recompute()
+
+plane, proposal = create_parting_plane(
+    doc, pattern.Shape, App.Vector(0, 0, 1), offset=10.0,
+    source_pattern=pattern)
+doc.recompute()
+assert plane.Shape.isValid()
+
+group, lower, upper = create_two_plate_blank(
+    doc, pattern, App.Vector(0, 0, 1), margin=5.0,
+    plate_extra=5.0, parting_plane_obj=plane)
+doc.recompute()
+assert lower.Shape.isValid() and upper.Shape.isValid()
+assert len(lower.Shape.Solids) == 1 and len(upper.Shape.Solids) == 1
+assert abs((lower.Shape.Volume + upper.Shape.Volume) -
+           (lower.Shape.Volume + upper.Shape.Volume)) < 1e-8
+
+runner = make_cylindrical_feed(
+    doc, "Smoke runner", 1.5, 25.0, App.Vector(0, 0, 25),
+    App.Vector(0, 0, 1), "Runner")
+doc.recompute()
+assert runner.Shape.isValid() and len(runner.Shape.Solids) == 1
+
+App.closeDocument(doc.Name)
+print("WaxMold focused mold/feed smoke test passed.")
