@@ -1,0 +1,37 @@
+"""Static guardrails for the intentionally focused workbench entry points."""
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class ActiveScopeTests(unittest.TestCase):
+    def test_workbench_loads_only_focused_command_module(self):
+        source = (ROOT / "Mod/WaxMold/InitGui.py").read_text(encoding="utf-8")
+        self.assertIn("from WaxMold import FocusedCommands", source)
+        self.assertNotIn("from WaxMold import Commands", source)
+
+    def test_only_mold_feed_vent_menus_are_registered(self):
+        source = (ROOT / "Mod/WaxMold/InitGui.py").read_text(encoding="utf-8")
+        for expected in ("Pattern & Parting", "Mold Construction", "Feed & Air Vent"):
+            self.assertIn(expected, source)
+        for excluded in ("Machining & CAM", "Slider Engineering", "Mesh Quality", "Thermal Analysis"):
+            self.assertNotIn(excluded, source)
+
+    def test_focused_command_surface_contains_required_workflows(self):
+        source = (ROOT / "Mod/WaxMold/WaxMold/FocusedCommands.py").read_text(encoding="utf-8")
+        for expected in (
+            "WaxMold_CreateTwoHalfMold",
+            "WaxMold_CreateMultiPieceMold",
+            "WaxMold_RankPartingCandidates",
+            "WaxMold_ScreenUndercuts",
+            "WaxMold_CreateFeedPrimitive",
+            "WaxMold_ExportSTEP",
+            '"Vent"',
+        ):
+            self.assertIn(expected, source)
+
+
+if __name__ == "__main__":
+    unittest.main()
