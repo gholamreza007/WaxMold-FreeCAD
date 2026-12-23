@@ -4243,6 +4243,8 @@ class AnalyzePartEjectionPathCommand:
                 ("AnalysisStatus", "App::PropertyString", result["status"]),
                 ("PartObject", "App::PropertyString", result["part_id"]),
                 ("StrokeMM", "App::PropertyFloat", result["stroke_mm"]),
+                ("SuggestedStrokeMM", "App::PropertyFloat",
+                 result["stroke_estimate"]["suggested_stroke_mm"]),
                 ("DurationSeconds", "App::PropertyFloat", result["duration_seconds"]),
                 ("RequiredClearanceMM", "App::PropertyFloat", clearance),
                 ("GeometryEvaluations", "App::PropertyInteger",
