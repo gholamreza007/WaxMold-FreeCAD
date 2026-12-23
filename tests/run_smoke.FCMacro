@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence
 
 
 def face_normal_z(face):
@@ -1259,6 +1259,38 @@ try:
           timed_collision["sample_count"] >= 11 and
           timed_collision["total_duration_seconds"] == 2.0,
           "Synchronized timed paths must detect a collision at a shared timestamp")
+
+    mechanism_plan = plan_mold_mechanism_sequence([
+        {"id": "fixed", "label": "Fixed half", "kind": "fixed_plate", "requires": []},
+        {"id": "moving", "label": "Moving half", "kind": "moving_platen", "requires": ["fixed"]},
+        {"id": "slider", "label": "Side slider", "kind": "slider", "requires": ["moving"]},
+        {"id": "ejector", "label": "Ejector", "kind": "ejector", "requires": ["moving"]},
+        {"id": "core", "label": "Pull core", "kind": "core", "requires": ["slider"]}
+    ])
+    check(mechanism_plan["status"] == "dependency-order-valid" and
+          mechanism_plan["stage_count"] == 4 and
+          [item["id"] for item in mechanism_plan["stages"][2]["components"]] ==
+          ["slider", "ejector"],
+          "Mechanism dependency planner should group independent mechanisms into deterministic stages")
+
+    missing_dependency_rejected = False
+    try:
+        plan_mold_mechanism_sequence([
+            {"id": "slider", "requires": ["missing"]}])
+    except ValueError:
+        missing_dependency_rejected = True
+    check(missing_dependency_rejected,
+          "Mechanism planner must reject missing prerequisite identifiers")
+
+    dependency_cycle_rejected = False
+    try:
+        plan_mold_mechanism_sequence([
+            {"id": "plate", "requires": ["slider"]},
+            {"id": "slider", "requires": ["plate"]}])
+    except ValueError:
+        dependency_cycle_rejected = True
+    check(dependency_cycle_rejected,
+          "Mechanism planner must reject cyclic opening dependencies")
 
     timed_rotation = analyze_time_synchronized_multiaxis_paths(
         [("timed_a", "Timed A", timed_a), ("timed_b", "Timed B", timed_b)],
