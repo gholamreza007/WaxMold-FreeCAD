@@ -416,6 +416,15 @@ try:
           "Boolean-matched" in insert_blank.GeometryRole,
           "Insert blank should retain sizing, alignment and geometry provenance")
 
+    insert_guide_group, insert_guide_rods = create_slider_guide_rods(
+        doc, insert_blank, guide_diameter=2.0, lateral_margin=1.0,
+        engagement_length=10.0)
+    check(len(insert_guide_rods) == 2 and
+          all(rod.Shape.isValid() and rod.CoreInsert == insert_blank
+              for rod in insert_guide_rods) and
+          insert_guide_group.CoreInsert == insert_blank and
+          insert_guide_group.GuideAxis.dot(insert_blank.TravelDirection) > 0.999999,
+          "Boolean-matched insert blank should directly support linked slider guide-rod layout")
     reversed_insert_direction_rejected = False
     try:
         create_side_action_insert_blank(
