@@ -98,7 +98,7 @@ def screen_shape_air_traps(doc, source_object, air_rise_direction=(0, 0, 1),
         except Exception:
             normal = face.normalAt(0.0, 0.0)
         if str(getattr(face, "Orientation", "Forward")) == "Reversed":
-            normal = normal.negative()
+            normal = normal * -1.0
         samples.append({"face_index": index,
                         "point": (center.x, center.y, center.z),
                         "normal": (normal.x, normal.y, normal.z),
