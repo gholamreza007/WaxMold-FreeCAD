@@ -4029,7 +4029,7 @@ class PlanMechanismDependencySequenceCommand:
             lines.extend(["", result["method"],
                           "Persistent report: {}".format(group.Label)])
             QtGui.QMessageBox.information(
-                None, "WaxMold — Mechanism dependency sequence", "\\n".join(lines))
+                None, "WaxMold — Mechanism dependency sequence", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Mechanism dependency sequence", str(exc))
