@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion
 
 
 def face_normal_z(face):
@@ -1291,6 +1291,50 @@ try:
         dependency_cycle_rejected = True
     check(dependency_cycle_rejected,
           "Mechanism planner must reject cyclic opening dependencies")
+
+    sequence_shapes = [
+        ("fixed_plate", "Fixed plate", Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))),
+        ("moving_slider", "Moving slider", Part.makeBox(1.0, 1.0, 1.0, App.Vector(5, 0, 0)))
+    ]
+    sequence_plan = plan_mold_mechanism_sequence([
+        {"id": "fixed_plate", "label": "Fixed plate", "kind": "fixed_plate",
+         "requires": []},
+        {"id": "moving_slider", "label": "Moving slider", "kind": "slider",
+         "requires": ["fixed_plate"]}
+    ])
+    sequence_clear = analyze_mold_mechanism_sequence_motion(
+        sequence_shapes, sequence_plan,
+        [{}, {"moving_slider": [
+            {"type": "translation", "vector": (1, 0, 0), "duration": 1.0}]},
+         ],
+        stage_durations=[1.0, 1.0], required_clearance=0.5,
+        max_phase_step=0.25)
+    check(sequence_clear["status"] ==
+          "all-stages-continuous-clearance-certified" and
+          sequence_clear["analyzed_stage_count"] == 2 and
+          sequence_clear["total_geometry_evaluations"] > 0,
+          "Whole-mold sequence analysis should validate stationary prerequisite and moving stages")
+
+    sequence_collision = analyze_mold_mechanism_sequence_motion(
+        sequence_shapes, sequence_plan,
+        [{}, {"moving_slider": [
+            {"type": "translation", "vector": (-5, 0, 0), "duration": 1.0}]},
+         ],
+        stage_durations=[1.0, 1.0], required_clearance=0.0,
+        max_phase_step=0.5)
+    check(sequence_collision["status"] == "collision-at-sample" and
+          sequence_collision["analyzed_stage_count"] == 2,
+          "Whole-mold sequence analysis must detect collisions during an ordered stage")
+
+    bad_stage_count_rejected = False
+    try:
+        analyze_mold_mechanism_sequence_motion(
+            sequence_shapes, sequence_plan, [{}], stage_durations=[1.0])
+    except ValueError:
+        bad_stage_count_rejected = True
+    check(bad_stage_count_rejected,
+          "Whole-mold sequence analysis must reject missing stage motion definitions")
+
 
     timed_rotation = analyze_time_synchronized_multiaxis_paths(
         [("timed_a", "Timed A", timed_a), ("timed_b", "Timed B", timed_b)],
