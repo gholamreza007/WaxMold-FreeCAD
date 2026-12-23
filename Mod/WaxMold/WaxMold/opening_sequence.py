@@ -167,8 +167,11 @@ def analyze_part_ejection_path(components, part_id, ejection_direction, stroke,
     center = App.Vector(bounds.Center)
     start_projection = center.dot(direction)
     end_center = center + direction * stroke
+    stroke_estimate = estimate_part_ejection_stroke(
+        list(component_map.values()), part_id, direction, required_clearance)
     return {
         "status": analysis["status"],
+        "stroke_estimate": stroke_estimate,
         "part_id": part_id,
         "obstacle_ids": [identifier for identifier in component_map if identifier != part_id],
         "ejection_direction_unit": (direction.x, direction.y, direction.z),
