@@ -93,6 +93,7 @@ The existing workbench is an early-development geometry and planning baseline. E
 
 
 ## Implementation status snapshot
+- Planar pattern split: added an OpenCascade half-space B-rep split service for one-solid patterns, with world-coordinate restoration, per-side topology counts, volume-conservation checks, linked FreeCAD result objects, and a GUI command operating on a selected pattern plus its parting-plane proposal. This is a geometric plane split only; it does not solve curved parting surfaces, shutoffs, draft, demolding, or mold manufacturability. FreeCAD runtime validation remains pending.
 
 - Wax feed hydraulics: added a steady 1-D Newtonian laminar pressure-flow screening solver for connected sprue/runner/gate networks, including junction pressure solution, branch flow balance, Reynolds validity flagging, Newtonian temperature curves and damped apparent-viscosity/shear coupling inside supplied data bounds. This does not replace transient 3-D wax injection CAE.
 - Wax feed thermal transport: added steady 1-D enthalpy transport over the signed hydraulic network, including adaptive axial RK4 integration, latent-heat-aware enthalpy inversion, mass-weighted junction mixing and global energy-rate balance. It assumes a fully filled network and does not model moving fronts, mold conjugate heat transfer or freeze-off blockage.
