@@ -249,6 +249,42 @@ class FeedNetwork:
                 raise ValueError("Centerline end does not coincide with end node.")
         return True
 
+    def validate_flow_topology(self, require_sprue_gate=True):
+        """Validate directed reachability from Sprue inlets to Gate outlets."""
+        if not self.segments:
+            raise ValueError("Feed network contains no segments.")
+        incoming = {node_id: [] for node_id in self.nodes}
+        outgoing = {node_id: [] for node_id in self.nodes}
+        sprues = [segment for segment in self.segments.values()
+                  if segment.component_type == FeedComponentType.SPRUE]
+        gates = [segment for segment in self.segments.values()
+                 if segment.component_type == FeedComponentType.GATE]
+        if require_sprue_gate and (not sprues or not gates):
+            raise ValueError("Feed topology requires at least one Sprue and one Gate.")
+        for segment in self.segments.values():
+            outgoing[segment.start_node_id].append(segment)
+            incoming[segment.end_node_id].append(segment)
+        roots = {segment.start_node_id for segment in sprues}
+        if any(incoming[node_id] for node_id in roots):
+            raise ValueError("A Sprue inlet cannot have an upstream feed segment.")
+        reached = set(roots)
+        pending = list(roots)
+        while pending:
+            node_id = pending.pop()
+            for segment in outgoing[node_id]:
+                if segment.end_node_id not in reached:
+                    reached.add(segment.end_node_id)
+                    pending.append(segment.end_node_id)
+        unreachable = sorted(set(self.nodes)-reached)
+        if unreachable:
+            raise ValueError("Nodes are not directionally reachable from a Sprue inlet: " + ", ".join(unreachable))
+        for gate in gates:
+            if gate.end_node_id not in self.nodes or outgoing[gate.end_node_id]:
+                raise ValueError("Each Gate must terminate at a cavity/outlet node with no downstream feed segment.")
+        return {"sprue_inlet_node_ids": sorted(roots),
+                "gate_outlet_node_ids": sorted(gate.end_node_id for gate in gates),
+                "reachable_node_count": len(reached)}
+
     def add_node(self, node):
         if node.node_id in self.nodes:
             raise ValueError("Feed node ID already exists.")
