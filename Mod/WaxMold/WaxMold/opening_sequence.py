@@ -393,17 +393,29 @@ def analyze_synchronized_motion_paths(components, motion_paths,
     if not math.isfinite(volume_tol) or volume_tol < 0.0:
         raise ValueError("Volume tolerance must be finite and non-negative.")
 
+    if not hasattr(motion_paths, "get"):
+        raise ValueError("Motion paths must be supplied as a mapping keyed by component identifier.")
+
     prepared = []
     seen = set()
-    for unique_id, label, shape in items:
+    for component_index, component in enumerate(items, 1):
+        if not isinstance(component, (tuple, list)) or len(component) != 3:
+            raise ValueError("Component {} must be a (unique_id, label, shape) tuple.".format(component_index))
+        unique_id, label, shape = component
         if not unique_id or unique_id in seen:
             raise ValueError("Every moving component needs a unique non-empty identifier.")
         seen.add(unique_id)
         _validate_component_shape(shape, label)
         if unique_id not in motion_paths:
             raise ValueError("No synchronized motion path was supplied for {}.".format(label))
-        vectors = [_as_vector(value, "{} path segment".format(label))
-                   for value in motion_paths[unique_id]]
+        raw_path = motion_paths[unique_id]
+        if isinstance(raw_path, (str, bytes)):
+            raise ValueError("{} path must be a sequence of 3D vectors, not text.".format(label))
+        try:
+            vectors = [_as_vector(value, "{} path segment {}".format(label, index))
+                       for index, value in enumerate(raw_path, 1)]
+        except TypeError:
+            raise ValueError("{} path must be an iterable of 3D vectors.".format(label))
         if not vectors:
             raise ValueError("{} must have at least one motion segment.".format(label))
         offsets = [App.Vector(0, 0, 0)]
@@ -421,6 +433,11 @@ def analyze_synchronized_motion_paths(components, motion_paths,
         if phase >= 1.0:
             return item["offsets"][-1]
         return item["offsets"][index] + item["vectors"][index] * fraction
+
+    unknown_path_ids = set(motion_paths.keys()) - seen
+    if unknown_path_ids:
+        raise ValueError("Motion paths contain unknown component identifiers: {}.".format(
+            ", ".join(sorted(str(value) for value in unknown_path_ids))))
 
     pair_reports = []
     for first_index, first in enumerate(prepared):
