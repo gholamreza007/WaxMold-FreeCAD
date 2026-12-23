@@ -28,7 +28,7 @@ from WaxMold.undercut_analysis import (
     analyze_undercuts, create_undercut_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
     propose_side_action_directions, measure_region_vertex_span)
-from WaxMold.parting import create_parting_plane, find_silhouette_edge_candidates, create_silhouette_candidates
+from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,\n                             create_silhouette_candidates, split_pattern_by_parting_plane,\n                             create_pattern_split_objects)
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.multi_piece_mold import (_make_stock_local, _orient_stock_to_world)
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
@@ -93,6 +93,29 @@ try:
     pattern = doc.addObject("Part::Feature", "TestPattern")
     pattern.Shape = Part.makeBox(20, 12, 8, App.Vector(-10, -6, 0))
     doc.recompute()
+
+    split_result = split_pattern_by_parting_plane(
+        pattern.Shape, App.Vector(0, 0, 4), App.Vector(0, 0, 1))
+    check(split_result["report"]["status"] == "geometric_split_passed" and
+          abs(split_result["report"]["lower_volume"] - 960.0) < 1e-6 and
+          abs(split_result["report"]["upper_volume"] - 960.0) < 1e-6,
+          "Planar B-rep split should bisect a rectangular pattern and conserve volume")
+    check(len(split_result["lower"].Solids) == 1 and
+          len(split_result["upper"].Solids) == 1 and
+          split_result["report"]["volume_error"] < 1e-7,
+          "Split regions should remain valid single solids with negligible volume error")
+    oblique_split = split_pattern_by_parting_plane(
+        pattern.Shape, App.Vector(0, 0, 4), App.Vector(1, 1, 1))
+    check(oblique_split["report"]["lower_volume"] > 0.0 and
+          oblique_split["report"]["upper_volume"] > 0.0 and
+          oblique_split["report"]["volume_error"] < 1e-7,
+          "Oblique planar split should preserve both sides and conserve volume")
+    split_objects, split_report = create_pattern_split_objects(
+        doc, pattern, App.Vector(0, 0, 4), App.Vector(0, 0, 1))
+    check(len(split_objects) == 2 and
+          all(obj.SourcePattern == pattern for obj in split_objects) and
+          split_report["status"] == "geometric_split_passed",
+          "FreeCAD split objects should preserve source links and split evidence")
 
     stock_bounds = (-30.0, 30.0, -20.0, 20.0, -10.0, 50.0)
     rectangular_stock = _make_stock_local("rectangular", stock_bounds)
