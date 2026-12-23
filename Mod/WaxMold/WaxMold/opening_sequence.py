@@ -1321,7 +1321,8 @@ def plan_mold_mechanism_sequence(components, dependencies=None):
 
 
 def plan_side_action_release_sequence(undercut_result, side_actions,
-                                     ejection_action=None):
+                                     ejection_action=None,
+                                     stationary_components=None):
     """Build an explicit dependency plan linking candidate undercuts to actions.
 
     Each side action maps one or more candidate face indices to a mechanism
@@ -1392,6 +1393,29 @@ def plan_side_action_release_sequence(undercut_result, side_actions,
     if missing:
         raise ValueError("Candidate faces are not assigned to a side action: {}.".format(
             ", ".join(str(value) for value in missing)))
+    if stationary_components is not None:
+        if isinstance(stationary_components, (str, bytes)):
+            raise ValueError("Stationary components must be a sequence of mappings.")
+        try:
+            fixed_items = list(stationary_components)
+        except TypeError:
+            raise ValueError("Stationary components must be iterable.")
+        for index, fixed in enumerate(fixed_items, 1):
+            if not hasattr(fixed, "get"):
+                raise ValueError("Stationary component {} must be a mapping.".format(index))
+            identifier = str(fixed.get("id", "")).strip()
+            if not identifier or identifier in action_ids:
+                raise ValueError("Stationary component ids must be unique and not overlap action ids.")
+            action_ids.add(identifier)
+            requires = fixed.get("requires", [])
+            if isinstance(requires, (str, bytes)):
+                raise ValueError("Stationary component prerequisites must be a list.")
+            definitions.append({
+                "id": identifier,
+                "label": str(fixed.get("label", identifier)),
+                "kind": str(fixed.get("kind", "fixed_component")),
+                "requires": list(requires),
+            })
     ejection_id = None
     if ejection_action is not None:
         if not hasattr(ejection_action, "get"):
