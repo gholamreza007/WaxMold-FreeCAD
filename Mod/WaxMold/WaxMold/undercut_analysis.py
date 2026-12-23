@@ -552,7 +552,8 @@ def propose_side_action_directions(shape, regions, pull_direction,
 
 def create_side_action_insert_blank(doc, source_obj, region, travel_direction,
                                    lateral_padding=3.0, insert_depth=15.0,
-                                   backing_thickness=12.0, samples_per_axis=11,
+                                   backing_thickness=12.0, travel=15.0,
+                                   samples_per_axis=11,
                                    volume_tolerance=1e-7):
     """Create a rough slider-insert stock with a Boolean-matched pattern pocket.
 
@@ -579,14 +580,14 @@ def create_side_action_insert_blank(doc, source_obj, region, travel_direction,
     if not all(math.isfinite(value) for value in (axis.x, axis.y, axis.z)) or axis.Length <= 1e-9:
         raise ValueError("Travel direction must be finite and non-zero.")
     axis.normalize()
-    padding, depth, backing = (float(lateral_padding), float(insert_depth),
-                               float(backing_thickness))
+    padding, depth, backing, stroke = (float(lateral_padding), float(insert_depth),
+                                       float(backing_thickness), float(travel))
     divisions = int(samples_per_axis)
     tolerance = float(volume_tolerance)
-    if not all(math.isfinite(value) for value in (padding, depth, backing, tolerance)):
+    if not all(math.isfinite(value) for value in (padding, depth, backing, stroke, tolerance)):
         raise ValueError("Stock dimensions and volume tolerance must be finite.")
-    if padding <= 0.0 or depth <= 0.0 or backing <= 0.0 or tolerance < 0.0:
-        raise ValueError("Padding, insert depth and backing thickness must be positive; tolerance cannot be negative.")
+    if padding <= 0.0 or depth <= 0.0 or backing <= 0.0 or stroke <= 0.0 or tolerance < 0.0:
+        raise ValueError("Padding, insert depth, backing thickness and travel must be positive; tolerance cannot be negative.")
     if divisions < 2 or divisions > 50:
         raise ValueError("Samples per parameter axis must be between 2 and 50.")
 
@@ -655,6 +656,7 @@ def create_side_action_insert_blank(doc, source_obj, region, travel_direction,
         ("RegionId", "App::PropertyInteger", int(region.get("region_id", indices[0]))),
         ("CandidateFaceIndices", "App::PropertyString", ", ".join(str(i) for i in indices)),
         ("TravelDirection", "App::PropertyVector", axis),
+        ("Travel", "App::PropertyLength", stroke),
         ("LateralPaddingMM", "App::PropertyLength", padding),
         ("InsertDepthMM", "App::PropertyLength", depth),
         ("BackingThicknessMM", "App::PropertyLength", backing),
