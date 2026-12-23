@@ -1433,6 +1433,47 @@ def plan_side_action_release_sequence(undercut_result, side_actions,
                    "after all listed side actions, but this ordering is not a motion "
                    "clearance or physical demolding certificate.")
     }
+
+def analyze_side_action_release_motion(components, release_plan,
+                                      stage_motion_paths, stage_durations=None,
+                                      required_clearance=0.0,
+                                      volume_tolerance=1e-7,
+                                      max_phase_step=0.02, max_samples=2001,
+                                      max_subdivision_depth=12,
+                                      min_phase_interval=1e-5):
+    """Validate a planned side-action release order against the full mold.
+
+    The release plan must come from `plan_side_action_release_sequence`. Motion
+    paths are supplied per dependency stage using the same schema as
+    `analyze_mold_mechanism_sequence_motion`; all non-moving mold components
+    remain obstacles. This wrapper does not infer trajectories from face IDs.
+    """
+    if not hasattr(release_plan, "get"):
+        raise ValueError("A side-action release plan mapping is required.")
+    if release_plan.get("status") != "release-order-planned":
+        raise ValueError("Release plan must contain a valid side-action sequence.")
+    sequence_plan = release_plan.get("sequence_plan")
+    if not hasattr(sequence_plan, "get") or not sequence_plan.get("stages"):
+        raise ValueError("Release plan does not contain dependency stages.")
+    result = analyze_mold_mechanism_sequence_motion(
+        components, sequence_plan, stage_motion_paths,
+        stage_durations=stage_durations,
+        required_clearance=required_clearance,
+        volume_tolerance=volume_tolerance,
+        max_phase_step=max_phase_step, max_samples=max_samples,
+        max_subdivision_depth=max_subdivision_depth,
+        min_phase_interval=min_phase_interval)
+    result["release_plan_status"] = release_plan["status"]
+    result["candidate_face_count"] = release_plan.get("candidate_face_count", 0)
+    result["side_action_face_map"] = release_plan.get("side_action_face_map", [])
+    result["blocked_from_both_directions_faces"] = release_plan.get(
+        "blocked_from_both_directions_faces", [])
+    result["blocked_faces_require_manual_review"] = release_plan.get(
+        "blocked_faces_require_manual_review", False)
+    result["method"] += (" The stage order originated from an explicit undercut-face "
+                         "to side-action mapping; face visibility did not generate "
+                         "or validate the supplied motion paths.")
+    return result
 def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
                                            stage_motion_paths,
                                            stage_durations=None,
