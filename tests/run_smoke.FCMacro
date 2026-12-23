@@ -29,7 +29,7 @@ from WaxMold.undercut_analysis import (
     group_adjacent_candidate_faces, create_undercut_region_objects,
     propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
-                             create_silhouette_candidates, split_pattern_by_parting_plane,
+                             create_silhouette_candidates, analyze_planar_parting_interface, split_pattern_by_parting_plane,
                              create_pattern_split_objects)
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.multi_piece_mold import (_make_stock_local, _orient_stock_to_world)
@@ -106,6 +106,27 @@ try:
           len(split_result["upper"].Solids) == 1 and
           split_result["report"]["volume_error"] < 1e-7,
           "Split regions should remain valid single solids with negligible volume error")
+    interface_report = split_result["report"]["interface"]
+    check(interface_report["status"] == "section_measured" and
+          interface_report["edge_count"] >= 4 and
+          abs(interface_report["total_section_length"] - 64.0) < 1e-5,
+          "Rectangular parting contour should report its exact perimeter")
+    check(not split_result["report"]["disconnected_region_warning"],
+          "A simple bisected box should produce one connected solid per half")
+    direct_interface = analyze_planar_parting_interface(
+        pattern.Shape, App.Vector(0, 0, 4), App.Vector(0, 0, 1))
+    check(direct_interface["wire_count"] >= 1 and
+          direct_interface["closed_wire_count"] == 1 and
+          direct_interface["open_wire_count"] == 0,
+          "Closed rectangular parting contour should be recognized as a closed wire")
+    try:
+        split_pattern_by_parting_plane(
+            pattern.Shape, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
+        boundary_rejected = False
+    except ValueError:
+        boundary_rejected = True
+    check(boundary_rejected,
+          "A plane coincident with an extreme pattern face must be rejected")
     oblique_split = split_pattern_by_parting_plane(
         pattern.Shape, App.Vector(0, 0, 4), App.Vector(1, 1, 1))
     check(oblique_split["report"]["lower_volume"] > 0.0 and
