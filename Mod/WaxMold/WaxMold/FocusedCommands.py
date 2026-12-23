@@ -55,7 +55,8 @@ def _number(label, default, minimum=0.001, maximum=1e9, decimals=3):
 
 
 def _report(title, lines):
-    QtGui.QMessageBox.information(None, title, "\n".join(lines))
+    QtGui.QMessageBox.information(None, title, "
+".join(lines))
 
 
 class _Command:
@@ -303,7 +304,8 @@ class CreateVentGroove(_Command):
             _report("WaxMold — Vent groove", ["Created: {}".format(obj.Label), "Removed volume: {:.6f} mm³".format(float(obj.RemovedVolume.Value)), "Outlet edge distance: {:.4f} mm".format(float(obj.OutletEdgeDistance.Value)), "Source mold was not modified.", "This geometric check does not prove air evacuation or process adequacy."])
         self._run(run)
 
-\nclass ScreenLikelyAirTraps(_Command):
+
+class ScreenLikelyAirTraps(_Command):
     def GetResources(self):
         return {"MenuText": "Screen Likely Air-Trap High Points", "ToolTip": "Rank upward-facing high-point faces as vent-location screening candidates", "Pixmap": os.path.join(_ROOT, "undercut-rays.svg")}
     def IsActive(self):
