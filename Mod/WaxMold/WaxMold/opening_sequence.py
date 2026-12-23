@@ -1051,3 +1051,108 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
                        "This bound assumes the specified piecewise linear or trapezoidal rest-to-rest rigid motions and "
                        "fixed-axis rotations; actuator lag, flexible bodies, "
                        "contact dynamics and machine interlocks are not modeled.")}
+
+
+def plan_mold_mechanism_sequence(components, dependencies=None):
+    """Build deterministic parallel opening stages from mechanism dependencies.
+
+    Each component is a mapping with id, optional label/kind and optional
+    requires list. The optional dependencies mapping can add prerequisite IDs.
+    Edges point from prerequisite to dependent component.
+    """
+    if isinstance(components, (str, bytes)):
+        raise ValueError("Mechanism components must be a sequence of mappings.")
+    try:
+        entries = list(components)
+    except TypeError:
+        raise ValueError("Mechanism components must be iterable.")
+    if not entries:
+        raise ValueError("At least one mechanism component is required.")
+    nodes = {}
+    order = []
+    for index, entry in enumerate(entries, 1):
+        if not hasattr(entry, "get"):
+            raise ValueError("Mechanism component {} must be a mapping.".format(index))
+        identifier = str(entry.get("id", "")).strip()
+        if not identifier:
+            raise ValueError("Mechanism component {} needs a non-empty id.".format(index))
+        if identifier in nodes:
+            raise ValueError("Duplicate mechanism component id: {}.".format(identifier))
+        label = str(entry.get("label", identifier)).strip() or identifier
+        kind = str(entry.get("kind", "component")).strip().lower() or "component"
+        raw_requires = entry.get("requires", [])
+        if isinstance(raw_requires, (str, bytes)):
+            raise ValueError("Prerequisites for {} must be a list of ids.".format(identifier))
+        try:
+            requires = [str(value).strip() for value in raw_requires]
+        except TypeError:
+            raise ValueError("Prerequisites for {} must be iterable.".format(identifier))
+        if any(not value for value in requires):
+            raise ValueError("Prerequisite ids for {} cannot be empty.".format(identifier))
+        if len(set(requires)) != len(requires):
+            raise ValueError("Duplicate prerequisite for {}.".format(identifier))
+        nodes[identifier] = {"id": identifier, "label": label, "kind": kind,
+                             "requires": list(requires)}
+        order.append(identifier)
+    if dependencies is not None:
+        if not hasattr(dependencies, "items"):
+            raise ValueError("Additional dependencies must be a mapping.")
+        for identifier, required in dependencies.items():
+            identifier = str(identifier)
+            if identifier not in nodes:
+                raise ValueError("Dependency target is unknown: {}.".format(identifier))
+            if isinstance(required, (str, bytes)):
+                raise ValueError("Dependencies for {} must be a list.".format(identifier))
+            try:
+                required_ids = [str(value).strip() for value in required]
+            except TypeError:
+                raise ValueError("Dependencies for {} must be iterable.".format(identifier))
+            nodes[identifier]["requires"].extend(required_ids)
+            if len(set(nodes[identifier]["requires"])) != len(nodes[identifier]["requires"]):
+                raise ValueError("Duplicate dependency for {}.".format(identifier))
+    for identifier, node in nodes.items():
+        missing = [value for value in node["requires"] if value not in nodes]
+        if missing:
+            raise ValueError("Unknown prerequisites for {}: {}.".format(
+                identifier, ", ".join(missing)))
+        if identifier in node["requires"]:
+            raise ValueError("Component {} cannot depend on itself.".format(identifier))
+
+    remaining = set(order)
+    completed = set()
+    stages = []
+    while remaining:
+        ready = [identifier for identifier in order
+                 if identifier in remaining and
+                 set(nodes[identifier]["requires"]).issubset(completed)]
+        if not ready:
+            blocked = {identifier: [value for value in nodes[identifier]["requires"]
+                                    if value in remaining]
+                       for identifier in order if identifier in remaining}
+            raise ValueError("Cyclic mechanism dependencies detected: {}.".format(
+                "; ".join("{} <- {}".format(key, ",".join(value))
+                          for key, value in blocked.items())))
+        stage_number = len(stages) + 1
+        stage = {"stage": stage_number, "components": [
+            {"id": nodes[identifier]["id"], "label": nodes[identifier]["label"],
+             "kind": nodes[identifier]["kind"],
+             "requires": list(nodes[identifier]["requires"])}
+            for identifier in ready]}
+        stages.append(stage)
+        completed.update(ready)
+        remaining.difference_update(ready)
+
+    sequence = [component for stage in stages for component in stage["components"]]
+    return {"status": "dependency-order-valid", "component_count": len(nodes),
+            "stage_count": len(stages), "parallel_capacity": max(
+                len(stage["components"]) for stage in stages),
+            "stages": stages, "sequence": sequence,
+            "dependency_edges": [
+                {"prerequisite": prerequisite, "dependent": identifier}
+                for identifier in order for prerequisite in nodes[identifier]["requires"]],
+            "method": ("Deterministic Kahn topological layering. Components in the same "
+                       "stage have no direct or transitive prerequisite ordering between "
+                       "them in the supplied graph; parallel execution is only a logical "
+                       "opportunity, not a verified collision-free motion plan. Geometry, "
+                       "timing, actuator limits and machine safety interlocks require "
+                       "separate motion analysis.")}
