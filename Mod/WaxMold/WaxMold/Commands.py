@@ -21,7 +21,7 @@ from .auto_pull_direction import (rank_pull_directions,
 from .undercut_analysis import (analyze_undercuts, create_undercut_region_objects,
                                 create_bidirectionally_blocked_review_object,
                                 group_adjacent_candidate_faces, propose_side_action_directions,
-                                create_side_action_envelope)
+                                create_side_action_envelope, create_side_action_insert_blank)
 from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
@@ -4362,6 +4362,99 @@ class CreateSideActionEnvelopesCommand:
 
 Gui.addCommand("WaxMold_CreateSideActionEnvelopes",
                CreateSideActionEnvelopesCommand())
+
+class CreateSideActionInsertBlanksCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Generate Boolean-Matched Slider Inserts",
+            "ToolTip": "Create preliminary slider insert blanks with a local Boolean impression of the pattern",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "opening-order.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) == 1 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None]
+            if len(selected) != 1:
+                raise ValueError("Select exactly one pattern solid.")
+            source = selected[0]
+            if source.Shape.isNull() or not source.Shape.isValid() or len(source.Shape.Solids) != 1:
+                raise ValueError("Slider insert generation requires one valid pattern solid.")
+            direction_text, accepted = QtGui.QInputDialog.getText(
+                None, "WaxMold — Main pull direction",
+                "Main mold pull direction in world coordinates:", text="0,0,1")
+            if not accepted:
+                return
+            pull = [float(value.strip()) for value in str(direction_text).split(",")]
+            if len(pull) != 3:
+                raise ValueError("Pull direction must contain exactly three comma-separated values.")
+            result = analyze_undercuts(source.Shape, pull)
+            regions = group_adjacent_candidate_faces(source.Shape, result)
+            if not regions:
+                raise ValueError("No potential side-action regions were identified.")
+            proposals = propose_side_action_directions(source.Shape, regions, pull)
+            eligible = [item for item in proposals if item["status"] == "review-direction-only"]
+            if not eligible:
+                raise ValueError("No region has a coherent lateral direction. Review candidate normals manually.")
+            padding, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Slider insert stock",
+                "Lateral stock allowance on each side (mm):", 3.0, 0.1, 1000.0, 2)
+            if not accepted:
+                return
+            depth, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Insert depth",
+                "Stock depth into the pattern along the inward direction (mm):", 15.0, 0.1, 5000.0, 2)
+            if not accepted:
+                return
+            backing, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Backing thickness",
+                "Stock thickness outward of the candidate face (mm):", 12.0, 0.1, 2000.0, 2)
+            if not accepted:
+                return
+            created = []
+            failures = []
+            proposal_by_region = {item["region_id"]: item for item in eligible}
+            for region in regions:
+                proposal = proposal_by_region.get(region["region_id"])
+                if proposal is None:
+                    failures.append("Region {}: direction status {}".format(
+                        region["region_id"], next(item["status"] for item in proposals
+                                                   if item["region_id"] == region["region_id"])))
+                    continue
+                try:
+                    obj = create_side_action_insert_blank(
+                        App.ActiveDocument, source, region, proposal["direction"],
+                        lateral_padding=padding, insert_depth=depth,
+                        backing_thickness=backing)
+                    created.append(obj)
+                except Exception as exc:
+                    failures.append("Region {}: {}".format(region["region_id"], exc))
+            if not created:
+                raise RuntimeError("No insert blanks were created.\\n" + "\\n".join(failures))
+            lines = ["Created {} preliminary insert blank(s).".format(len(created)),
+                     "Candidate regions: {}".format(len(regions)),
+                     "Padding: {:.2f} mm | inward depth: {:.2f} mm | outward backing: {:.2f} mm".format(
+                         padding, depth, backing),
+                     "", "Each blank has a local Boolean impression subtracted from the pattern.",
+                     "This is not a finished slider or validated shutoff/motion design."]
+            if failures:
+                lines.extend(["", "Manual review / generation failures:"] + failures)
+            lines.append("Check contact boundaries, shutoff, neighboring mold parts, guide layout and the full swept travel before manufacturing.")
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Slider insert generation", "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Slider insert generation", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSideActionInsertBlanks",
+               CreateSideActionInsertBlanksCommand())
 
 class PlanSideActionReleaseSequenceCommand:
     def GetResources(self):
