@@ -1245,7 +1245,13 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
         synchronized_paths = {}
         for identifier in component_map:
             if identifier in raw_paths:
-                synchronized_paths[identifier] = list(raw_paths[identifier])
+                active_path = list(raw_paths[identifier])
+                active_duration = sum(float(leg["duration"]) for leg in active_path)
+                if active_duration < duration - 1e-9:
+                    active_path.append({
+                        "type": "translation", "vector": (0.0, 0.0, 0.0),
+                        "duration": duration - active_duration})
+                synchronized_paths[identifier] = active_path
             else:
                 synchronized_paths[identifier] = [
                     {"type": "translation", "vector": (0.0, 0.0, 0.0),
