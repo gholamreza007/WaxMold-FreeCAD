@@ -25,7 +25,8 @@ from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
 from WaxMold.undercut_analysis import (
-    analyze_undercuts, create_undercut_review_object,\n    create_bidirectionally_blocked_review_object,
+    analyze_undercuts, create_undercut_review_object,
+    create_bidirectionally_blocked_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
     propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
