@@ -401,7 +401,7 @@ try:
     insert_blank = create_side_action_insert_blank(
         doc, pattern, envelope_region, lateral_test["direction"],
         lateral_padding=2.0, insert_depth=10.0, backing_thickness=8.0,
-        samples_per_axis=5)
+        travel=18.0, samples_per_axis=5)
     check(insert_blank.Shape.isValid() and insert_blank.Shape.Solids and
           insert_blank.Shape.Volume > 0.0 and
           insert_blank.SourcePattern == pattern and
@@ -412,6 +412,7 @@ try:
           insert_blank.NormalAlignment > 0.05 and
           abs(insert_blank.InsertDepthMM.Value - 10.0) < 1e-9 and
           abs(insert_blank.BackingThicknessMM.Value - 8.0) < 1e-9 and
+          abs(insert_blank.Travel.Value - 18.0) < 1e-9 and
           "Boolean-matched" in insert_blank.GeometryRole,
           "Insert blank should retain sizing, alignment and geometry provenance")
 
