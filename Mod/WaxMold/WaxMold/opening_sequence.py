@@ -28,6 +28,86 @@ def _as_vector(value, label):
     return vector
 
 
+def analyze_part_ejection_path(components, part_id, ejection_direction, stroke,
+                               duration, required_clearance=0.0,
+                               volume_tolerance=1e-7, max_phase_step=0.02,
+                               max_samples=2001, max_subdivision_depth=12,
+                               min_phase_interval=1e-5):
+    """Continuously assess a rigid part's linear ejection path through a mold.
+
+    `components` contains the part and every relevant mold/obstacle solid as
+    (id, label, shape) tuples in the already-opened mold configuration. The
+    ejection direction is normalized internally; stroke is measured in mm.
+    This is a geometric path-clearance assessment, not a demolding-force,
+    adhesion, elastic-deformation, or surface-damage prediction.
+    """
+    items = list(components or [])
+    if len(items) < 2:
+        raise ValueError("Ejection analysis requires the part and at least one obstacle solid.")
+    component_map = {}
+    for index, item in enumerate(items, 1):
+        if not isinstance(item, (tuple, list)) or len(item) != 3:
+            raise ValueError("Component {} must be an (id, label, shape) tuple.".format(index))
+        identifier, label, shape = item
+        if not isinstance(identifier, str) or not identifier.strip() or identifier in component_map:
+            raise ValueError("Ejection component identifiers must be unique non-empty strings.")
+        _validate_component_shape(shape, label)
+        component_map[identifier] = (identifier, label, shape)
+    if part_id not in component_map:
+        raise ValueError("The ejected part id is not present in the component set.")
+    direction = _as_vector(ejection_direction, "Ejection direction")
+    direction.normalize()
+    stroke = float(stroke)
+    duration = float(duration)
+    if not math.isfinite(stroke) or stroke <= 0.0:
+        raise ValueError("Ejection stroke must be finite and positive (mm).")
+    if not math.isfinite(duration) or duration <= 0.0:
+        raise ValueError("Ejection duration must be finite and positive (seconds).")
+    motion_paths = {}
+    for identifier in component_map:
+        if identifier == part_id:
+            travel = direction * stroke
+            motion_paths[identifier] = [{
+                "type": "translation",
+                "vector": (travel.x, travel.y, travel.z),
+                "duration": duration
+            }]
+        else:
+            motion_paths[identifier] = [{
+                "type": "translation", "vector": (0.0, 0.0, 0.0),
+                "duration": duration
+            }]
+    analysis = analyze_time_synchronized_multiaxis_paths(
+        list(component_map.values()), motion_paths,
+        required_clearance=required_clearance,
+        volume_tolerance=volume_tolerance,
+        max_phase_step=max_phase_step, max_samples=max_samples,
+        max_subdivision_depth=max_subdivision_depth,
+        min_phase_interval=min_phase_interval)
+    part_shape = component_map[part_id][2]
+    bounds = part_shape.BoundBox
+    center = App.Vector(bounds.Center)
+    start_projection = center.dot(direction)
+    end_center = center + direction * stroke
+    return {
+        "status": analysis["status"],
+        "part_id": part_id,
+        "obstacle_ids": [identifier for identifier in component_map if identifier != part_id],
+        "ejection_direction_unit": (direction.x, direction.y, direction.z),
+        "stroke_mm": stroke,
+        "duration_seconds": duration,
+        "start_center_projection_mm": start_projection,
+        "end_center_projection_mm": end_center.dot(direction),
+        "analysis": analysis,
+        "method": ("The part is translated along a normalized straight ejection vector while "
+                    "all supplied mold solids are held stationary. Adaptive synchronized "
+                    "rigid-body displacement bounds certify clearance over the full path "
+                    "or leave intervals unresolved. Results apply only to the supplied "
+                    "opened-mold configuration and rigid geometry; release force, wax "
+                    "shrinkage, adhesion, elastic deformation, draft friction and "
+                    "surface damage are not predicted.")
+    }
+
 def _validate_component_shape(shape, label):
     if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
         raise ValueError("{} must contain valid solid geometry.".format(label))
