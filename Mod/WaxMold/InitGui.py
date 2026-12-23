@@ -33,7 +33,6 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_CreateMultiPieceMold",
             ],
             "Feed & Air Vent": [
-                "WaxMold_CreateFeedPrimitive",
                 "WaxMold_CreateFeedNetwork",
                 "WaxMold_RebuildFeedNetwork",
                 "WaxMold_CreateVentGroove",
