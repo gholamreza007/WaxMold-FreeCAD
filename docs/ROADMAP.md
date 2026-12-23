@@ -141,6 +141,14 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 
 ## Undercut-to-side-action release sequencing
 ## Preliminary side-action packaging envelopes
+## Boolean-matched preliminary side-action insert blanks
+
+- Added `create_side_action_insert_blank`: constructs a direction-aligned stock prism around a connected candidate region, with independently controlled lateral allowance, inward insert depth and outward backing thickness.
+- Candidate surface normals are area-weighted and checked against the proposed outward travel direction. Reversed or poorly aligned travel vectors are rejected before stock creation.
+- The source pattern is Boolean-subtracted from the stock to create a local complementary impression. The resulting valid solid(s) retain source link, region/face provenance, travel vector, dimensions, stock/overlap/remaining volumes, normal alignment and solid count.
+- Added GUI command `WaxMold_CreateSideActionInsertBlanks` to the Motion & Opening menu. It screens undercuts, groups edge-connected candidate faces, derives conservative direction proposals and creates blanks only for coherent candidate groups.
+- Smoke macro assertions cover valid positive-volume output, source traceability, measured overlap, sizing/provenance properties and rejection of reversed direction.
+- This is a preliminary local insert blank with a Boolean-matched impression, not a finished slider assembly. Shutoff boundaries, mating split surfaces, fit/wear allowances, guide and retainer geometry, actuation, strength, full swept clearance and ejection remain separate engineering tasks.
 
 - Added `create_side_action_envelope`: each edge-connected undercut candidate region with a coherent lateral normal-derived direction can be wrapped in a prismatic, direction-aligned 3D envelope. The local orthonormal frame is built from the proposed travel vector; the section bounds use both face vertices and trimmed-face samples.
 - Lateral packaging padding and axial end extension are user-controlled and persisted with the source link, region ID, face indices, dimensions, sample counts and explicit preliminary-geometry role.
