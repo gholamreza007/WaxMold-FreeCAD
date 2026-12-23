@@ -303,7 +303,24 @@ class CreateVentGroove(_Command):
             _report("WaxMold — Vent groove", ["Created: {}".format(obj.Label), "Removed volume: {:.6f} mm³".format(float(obj.RemovedVolume.Value)), "Outlet edge distance: {:.4f} mm".format(float(obj.OutletEdgeDistance.Value)), "Source mold was not modified.", "This geometric check does not prove air evacuation or process adequacy."])
         self._run(run)
 
-\nclass ScreenLikelyAirTraps(_Command):\n    def GetResources(self):\n        return {"MenuText": "Screen Likely Air-Trap High Points", "ToolTip": "Rank upward-facing high-point faces as vent-location screening candidates", "Pixmap": os.path.join(_ROOT, "undercut-rays.svg")}\n    def IsActive(self):\n        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "Shape")\n    def Activated(self):\n        def run():\n            obj = _selected_part()\n            axis = _pull_direction()\n            if axis is None: return\n            count, ok = QtGui.QInputDialog.getInt(None, "WaxMold", "Maximum high-point candidates:", 20, 1, 200, 1)\n            if not ok: return\n            group, ranked = screen_shape_air_traps(App.ActiveDocument, obj, (axis.x, axis.y, axis.z), count)\n            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()\n            _report("WaxMold — Air-trap screening", ["Candidates: {}".format(len(ranked)), "Markers: {}".format(group.Label), "These are geometric high-point candidates only. They are not predictions of trapped air; inspect the actual fill direction, cavity, parting surface and vent outlet."])\n        self._run(run)\n\nclass CreateAutoPartingCandidates(_Command):
+\nclass ScreenLikelyAirTraps(_Command):
+    def GetResources(self):
+        return {"MenuText": "Screen Likely Air-Trap High Points", "ToolTip": "Rank upward-facing high-point faces as vent-location screening candidates", "Pixmap": os.path.join(_ROOT, "undercut-rays.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "Shape")
+    def Activated(self):
+        def run():
+            obj = _selected_part()
+            axis = _pull_direction()
+            if axis is None: return
+            count, ok = QtGui.QInputDialog.getInt(None, "WaxMold", "Maximum high-point candidates:", 20, 1, 200, 1)
+            if not ok: return
+            group, ranked = screen_shape_air_traps(App.ActiveDocument, obj, (axis.x, axis.y, axis.z), count)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            _report("WaxMold — Air-trap screening", ["Candidates: {}".format(len(ranked)), "Markers: {}".format(group.Label), "These are geometric high-point candidates only. They are not predictions of trapped air; inspect the actual fill direction, cavity, parting surface and vent outlet."])
+        self._run(run)
+
+class CreateAutoPartingCandidates(_Command):
     def GetResources(self):
         return {"MenuText": "Rank Automatic Parting Candidates", "ToolTip": "Generate and rank planar split candidates for review", "Pixmap": os.path.join(_ROOT, "parting-ranking.svg")}
     def IsActive(self):
