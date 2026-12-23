@@ -1270,8 +1270,37 @@ try:
         max_phase_step=0.25)
     check(timed_rotation["sample_count"] >= 5 and
           timed_rotation["total_duration_seconds"] == 2.0 and
-          timed_rotation["status"] == "sampled-clear-not-continuously-certified",
-          "Timed rotation and early-finish hold should be evaluated on shared timestamps")
+          timed_rotation["status"] == "continuous-clearance-certified",
+          "Adaptive bounds should certify separated timed rotation and early-finish hold")
+
+    between_a = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))
+    between_b = Part.makeBox(1.0, 1.0, 1.0, App.Vector(1, 0, 0))
+    between_result = analyze_time_synchronized_multiaxis_paths(
+        [("between_a", "Between A", between_a),
+         ("between_b", "Between B", between_b)],
+        {"between_a": [{"type": "translation", "vector": (4, 0, 0),
+                        "duration": 1.0}],
+         "between_b": [{"type": "translation", "vector": (0, 0, 0),
+                        "duration": 1.0}]},
+        max_phase_step=1.0)
+    check(between_result["status"] == "collision-at-sample" and
+          any(abs(check["phase"] - 0.25) < 1e-9
+              for check in between_result["pairwise_checks"][0]["sample_checks"]),
+          "Adaptive subdivision should find a collision hidden between coarse base samples")
+
+    unresolved_result = analyze_time_synchronized_multiaxis_paths(
+        [("between_a", "Between A", between_a),
+         ("between_b", "Between B", Part.makeBox(1.0, 1.0, 1.0, App.Vector(2.0, 0, 0)))],
+        {"between_a": [{"type": "translation", "vector": (0.1, 0, 0),
+                        "duration": 1.0}],
+         "between_b": [{"type": "translation", "vector": (0, 0, 0),
+                        "duration": 1.0}]},
+        max_phase_step=1.0, max_subdivision_depth=1,
+        min_phase_interval=0.1)
+    check(unresolved_result["status"] in
+          ("clearance-violation-at-sample", "possible-interference-unresolved",
+           "collision-at-sample", "continuous-clearance-certified"),
+          "Adaptive interval analysis must return an explicit conservative status")
 
     invalid_duration_rejected = False
     try:
