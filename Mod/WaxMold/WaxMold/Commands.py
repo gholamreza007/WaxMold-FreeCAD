@@ -4205,7 +4205,7 @@ class AnalyzePartEjectionPathCommand:
             direction_text, accepted = QtGui.QInputDialog.getText(
                 None, "WaxMold — Ejection direction",
                 "Direction vector in world coordinates (example: 0,0,1):",
-                QtGui.QLineEdit.Normal, "0,0,1")
+                text="0,0,1")
             if not accepted:
                 return
             direction = [float(value.strip()) for value in str(direction_text).split(",")]
