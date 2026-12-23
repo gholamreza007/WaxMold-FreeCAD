@@ -203,3 +203,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 
 - Full slider assembly motion analysis checks moving/fixed pairs against exact OpenCascade linear-translation swept solids and refines the first issue location by binary search. This is stronger than endpoint or sparse-position collision checks, but remains limited to rigid straight translation; rotation, elastic deformation, contact, dynamic loads and multi-axis motion are not represented.
 - The GUI tooltip now describes the exact swept-volume method. The FreeCAD integration smoke assertion was corrected to the current `clear-over-linear-swept-path` status and `MinimumSweptPathClearance` property; the prior assertion referred to a superseded sampled-position API.
+
+## Transactional slider guide assembly generation
+
+- Added `create_slider_guide_assembly` to build a linked conceptual assembly from a generated side-action insert: two guide-rod envelopes, a two-bore carriage plate, two plain guide bushings and a rear retainer plate.
+- The function validates dimensions and source geometry, records direct component links and counts on a parent assembly group, and rolls back all objects created by the operation if any component-generation step fails.
+- Added GUI command `WaxMold_CreateSliderGuideAssembly` to the Slider Engineering menu. It collects the assembly dimensions and creates the complete packaging layout in one operation.
+- Smoke macro coverage checks parent/component links, component counts and valid solid geometry for the generated pieces. This macro is compiled by CI; actual FreeCAD geometry execution remains a separate runtime validation requirement.
+- This remains a conceptual guide mechanism: structural capacity, fastener sizing, lubrication, material selection, tolerance stack, thermal effects, actuator integration, shutoff design and continuous full-stroke collision clearance are not certified by this generator.
