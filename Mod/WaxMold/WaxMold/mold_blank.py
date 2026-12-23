@@ -172,6 +172,10 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     group.UpperPatternCutVolume = float(upper_pattern.Volume)
     group.addProperty("App::PropertyVolume", "PatternSplitVolumeError", "WaxMold")
     group.PatternSplitVolumeError = volume_error
+    group.addProperty("App::PropertyArea", "SharedPartingBoundaryArea", "WaxMold")
+    group.SharedPartingBoundaryArea = split_result["report"]["shared_boundary_area"]
+    group.addProperty("App::PropertyVolume", "HalfOverlapVolume", "WaxMold")
+    group.HalfOverlapVolume = split_result["report"]["shared_boundary_volume"]
     interface = split_result["report"]["interface"]
     group.addProperty("App::PropertyLength", "PartingContourLength", "WaxMold")
     group.PartingContourLength = interface["total_section_length"]
