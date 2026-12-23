@@ -484,6 +484,10 @@ def create_pattern_split_objects(doc, source_obj, plane_point, pull_direction,
             obj.SourceVolume = result["report"]["original_volume"]
             obj.addProperty("App::PropertyArea", "SharedBoundaryArea", "WaxMold")
             obj.SharedBoundaryArea = result["report"]["shared_boundary_area"]
+            obj.addProperty("App::PropertyFloat", "SharedBoundaryAreaError", "WaxMold")
+            obj.SharedBoundaryAreaError = result["report"]["cap_area_error"]
+            obj.addProperty("App::PropertyString", "SharedBoundaryAreaMethod", "WaxMold")
+            obj.SharedBoundaryAreaMethod = result["report"]["shared_boundary_area_method"]
             obj.addProperty("App::PropertyVolume", "HalfOverlapVolume", "WaxMold")
             obj.HalfOverlapVolume = result["report"]["shared_boundary_volume"]
             obj.addProperty("App::PropertyFloat", "SplitVolumeError", "WaxMold")
