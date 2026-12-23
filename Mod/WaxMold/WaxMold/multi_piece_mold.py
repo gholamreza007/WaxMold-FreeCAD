@@ -7,6 +7,10 @@ curved parting surfaces or automatically optimize parting topology.
 import FreeCAD as App
 import Part
 import math
+
+MAX_PARTING_PLANES = 200
+MAX_MOLD_PIECES = 200
+
 from .pull_direction import normalized
 
 
@@ -121,6 +125,8 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
     planes = list(parting_plane_objects or [])
     if not planes:
         raise ValueError("Select at least one parting-plane proposal.")
+    if len(planes) > MAX_PARTING_PLANES:
+        raise ValueError("At most {} parting locations are supported in one mold build.".format(MAX_PARTING_PLANES))
     margin, plate_extra = float(margin), float(plate_extra)
     minimum_piece_volume = float(minimum_piece_volume)
     if not all(math.isfinite(value) for value in
@@ -175,6 +181,8 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
             next_cells.extend(candidates)
         if not next_cells:
             raise RuntimeError("The selected split planes removed all stock; check plane positions.")
+        if len(next_cells) > MAX_MOLD_PIECES:
+            raise RuntimeError("The split plan would create {} pieces, exceeding the supported limit of {}.".format(len(next_cells), MAX_MOLD_PIECES))
         cells = next_cells
 
     partition_volume = sum(float(cell.Volume) for cell in cells)
