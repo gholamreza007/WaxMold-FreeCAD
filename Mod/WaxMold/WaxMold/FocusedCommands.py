@@ -245,16 +245,18 @@ class CreateConnectedFeedNetwork(_Command):
                     {"node_id": "sprue_in", "name": "Sprue inlet", "position": [0, 0, 0], "role": "inlet"},
                     {"node_id": "junction_1", "name": "Runner junction", "position": [0, 0, 30], "role": "junction"},
                     {"node_id": "gate_1", "name": "Gate 1", "position": [25, 0, 30], "role": "outlet"},
-                    {"node_id": "gate_2", "name": "Gate 2", "position": [-25, 0, 30], "role": "outlet"}
+                    {"node_id": "gate_2", "name": "Gate 2", "position": [-25, 0, 30], "role": "outlet"},
+                    {"node_id": "cavity_1", "name": "Cavity connection 1", "position": [35, 0, 30], "role": "cavity"},
+                    {"node_id": "cavity_2", "name": "Cavity connection 2", "position": [-35, 0, 30], "role": "cavity"}
                 ],
                 "segments": [
                     {"segment_id": "sprue_1", "name": "Main sprue", "component_type": "sprue", "start_node_id": "sprue_in", "end_node_id": "junction_1", "centerline": [[0,0,0],[0,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 8, "unit": "mm"}}}], "coordinate_unit": "mm"},
                     {"segment_id": "runner_1", "name": "Main runner", "component_type": "runner", "start_node_id": "junction_1", "end_node_id": "gate_1", "centerline": [[0,0,30],[10,0,30],[25,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 6, "unit": "mm"}}}], "coordinate_unit": "mm"},
                     {"segment_id": "runner_2", "name": "Branch runner", "component_type": "runner", "start_node_id": "junction_1", "end_node_id": "gate_2", "centerline": [[0,0,30],[-10,0,30],[-25,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 6, "unit": "mm"}}}], "coordinate_unit": "mm"},
-                    {"segment_id": "gate_1_seg", "name": "Gate 1", "component_type": "gate", "start_node_id": "gate_1", "end_node_id": "sprue_in", "centerline": [[25,0,30],[0,0,0]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 3, "unit": "mm"}}}], "coordinate_unit": "mm"}
+                    {"segment_id": "gate_1_seg", "name": "Gate 1", "component_type": "gate", "start_node_id": "gate_1", "end_node_id": "cavity_1", "centerline": [[25,0,30],[35,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 3, "unit": "mm"}}}], "coordinate_unit": "mm"},
+                    {"segment_id": "gate_2_seg", "name": "Gate 2", "component_type": "gate", "start_node_id": "gate_2", "end_node_id": "cavity_2", "centerline": [[-25,0,30],[-35,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 3, "unit": "mm"}}}], "coordinate_unit": "mm"}
                 ]
             }
-            template["segments"] = template["segments"][:3]
             raw, ok = QtGui.QInputDialog.getMultiLineText(None, "WaxMold — Feed network JSON", "Edit the complete network definition (mm coordinates; one Sprue and at least one Gate required):", json.dumps(template, indent=2))
             if not ok: return
             network = network_from_json(raw)
