@@ -6,6 +6,13 @@ WaxMold is intended to become a professional engineering workbench for **wax-inj
 
 The roadmap describes target capabilities, not current implementation status. A subsystem is not production-ready merely because its interface, data model, geometric preview, or preliminary estimator exists.
 
+## Mechanism dependency sequencing
+
+- A dependency-graph planner accepts selected mold mechanism components (fixed/moving plates, sliders, lifters, cores, ejectors or user-defined component kinds) and explicit prerequisite identifiers.
+- It validates unique IDs, prerequisite existence, self-dependencies and duplicate edges, then produces deterministic topological stages. Independent nodes in a stage are only logically eligible for parallel consideration; this does not establish collision-free concurrent motion.
+- The GUI persists the stage plan and dependency graph in a document report object. Geometry-aware motion validation remains a separate required step before machine use.
+- Smoke coverage includes staged ordering, independent mechanisms, missing prerequisites and cyclic dependency rejection. FreeCAD runtime execution remains required.
+
 ## Product domains
 
 1. **CAD and mold design** — pattern diagnostics and repair proposals; pull direction, draft, undercuts, true curved-surface silhouette and parting; parting surfaces and topology-safe separation; cores, sliders, lifters, inserts, multi-piece and multicavity molds; mold bases, guides, hardware, tolerances, assembly and drawings.
