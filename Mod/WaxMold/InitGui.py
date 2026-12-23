@@ -29,6 +29,7 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_RankAutomaticPartingCandidates",
                 "WaxMold_CreatePartingPlane",
                 "WaxMold_SplitPatternByPartingPlane",
+                "WaxMold_PreviewPartingInterface",
                 "WaxMold_CreateManualPartingPlaneFromFace",
                 "WaxMold_CreateSilhouetteCandidates",
             ],
