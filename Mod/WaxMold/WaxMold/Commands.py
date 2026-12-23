@@ -10,7 +10,7 @@ _TOOL_ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.par
 from .analysis import analyze_shape, format_report
 from .cam_planner import create_tool_definition, build_integrated_cam_plan, TOOL_KINDS
 from .validation import validate_shape
-from .draft_analysis import analyze_draft
+from .draft_analysis import analyze_draft, create_draft_review_object
 from .parting import (create_parting_plane, create_silhouette_candidates, propose_midplane,
                      create_manual_parting_plane_from_face, create_pattern_split_objects, create_parting_interface_preview)
 from .mold_blank import create_two_plate_blank
@@ -163,11 +163,18 @@ class AnalyzeDraftCommand:
             if not ok:
                 return
             result = analyze_draft(obj.Shape, direction, minimum)
+            review = create_draft_review_object(
+                App.ActiveDocument, obj, result)
             lines = ["WaxMold — Draft screening", "Object: {}".format(obj.Label),
                      "Faces checked: {}".format(result["face_count"]),
                      "Normal samples: {}".format(result.get("sample_count", "n/a")),
                      "Low-draft face indices: {}".format(", ".join(str(i) for i in result["low_draft_faces"]) or "None"),
+                     "Flagged full-face area: {:.3f} mm² ({:.1f}% of surface)".format(
+                         result["low_draft_face_area_mm2"],
+                         100.0 * result["low_draft_face_area_fraction"]),
+                     "Review object: {}".format(review.Label if review else "No low-draft faces"),
                      "", result["note"]]
+            Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(None, "WaxMold — Draft", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
