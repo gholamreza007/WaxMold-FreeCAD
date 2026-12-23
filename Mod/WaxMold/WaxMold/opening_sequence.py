@@ -534,3 +534,154 @@ def analyze_synchronized_motion_paths(components, motion_paths,
             "flexibility, contact dynamics or actuator synchronization error is modeled."
         ),
     }
+
+
+def analyze_rigid_multiaxis_motion_paths(components, motion_paths,
+                                        required_clearance=0.0,
+                                        volume_tolerance=1e-7):
+    """Conservatively screen rigid components following translation/rotation legs.
+
+    Each path is a sequence of dictionaries:
+      {"type": "translation", "vector": (x, y, z)}
+      {"type": "rotation", "pivot": (x, y, z),
+       "axis": (x, y, z), "angle_degrees": signed_angle}
+
+    Each leg is swept as a complete B-rep envelope, then the component's
+    subsequent legs start from its transformed final shape. Pairwise overlap
+    of complete path envelopes is a conservative interference screen: it
+    may flag components that occupy the same region at different times.
+    It does not claim synchronized time-of-contact or actuator feasibility.
+    """
+    items = list(components or [])
+    if len(items) < 2:
+        raise ValueError("At least two moving components are required.")
+    clearance = float(required_clearance)
+    volume_tol = float(volume_tolerance)
+    if not math.isfinite(clearance) or clearance < 0.0:
+        raise ValueError("Required clearance must be finite and non-negative.")
+    if not math.isfinite(volume_tol) or volume_tol < 0.0:
+        raise ValueError("Volume tolerance must be finite and non-negative.")
+    if not hasattr(motion_paths, "get"):
+        raise ValueError("Motion paths must be a mapping keyed by component identifier.")
+
+    prepared = []
+    seen = set()
+    for component_index, component in enumerate(items, 1):
+        if not isinstance(component, (tuple, list)) or len(component) != 3:
+            raise ValueError("Component {} must be a (unique_id, label, shape) tuple.".format(component_index))
+        unique_id, label, source_shape = component
+        if not unique_id or unique_id in seen:
+            raise ValueError("Every moving component needs a unique non-empty identifier.")
+        seen.add(unique_id)
+        _validate_component_shape(source_shape, label)
+        if unique_id not in motion_paths:
+            raise ValueError("No multi-axis motion path was supplied for {}.".format(label))
+        raw_legs = motion_paths[unique_id]
+        if isinstance(raw_legs, (str, bytes)):
+            raise ValueError("{} path must be a sequence of motion-leg dictionaries.".format(label))
+        try:
+            legs = list(raw_legs)
+        except TypeError:
+            raise ValueError("{} path must be iterable.".format(label))
+        if not legs:
+            raise ValueError("{} must have at least one motion leg.".format(label))
+        current = source_shape.copy()
+        envelopes = []
+        leg_reports = []
+        for leg_index, leg in enumerate(legs, 1):
+            if not hasattr(leg, "get"):
+                raise ValueError("{} motion leg {} must be a mapping.".format(label, leg_index))
+            leg_type = str(leg.get("type", "")).strip().lower()
+            if leg_type == "translation":
+                delta = _as_vector(leg.get("vector"),
+                                   "{} translation leg {}".format(label, leg_index))
+                envelope_solids = []
+                for solid in current.Solids:
+                    swept = solid.extrude(delta)
+                    if swept.isNull() or not swept.isValid() or not swept.Solids:
+                        raise RuntimeError("Invalid translational sweep for {} leg {}.".format(label, leg_index))
+                    envelope_solids.extend(swept.Solids)
+                envelope = Part.makeCompound(envelope_solids)
+                current.translate(delta)
+                descriptor = {"type": "translation", "vector": (delta.x, delta.y, delta.z)}
+            elif leg_type == "rotation":
+                pivot = App.Vector(leg.get("pivot"))
+                axis = _as_vector(leg.get("axis"),
+                                 "{} rotation axis {}".format(label, leg_index))
+                angle = float(leg.get("angle_degrees"))
+                if not math.isfinite(angle) or abs(angle) <= 1e-12 or abs(angle) > 360.0:
+                    raise ValueError("{} rotation angle must be finite, non-zero and no greater than 360 degrees in magnitude.".format(label))
+                if not all(math.isfinite(value) for value in (pivot.x, pivot.y, pivot.z)):
+                    raise ValueError("{} rotation pivot contains non-finite coordinates.".format(label))
+                envelope = current.revolve(pivot, axis, angle)
+                if envelope.isNull() or not envelope.isValid() or not envelope.Solids:
+                    raise RuntimeError("Invalid rotational sweep for {} leg {}.".format(label, leg_index))
+                current.rotate(pivot, axis, angle)
+                descriptor = {"type": "rotation", "pivot": (pivot.x, pivot.y, pivot.z),
+                              "axis": (axis.x, axis.y, axis.z), "angle_degrees": angle}
+            else:
+                raise ValueError("{} motion leg {} has unsupported type '{}'.".format(label, leg_index, leg_type))
+            if envelope.isNull() or not envelope.isValid() or not envelope.Solids:
+                raise RuntimeError("Motion envelope for {} leg {} is invalid.".format(label, leg_index))
+            envelopes.append(envelope)
+            leg_reports.append({"leg_index": leg_index, "motion": descriptor,
+                                "envelope_volume": abs(float(envelope.Volume))})
+        compound = Part.makeCompound([solid for env in envelopes for solid in env.Solids])
+        if compound.isNull() or not compound.isValid() or not compound.Solids:
+            raise RuntimeError("Could not combine motion envelopes for {}.".format(label))
+        prepared.append({"id": unique_id, "label": str(label),
+                         "envelope": compound, "legs": leg_reports,
+                         "final_shape": current})
+
+    unknown_ids = set(motion_paths.keys()) - seen
+    if unknown_ids:
+        raise ValueError("Motion paths contain unknown component identifiers: {}.".format(
+            ", ".join(sorted(str(value) for value in unknown_ids))))
+
+    pair_reports = []
+    for index, first in enumerate(prepared):
+        for second in prepared[index + 1:]:
+            try:
+                common = first["envelope"].common(second["envelope"])
+                overlap = abs(float(common.Volume)) if not common.isNull() else 0.0
+                distance = float(first["envelope"].distToShape(second["envelope"])[0])
+                if overlap > volume_tol:
+                    status = "path-envelope-interference"
+                elif distance + 1e-9 < clearance:
+                    status = "path-envelope-clearance-violation"
+                else:
+                    status = "clear-between-conservative-path-envelopes"
+                error = ""
+            except Exception as exc:
+                overlap, distance = None, None
+                status = "unavailable"
+                error = str(exc)
+            pair_reports.append({
+                "first_id": first["id"], "first_label": first["label"],
+                "second_id": second["id"], "second_label": second["label"],
+                "status": status, "overlap_volume": overlap,
+                "minimum_envelope_distance": distance, "error": error})
+    if any(item["status"] == "path-envelope-interference" for item in pair_reports):
+        overall = "path-envelope-interference"
+    elif any(item["status"] == "path-envelope-clearance-violation" for item in pair_reports):
+        overall = "path-envelope-clearance-violation"
+    elif any(item["status"] == "unavailable" for item in pair_reports):
+        overall = "incomplete-geometry-checks"
+    else:
+        overall = "clear-between-conservative-path-envelopes"
+    return {
+        "status": overall, "component_count": len(prepared),
+        "pair_count": len(pair_reports), "pairwise_checks": pair_reports,
+        "components": [{"id": item["id"], "label": item["label"],
+                        "legs": item["legs"],
+                        "final_volume": abs(float(item["final_shape"].Volume))}
+                       for item in prepared],
+        "required_clearance": clearance, "volume_tolerance": volume_tol,
+        "method": ("Each translation leg uses an OpenCascade extrusion sweep; "
+                   "each fixed-axis rotation leg uses a B-rep revolution sweep. "
+                   "Legs are applied sequentially to the component pose. Pairwise "
+                   "complete-path envelope intersections are conservative and "
+                   "can report false positives for motions occurring at different times. "
+                   "No synchronized time law, acceleration, actuator lag, flexible-body "
+                   "deformation, contact dynamics or machine interlocks are modeled.")
+    }
