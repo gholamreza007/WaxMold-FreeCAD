@@ -4345,7 +4345,7 @@ class CreateSideActionEnvelopesCommand:
                 except Exception as exc:
                     failures.append("Region {}: {}".format(region["region_id"], exc))
             if not created:
-                raise RuntimeError("No side-action envelopes were created.\\n" + "\\n".join(failures))
+                raise RuntimeError("No side-action envelopes were created.\n" + "\n".join(failures))
             lines = ["Created {} preliminary envelope(s).".format(len(created)),
                      "Candidate regions: {}".format(len(regions)),
                      "Lateral padding: {:.2f} mm | axial extension: {:.2f} mm".format(padding, extension),
@@ -4354,7 +4354,7 @@ class CreateSideActionEnvelopesCommand:
                 lines.extend(["", "Regions requiring manual review:"] + failures)
             lines.append("Inspect envelope-to-pattern overlap, neighboring components, guide space and full motion before detailed slider design.")
             QtGui.QMessageBox.information(
-                None, "WaxMold — Side-action envelope generation", "\\n".join(lines))
+                None, "WaxMold — Side-action envelope generation", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Side-action envelope generation", str(exc))
