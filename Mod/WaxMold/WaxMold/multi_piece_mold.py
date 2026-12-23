@@ -1,8 +1,9 @@
 """Multi-piece main mold-body generation from multiple user-defined planar parting planes.
 
-This first implementation partitions a rectangular mold stock with planar
-half-spaces. It is deliberately conservative: it does not claim to solve
-curved parting surfaces or automatically optimize parting topology.
+This implementation partitions supported mold stock with planar half-spaces.
+It does not claim to solve curved parting surfaces or automatically optimize
+parting topology. CAD document creation is transactional: failed object creation
+removes every partial result and leaves the source pattern untouched.
 """
 import FreeCAD as App
 import Part
@@ -114,8 +115,8 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
                                  custom_stock=None):
     """Partition stock by N planes, then cut each cell by its pattern portion.
 
-    The number of planes/pieces is not capped. Actual useful piece count is
-    limited by geometry-kernel robustness and available memory/compute.
+    The implementation enforces explicit 200-plane and 200-piece safety limits.
+    Actual useful piece count remains dependent on geometry-kernel robustness.
     """
     if pattern_obj is None or not hasattr(pattern_obj, "Shape"):
         raise ValueError("A pattern object with a Part Shape is required.")
@@ -224,58 +225,73 @@ def create_multi_piece_mold_body(doc, pattern_obj, parting_plane_objects,
         raise RuntimeError("Mold-body volume does not match stock minus pattern volume.")
     if total_volume <= 0:
         raise RuntimeError("No usable mold-body volume was generated.")
-    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldMultiPieceBody")
-    group.Label = "WaxMold — Multi-piece main mold body"
-    group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
-    group.SourcePattern = pattern_obj
-    group.addProperty("App::PropertyLinkList", "PartingPlanes", "WaxMold")
-    group.PartingPlanes = planes
-    group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
-    group.PullDirection = axis
-    group.addProperty("App::PropertyLength", "StockMargin", "WaxMold")
-    group.StockMargin = margin
-    group.addProperty("App::PropertyEnumeration", "StockType", "WaxMold")
-    group.StockType = ["Rectangular", "Cylindrical", "Polygonal", "Custom"]
-    group.StockType = {"rectangular": "Rectangular", "cylindrical": "Cylindrical",
-                       "polygonal": "Polygonal", "custom": "Custom"}[
-                           str(stock_type).strip().lower()]
-    group.addProperty("App::PropertyInteger", "PolygonSideCount", "WaxMold")
-    group.PolygonSideCount = int(polygon_sides)
-    if custom_stock is not None:
-        group.addProperty("App::PropertyLink", "CustomStockSource", "WaxMold")
-        group.CustomStockSource = custom_stock
-    group.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
-    group.ExtraThickness = plate_extra
-    group.addProperty("App::PropertyInteger", "PartingPlaneCount", "WaxMold")
-    group.PartingPlaneCount = len(planes)
-    group.addProperty("App::PropertyInteger", "GeneratedBodyPieceCount", "WaxMold")
-    group.GeneratedBodyPieceCount = len(output_shapes)
-    group.addProperty("App::PropertyInteger", "EffectiveStockSplitCount", "WaxMold")
-    group.EffectiveStockSplitCount = split_count
-    group.addProperty("App::PropertyLength", "StockBoundingBoxX", "WaxMold")
-    group.StockBoundingBoxX = stock.BoundBox.XLength
-    group.addProperty("App::PropertyLength", "StockBoundingBoxY", "WaxMold")
-    group.StockBoundingBoxY = stock.BoundBox.YLength
-    group.addProperty("App::PropertyLength", "StockBoundingBoxZ", "WaxMold")
-    group.StockBoundingBoxZ = stock.BoundBox.ZLength
-    group.addProperty("App::PropertyVolume", "StockVolume", "WaxMold")
-    group.StockVolume = stock_volume
-    group.addProperty("App::PropertyVolume", "GeneratedBodyVolume", "WaxMold")
-    group.GeneratedBodyVolume = total_volume
-    group.addProperty("App::PropertyString", "GenerationStatus", "WaxMold")
-    group.GenerationStatus = (
-        "Planar multi-piece {} stock; stock is one valid solid and volume is conserved. "
-        "Inspect every interface, cavity, clearance and opening path before manufacture."
-        .format(str(stock_type).lower()))
-
-    for index, shape in enumerate(output_shapes, 1):
-        obj = doc.addObject("Part::Feature", "WaxMoldBodyPiece{:03d}".format(index))
-        obj.Label = "Main mold body piece {:03d}".format(index)
-        obj.Shape = shape
-        obj.addProperty("App::PropertyInteger", "BodyPieceIndex", "WaxMold")
-        obj.BodyPieceIndex = index
-        obj.ViewObject.ShapeColor = (0.78, 0.82, 0.88)
-        group.addObject(obj)
-
-    doc.recompute()
-    return group, output_shapes
+    created_objects = []
+    try:
+        group = doc.addObject("App::DocumentObjectGroup", "WaxMoldMultiPieceBody")
+        created_objects.append(group)
+        group.Label = "WaxMold — Multi-piece main mold body"
+        group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+        group.SourcePattern = pattern_obj
+        group.addProperty("App::PropertyLinkList", "PartingPlanes", "WaxMold")
+        group.PartingPlanes = planes
+        group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+        group.PullDirection = axis
+        group.addProperty("App::PropertyLength", "StockMargin", "WaxMold")
+        group.StockMargin = margin
+        group.addProperty("App::PropertyEnumeration", "StockType", "WaxMold")
+        group.StockType = ["Rectangular", "Cylindrical", "Polygonal", "Custom"]
+        group.StockType = {"rectangular": "Rectangular", "cylindrical": "Cylindrical",
+                           "polygonal": "Polygonal", "custom": "Custom"}[
+                               str(stock_type).strip().lower()]
+        group.addProperty("App::PropertyInteger", "PolygonSideCount", "WaxMold")
+        group.PolygonSideCount = int(polygon_sides)
+        if custom_stock is not None:
+            group.addProperty("App::PropertyLink", "CustomStockSource", "WaxMold")
+            group.CustomStockSource = custom_stock
+        group.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
+        group.ExtraThickness = plate_extra
+        group.addProperty("App::PropertyInteger", "PartingPlaneCount", "WaxMold")
+        group.PartingPlaneCount = len(planes)
+        group.addProperty("App::PropertyInteger", "GeneratedBodyPieceCount", "WaxMold")
+        group.GeneratedBodyPieceCount = len(output_shapes)
+        group.addProperty("App::PropertyInteger", "EffectiveStockSplitCount", "WaxMold")
+        group.EffectiveStockSplitCount = split_count
+        group.addProperty("App::PropertyLength", "StockBoundingBoxX", "WaxMold")
+        group.StockBoundingBoxX = stock.BoundBox.XLength
+        group.addProperty("App::PropertyLength", "StockBoundingBoxY", "WaxMold")
+        group.StockBoundingBoxY = stock.BoundBox.YLength
+        group.addProperty("App::PropertyLength", "StockBoundingBoxZ", "WaxMold")
+        group.StockBoundingBoxZ = stock.BoundBox.ZLength
+        group.addProperty("App::PropertyVolume", "StockVolume", "WaxMold")
+        group.StockVolume = stock_volume
+        group.addProperty("App::PropertyVolume", "GeneratedBodyVolume", "WaxMold")
+        group.GeneratedBodyVolume = total_volume
+        group.addProperty("App::PropertyString", "GenerationStatus", "WaxMold")
+        group.GenerationStatus = (
+            "Planar multi-piece {} stock; stock is one valid solid and volume is conserved. "
+            "Inspect every interface, cavity, clearance and opening path before manufacture."
+            .format(str(stock_type).lower()))
+    
+        for index, shape in enumerate(output_shapes, 1):
+            obj = doc.addObject("Part::Feature", "WaxMoldBodyPiece{:03d}".format(index))
+            created_objects.append(obj)
+            obj.Label = "Main mold body piece {:03d}".format(index)
+            obj.Shape = shape
+            obj.addProperty("App::PropertyInteger", "BodyPieceIndex", "WaxMold")
+            obj.BodyPieceIndex = index
+            obj.ViewObject.ShapeColor = (0.78, 0.82, 0.88)
+            group.addObject(obj)
+    
+        doc.recompute()
+        return group, output_shapes
+    except Exception:
+        for created in reversed(created_objects):
+            try:
+                doc.removeObject(created.Name)
+            except Exception:
+                pass
+        try:
+            doc.recompute()
+        except Exception:
+            pass
+        raise
