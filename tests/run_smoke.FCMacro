@@ -360,6 +360,11 @@ try:
           "Mold group should retain its source parting-plane link")
     check(linked_lower.Shape.isValid() and linked_upper.Shape.isValid(),
           "Parting-plane-driven mold halves should be valid")
+    check(linked_group.PartingContourEdgeCount >= 4 and
+          linked_group.PartingContourClosedWireCount >= 1 and
+          linked_group.PartingContourOpenWireCount == 0 and
+          linked_group.PartingContourLength > 0.0,
+          "Mold blank should inherit measured parting contour diagnostics")
 
     silhouette, silhouette_details = find_silhouette_edge_candidates(
         pattern.Shape, App.Vector(0, 0, 1))
