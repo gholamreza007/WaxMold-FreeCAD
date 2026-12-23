@@ -26,6 +26,7 @@ from .opening_sequence import plan_mold_opening_sequence
 from .opening_sequence import plan_mold_mechanism_sequence
 from .opening_sequence import analyze_mold_mechanism_sequence_motion
 from .opening_sequence import analyze_part_ejection_path
+from .opening_sequence import estimate_part_ejection_stroke
 from .opening_sequence import analyze_synchronized_motion_paths
 from .opening_sequence import analyze_rigid_multiaxis_motion_paths
 from .opening_sequence import analyze_time_synchronized_multiaxis_paths
@@ -4211,11 +4212,6 @@ class AnalyzePartEjectionPathCommand:
             direction = [float(value.strip()) for value in str(direction_text).split(",")]
             if len(direction) != 3:
                 raise ValueError("Ejection direction must contain exactly three comma-separated values.")
-            stroke, accepted = QtGui.QInputDialog.getDouble(
-                None, "WaxMold — Ejection stroke", "Ejection stroke (mm):",
-                20.0, 0.001, 1e7, 3)
-            if not accepted:
-                return
             duration, accepted = QtGui.QInputDialog.getDouble(
                 None, "WaxMold — Ejection duration", "Ejection duration (seconds):",
                 1.0, 0.001, 1e7, 3)
@@ -4227,9 +4223,18 @@ class AnalyzePartEjectionPathCommand:
                 0.5, 0.0, 1e6, 4)
             if not accepted:
                 return
+            components = [(obj.Name, obj.Label, obj.Shape) for obj in selected]
+            estimate = estimate_part_ejection_stroke(
+                components, part_id, direction, required_clearance=clearance)
+            stroke, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Ejection stroke",
+                "Ejection stroke (mm); AABB estimate: {:.3f}".format(
+                    estimate["suggested_stroke_mm"]),
+                max(0.001, estimate["suggested_stroke_mm"]), 0.001, 1e7, 3)
+            if not accepted:
+                return
             result = analyze_part_ejection_path(
-                [(obj.Name, obj.Label, obj.Shape) for obj in selected],
-                part_id, direction, stroke, duration,
+                components, part_id, direction, stroke, duration,
                 required_clearance=clearance)
             doc = App.ActiveDocument
             group = doc.addObject("App::DocumentObjectGroup", "PartEjectionPathReview")
