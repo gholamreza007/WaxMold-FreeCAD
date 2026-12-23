@@ -55,7 +55,7 @@ def _number(label, default, minimum=0.001, maximum=1e9, decimals=3):
 
 
 def _report(title, lines):
-    QtGui.QMessageBox.information(None, title, "\\n".join(lines))
+    QtGui.QMessageBox.information(None, title, "\n".join(lines))
 
 
 class _Command:
