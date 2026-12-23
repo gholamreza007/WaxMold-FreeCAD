@@ -3980,16 +3980,17 @@ class AnalyzeTimeSynchronizedMultiAxisMotionCommand:
             if len(components) < 2:
                 raise ValueError("Select at least two distinct solid components.")
 
-            example = '[{"type":"translation","vector":[0,0,20],"duration":2.0},\\n' + \\
-                      ' {"type":"rotation","pivot":[0,0,0],"axis":[0,1,0],"angle_degrees":45,"duration":1.0}]'
+            example = (
+                '[{"type":"translation","vector":[0,0,20],"duration":2.0},\n'
+                ' {"type":"rotation","pivot":[0,0,0],"axis":[0,1,0],"angle_degrees":45,"duration":1.0}]')
             for unique_id, label, shape in components:
                 raw, ok = QtGui.QInputDialog.getMultiLineText(
                     None, "WaxMold — Timed path: {}".format(label),
-                    "Enter a JSON array of ordered motion legs.\\n"
-                    "Translation: type, vector [x,y,z], duration (seconds).\\n"
-                    "Rotation: type, pivot [x,y,z], axis [x,y,z], angle_degrees, duration.\\n"
-                    "Coordinates and translations are mm; angles are degrees.\\n"
-                    "Components are synchronized from t=0; shorter paths hold their final pose.\\n"
+                    "Enter a JSON array of ordered motion legs.\n"
+                    "Translation: type, vector [x,y,z], duration (seconds).\n"
+                    "Rotation: type, pivot [x,y,z], axis [x,y,z], angle_degrees, duration.\n"
+                    "Coordinates and translations are mm; angles are degrees.\n"
+                    "Components are synchronized from t=0; shorter paths hold their final pose.\n"
                     "Example:", example)
                 if not ok:
                     return
