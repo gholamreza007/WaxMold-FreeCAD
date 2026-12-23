@@ -1273,6 +1273,35 @@ try:
           timed_rotation["status"] == "continuous-clearance-certified",
           "Adaptive bounds should certify separated timed rotation and early-finish hold")
 
+    trapezoidal_result = analyze_time_synchronized_multiaxis_paths(
+        [("profile_a", "Profile A", timed_a),
+         ("profile_b", "Profile B", timed_b)],
+        {"profile_a": [{"type": "translation", "vector": (2, 0, 0),
+                        "duration": 2.0, "profile": "trapezoidal",
+                        "max_speed": 2.0, "max_acceleration": 2.0,
+                        "max_deceleration": 2.0}],
+         "profile_b": [{"type": "translation", "vector": (0, 0, 0),
+                        "duration": 2.0}]},
+        max_phase_step=0.25)
+    check(trapezoidal_result["status"] == "continuous-clearance-certified",
+          "Feasible trapezoidal rest-to-rest motion should be included in conservative clearance analysis")
+
+    infeasible_profile_rejected = False
+    try:
+        analyze_time_synchronized_multiaxis_paths(
+            [("profile_a", "Profile A", timed_a),
+             ("profile_b", "Profile B", timed_b)],
+            {"profile_a": [{"type": "translation", "vector": (2, 0, 0),
+                            "duration": 0.2, "profile": "trapezoidal",
+                            "max_speed": 2.0, "max_acceleration": 2.0,
+                            "max_deceleration": 2.0}],
+             "profile_b": [{"type": "translation", "vector": (0, 0, 0),
+                            "duration": 1.0}]})
+    except ValueError:
+        infeasible_profile_rejected = True
+    check(infeasible_profile_rejected,
+          "Trapezoidal motion must reject durations that violate acceleration limits")
+
     between_a = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))
     between_b = Part.makeBox(1.0, 1.0, 1.0, App.Vector(1, 0, 0))
     between_result = analyze_time_synchronized_multiaxis_paths(
