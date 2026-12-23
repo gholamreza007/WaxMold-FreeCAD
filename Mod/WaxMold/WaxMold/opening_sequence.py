@@ -1213,6 +1213,7 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
             raise ValueError("Stage {} contains paths for components outside that stage: {}.".format(
                 stage_index + 1, ", ".join(sorted(str(value) for value in unknown))))
         active_durations = []
+        normalized_paths = {}
         for identifier, path in raw_paths.items():
             if isinstance(path, (str, bytes)):
                 raise ValueError("Stage {} path for {} must be a leg sequence.".format(
@@ -1225,6 +1226,7 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
             if not legs:
                 raise ValueError("Stage {} path for {} cannot be empty.".format(
                     stage_index + 1, identifier))
+            normalized_paths[identifier] = legs
             duration = 0.0
             for leg in legs:
                 if not hasattr(leg, "get"):
@@ -1244,8 +1246,8 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
                 stage_index + 1))
         synchronized_paths = {}
         for identifier in component_map:
-            if identifier in raw_paths:
-                active_path = list(raw_paths[identifier])
+            if identifier in normalized_paths:
+                active_path = list(normalized_paths[identifier])
                 active_duration = sum(float(leg["duration"]) for leg in active_path)
                 if active_duration < duration - 1e-9:
                     active_path.append({
@@ -1265,7 +1267,7 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
             min_phase_interval=min_phase_interval)
         report = {"stage": stage_index + 1,
                   "component_ids": [entry["id"] for entry in stage.get("components", [])],
-                  "moving_component_ids": list(raw_paths.keys()),
+                  "moving_component_ids": list(normalized_paths.keys()),
                   "stage_duration_seconds": duration,
                   "analysis": analysis}
         stage_reports.append(report)
@@ -1275,7 +1277,7 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
                                   "incomplete-geometry-checks"):
             break
         # Carry each completed stage's final rigid pose into the next stage.
-        for identifier, path in raw_paths.items():
+        for identifier, path in normalized_paths.items():
             current_id, current_label, current_shape = component_map[identifier]
             final_shape = current_shape.copy()
             for leg in path:
