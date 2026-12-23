@@ -487,8 +487,8 @@ class CreateSliderGuideAssemblyCommand:
                 "Created linked slider guide assembly.\\n"
                 "Guide rods: {} | Bushings: {}\\n"
                 "Carriage bores: {}\\n{}\\n"
-                "Conceptual packaging only: no load rating, fit certification,
-                lubrication, fastener design or full-stroke clearance proof.".format(
+                "Conceptual packaging only: no load rating, fit certification, "
+                "lubrication, fastener design or full-stroke clearance proof.".format(
                     len(parts["guide_rods"]), len(parts["bushings"]),
                     parts["carriage"].GuideBoreCount, assembly.AssemblyStatus))
         except Exception as exc:
