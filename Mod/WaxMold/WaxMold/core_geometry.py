@@ -524,6 +524,91 @@ def create_slider_guide_bushings(doc, carriage_obj, inner_radial_clearance=0.05,
     return group, bushings
 
 
+def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
+                                lateral_margin=2.0, engagement_length=15.0,
+                                carriage_thickness=12.0, bore_clearance=0.1,
+                                carriage_side_margin=5.0,
+                                carriage_vertical_margin=5.0,
+                                carriage_axial_offset=0.0,
+                                bushing_inner_clearance=0.05,
+                                bushing_outer_clearance=0.05,
+                                bushing_extension=0.0,
+                                retainer_thickness=10.0,
+                                retainer_side_margin=5.0,
+                                retainer_vertical_margin=5.0):
+    """Build a linked conceptual slider guide assembly in one operation.
+
+    The assembly contains two guide-rod envelopes, a perforated carriage,
+    two plain bushings and a rear retainer plate. Geometry is a packaging
+    layout only: it is not a rated mechanism or proof of continuous motion.
+    All created objects are rolled back if any sub-operation fails.
+    """
+    if doc is None or core_obj is None or not hasattr(core_obj, "Shape"):
+        raise ValueError("A document and generated slider insert are required.")
+    if core_obj not in doc.Objects:
+        raise ValueError("Slider insert must belong to the target document.")
+    if core_obj.Shape.isNull() or not core_obj.Shape.isValid() or not core_obj.Shape.Solids:
+        raise ValueError("Slider insert must contain valid solid geometry.")
+    dimensions = (guide_diameter, lateral_margin, engagement_length,
+                  carriage_thickness, bore_clearance, carriage_side_margin,
+                  carriage_vertical_margin, carriage_axial_offset,
+                  bushing_inner_clearance, bushing_outer_clearance,
+                  bushing_extension, retainer_thickness,
+                  retainer_side_margin, retainer_vertical_margin)
+    values = [float(value) for value in dimensions]
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("All guide assembly dimensions must be finite.")
+    if any(value <= 0.0 for value in (values[0], values[1], values[2],
+                                      values[3], values[5], values[6],
+                                      values[11], values[12], values[13])):
+        raise ValueError("Guide diameter, margins, engagement and plate dimensions must be positive.")
+    if any(value < 0.0 for value in (values[4], values[7], values[8],
+                                     values[9], values[10])):
+        raise ValueError("Clearances and carriage offset cannot be negative.")
+    before = set(obj.Name for obj in doc.Objects)
+    assembly = None
+    try:
+        guide_group, rods = create_slider_guide_rods(
+            doc, core_obj, values[0], values[1], values[2])
+        carriage = create_slider_carriage_plate(
+            doc, guide_group, values[3], values[4], values[5],
+            values[6], values[7])
+        bushing_group, bushings = create_slider_guide_bushings(
+            doc, carriage, values[8], values[9], values[10])
+        retainer = create_slider_rear_retainer_plate(
+            doc, guide_group, values[11], values[12], values[13])
+        assembly = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderGuideAssembly")
+        assembly.Label = "Slider guide assembly — {}".format(core_obj.Label)
+        for prop, typ, value in (
+            ("CoreInsert", "App::PropertyLink", core_obj),
+            ("GuideLayout", "App::PropertyLink", guide_group),
+            ("CarriagePlate", "App::PropertyLink", carriage),
+            ("BushingSet", "App::PropertyLink", bushing_group),
+            ("RearRetainer", "App::PropertyLink", retainer),
+            ("GuideRodCount", "App::PropertyInteger", len(rods)),
+            ("BushingCount", "App::PropertyInteger", len(bushings)),
+            ("AssemblyStatus", "App::PropertyString",
+             "Conceptual geometry assembled; no load rating, fit certification, lubrication, fastener design or full-stroke clearance proof."),
+        ):
+            assembly.addProperty(typ, prop, "WaxMold")
+            setattr(assembly, prop, value)
+        for child in (guide_group, carriage, bushing_group, retainer):
+            assembly.addObject(child)
+        doc.recompute()
+        return assembly, {"guide_layout": guide_group, "guide_rods": rods,
+                          "carriage": carriage, "bushing_set": bushing_group,
+                          "bushings": bushings, "rear_retainer": retainer}
+    except Exception:
+        for obj in list(doc.Objects):
+            if obj.Name not in before:
+                try:
+                    doc.removeObject(obj.Name)
+                except Exception:
+                    pass
+        doc.recompute()
+        raise
+
+
 def create_slider_stop_collars(doc, guide_group, collar_width=8.0,
                                radial_wall=3.0, rod_clearance=0.05,
                                axial_position=0.0):
