@@ -23,7 +23,7 @@ from WaxMold.cam_planner import (
 )
 from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
-from WaxMold.draft_analysis import analyze_draft
+from WaxMold.draft_analysis import analyze_draft, create_draft_review_object
 from WaxMold.undercut_analysis import (
     analyze_undercuts, create_undercut_review_object,
     create_bidirectionally_blocked_review_object,
@@ -274,6 +274,25 @@ try:
 
     draft = analyze_draft(pattern.Shape, App.Vector(0, 0, 1), 1.0)
     check(draft["face_count"] == 6, "Draft screening should visit every face")
+    check(draft["low_draft_faces"] and
+          len(draft["faces"]) == 6 and
+          all("minimum_margin_degrees" in item and
+              "draft_p50_degrees" in item and
+              "low_draft_sample_fraction" in item
+              for item in draft["faces"]),
+          "Draft screening should expose per-face margin and distribution metrics")
+    check(abs(draft["low_draft_face_area_mm2"] - 512.0) < 1e-5 and
+          0.0 < draft["low_draft_face_area_fraction"] < 1.0,
+          "Box low-draft area should count the four side faces exactly")
+    draft_review = create_draft_review_object(doc, pattern, draft)
+    check(draft_review is not None and draft_review.Shape.isValid() and
+          draft_review.SourcePattern == pattern and
+          draft_review.LowDraftFaceCount == 4 and
+          abs(draft_review.FlaggedFaceAreaMm2 - 512.0) < 1e-5,
+          "Draft review object should persist linked low-draft face geometry and metrics")
+    no_low_draft = analyze_draft(pattern.Shape, App.Vector(0, 0, 1), 89.9)
+    check(create_draft_review_object(doc, pattern, no_low_draft) is None,
+          "Draft review should not create an empty marker when no faces are flagged")
     cylinder = Part.makeCylinder(5, 20)
     cylinder_draft = analyze_draft(cylinder, App.Vector(0, 0, 1), 1.0)
     check(cylinder_draft["sample_count"] > cylinder_draft["face_count"],
