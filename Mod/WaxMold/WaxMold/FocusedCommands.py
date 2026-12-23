@@ -1,0 +1,239 @@
+"""Focused GUI commands: mold construction, feed channels and vent primitives."""
+import os
+import FreeCAD as App
+import FreeCADGui as Gui
+from .analysis import analyze_shape, format_report
+from .validation import validate_shape
+from .draft_analysis import analyze_draft
+from .parting import (create_parting_plane, create_silhouette_candidates,
+                      propose_midplane, create_manual_parting_plane_from_face)
+from .mold_blank import create_two_plate_blank
+from .multi_piece_mold import create_multi_piece_mold_body
+from .feed_system import make_cylindrical_feed
+
+_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "Resources", "icons", "tools")
+try:
+    from PySide import QtGui
+except ImportError:
+    from PySide6 import QtWidgets as QtGui
+
+
+def _selected_part():
+    selected = Gui.Selection.getSelection()
+    if len(selected) != 1 or not hasattr(selected[0], "Shape"):
+        raise ValueError("Select exactly one Part object containing a Shape.")
+    return selected[0]
+
+
+def _pull_direction():
+    values = []
+    for axis, default in (("X", 0.0), ("Y", 0.0), ("Z", 1.0)):
+        value, ok = QtGui.QInputDialog.getDouble(None, "WaxMold",
+            "Pull direction {}:".format(axis), default, -1e6, 1e6, 5)
+        if not ok:
+            return None
+        values.append(value)
+    vector = App.Vector(*values)
+    if vector.Length <= 1e-9:
+        raise ValueError("Pull direction cannot be zero.")
+    return vector
+
+
+def _number(label, default, minimum=0.001, maximum=1e9, decimals=3):
+    value, ok = QtGui.QInputDialog.getDouble(None, "WaxMold", label,
+                                             default, minimum, maximum, decimals)
+    if not ok:
+        return None
+    return value
+
+
+def _report(title, lines):
+    QtGui.QMessageBox.information(None, title, "\n".join(lines))
+
+
+class _Command:
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def _run(self, callback):
+        try:
+            callback()
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold", str(exc))
+
+
+class AnalyzePattern(_Command):
+    def GetResources(self):
+        return {"MenuText": "Inspect Pattern", "ToolTip": "Inspect selected pattern geometry", "Pixmap": os.path.join(_ROOT, "pattern-inspect.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part()
+            _report("WaxMold — Pattern", format_report(obj.Label, analyze_shape(obj.Shape)).splitlines())
+        self._run(run)
+
+
+class ValidatePattern(_Command):
+    def GetResources(self):
+        return {"MenuText": "Validate Pattern", "ToolTip": "Check B-rep validity and solid structure", "Pixmap": os.path.join(_ROOT, "shape-validation.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            result = validate_shape(_selected_part().Shape)
+            _report("WaxMold — Shape validation", ["Errors:"] + result["issues"] + ["Warnings:"] + result["warnings"] )
+        self._run(run)
+
+
+class AnalyzeDraft(_Command):
+    def GetResources(self):
+        return {"MenuText": "Draft Screening", "ToolTip": "Screen pattern faces for low draft", "Pixmap": os.path.join(_ROOT, "draft-angle.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part()
+            axis = _pull_direction()
+            if axis is None: return
+            minimum = _number("Minimum draft angle (degrees):", 1.0, 0.0, 89.9, 2)
+            if minimum is None: return
+            result = analyze_draft(obj.Shape, axis, minimum)
+            _report("WaxMold — Draft screening", ["Faces: {}".format(result["face_count"]),
+                "Low-draft face indices: {}".format(result["low_draft_faces"]), result["note"]])
+        self._run(run)
+
+
+class CreatePartingPlane(_Command):
+    def GetResources(self):
+        return {"MenuText": "Create Parting Plane", "ToolTip": "Create a user-positioned planar parting proposal", "Pixmap": os.path.join(_ROOT, "parting-plane.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part(); axis = _pull_direction()
+            if axis is None: return
+            proposal = propose_midplane(obj.Shape, axis)
+            low, high = proposal["projection_min"], proposal["projection_max"]
+            offset = _number("Split offset from pull-side minimum (mm):", (high-low)*0.5, 0.001, high-low-0.001, 3)
+            if offset is None: return
+            create_parting_plane(App.ActiveDocument, obj.Shape, axis, offset=low+offset, source_pattern=obj)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+        self._run(run)
+
+
+class CreateManualPartingFace(_Command):
+    def GetResources(self):
+        return {"MenuText": "Use Selected Planar Face as Parting", "ToolTip": "Create a planar parting proposal from a selected pattern face", "Pixmap": os.path.join(_ROOT, "manual-parting-face.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and any(getattr(x, "SubObjects", None) for x in Gui.Selection.getSelectionEx())
+    def Activated(self):
+        def run():
+            entries = Gui.Selection.getSelectionEx()
+            if len(entries) != 1 or len(entries[0].SubObjects) != 1:
+                raise ValueError("Select exactly one planar face in the 3D view.")
+            entry = entries[0]; face = entry.SubObjects[0]
+            index = int(entry.SubElementNames[0][4:]) - 1 if entry.SubElementNames and entry.SubElementNames[0].startswith("Face") else 0
+            create_manual_parting_plane_from_face(App.ActiveDocument, entry.Object, face, face_index=index)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+        self._run(run)
+
+
+class FindSilhouette(_Command):
+    def GetResources(self):
+        return {"MenuText": "Find Parting Edge Candidates", "ToolTip": "Highlight edge-based parting candidates for review", "Pixmap": os.path.join(_ROOT, "silhouette-edges.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part(); axis = _pull_direction()
+            if axis is None: return
+            _, details = create_silhouette_candidates(App.ActiveDocument, obj, axis)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            _report("WaxMold — Parting candidates", ["Candidate edges: {}".format(len(details)), "Screening only; review the highlighted edges and resulting split."])
+        self._run(run)
+
+
+class CreateTwoHalfMold(_Command):
+    def GetResources(self):
+        return {"MenuText": "Create Two-Half Mold Blank", "ToolTip": "Generate two mold halves around the selected pattern", "Pixmap": os.path.join(_ROOT, "mold-blank.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part(); axis = _pull_direction()
+            if axis is None: return
+            margin = _number("Mold stock side margin (mm):", 20.0)
+            if margin is None: return
+            extra = _number("Extra stock thickness at each end (mm):", 20.0)
+            if extra is None: return
+            proposal = propose_midplane(obj.Shape, axis); depth = proposal["projection_max"]-proposal["projection_min"]
+            split = _number("Split distance from pull-side minimum (mm):", depth*0.5, 0.001, depth-0.001)
+            if split is None: return
+            create_two_plate_blank(App.ActiveDocument, obj, axis, margin, extra, split_distance=split)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().viewAxonometric(); Gui.activeDocument().activeView().fitAll()
+        self._run(run)
+
+
+class CreateMultiPieceMold(_Command):
+    def GetResources(self):
+        return {"MenuText": "Create Multi-Piece Mold", "ToolTip": "Partition mold stock using selected parting-plane proposals", "Pixmap": os.path.join(_ROOT, "multi-piece-mold.svg")}
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2
+    def Activated(self):
+        def run():
+            selected = Gui.Selection.getSelection()
+            patterns = [x for x in selected if hasattr(x, "Shape") and len(x.Shape.Solids) == 1]
+            planes = [x for x in selected if hasattr(x, "PlanePoint") and hasattr(x, "PullDirection")]
+            if len(patterns) != 1 or not planes:
+                raise ValueError("Select one pattern solid and one or more WaxMold parting-plane proposals.")
+            axis = _pull_direction()
+            if axis is None: return
+            margin = _number("Mold stock side margin (mm):", 20.0)
+            if margin is None: return
+            extra = _number("Extra stock thickness (mm):", 20.0)
+            if extra is None: return
+            create_multi_piece_mold_body(App.ActiveDocument, patterns[0], planes, axis, margin, extra)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+        self._run(run)
+
+
+class CreateFeedPrimitive(_Command):
+    def GetResources(self):
+        return {"MenuText": "Create Sprue / Runner / Gate / Vent Segment", "ToolTip": "Create a parametric straight cylindrical feed or vent segment", "Pixmap": os.path.join(_ROOT, "polyline-feed.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None
+    def Activated(self):
+        def run():
+            kind, ok = QtGui.QInputDialog.getItem(None, "WaxMold", "Component type:", ["Sprue", "Runner", "Gate", "Vent"], 1, False)
+            if not ok: return
+            radius = _number("Radius (mm):", 2.0)
+            if radius is None: return
+            length = _number("Length (mm):", 30.0)
+            if length is None: return
+            values = []
+            for label, default in (("Base X (mm):",0.0),("Base Y (mm):",0.0),("Base Z (mm):",0.0),("Direction X:",0.0),("Direction Y:",0.0),("Direction Z:",1.0)):
+                value = _number(label, default, -1e9, 1e9, 4)
+                if value is None: return
+                values.append(value)
+            point = App.Vector(*values[:3]); direction = App.Vector(*values[3:])
+            obj = make_cylindrical_feed(App.ActiveDocument, kind, radius, length, point, direction, kind)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            _report("WaxMold — Feed component", ["Created: {}".format(obj.Label), "This is a straight primitive only; connected curved route editing is a planned active-scope feature."])
+        self._run(run)
+
+
+for name, command in [
+    ("WaxMold_InspectPattern", AnalyzePattern()),
+    ("WaxMold_ValidatePattern", ValidatePattern()),
+    ("WaxMold_AnalyzeDraft", AnalyzeDraft()),
+    ("WaxMold_CreatePartingPlane", CreatePartingPlane()),
+    ("WaxMold_CreateManualPartingFace", CreateManualPartingFace()),
+    ("WaxMold_FindSilhouette", FindSilhouette()),
+    ("WaxMold_CreateTwoHalfMold", CreateTwoHalfMold()),
+    ("WaxMold_CreateMultiPieceMold", CreateMultiPieceMold()),
+    ("WaxMold_CreateFeedPrimitive", CreateFeedPrimitive()),
+]:
+    Gui.addCommand(name, command)
+
