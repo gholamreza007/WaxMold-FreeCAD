@@ -1206,8 +1206,8 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
         raw_paths = stage_motion_paths[stage_index]
         if not hasattr(raw_paths, "items"):
             raise ValueError("Motion paths for stage {} must be a mapping.".format(stage_index + 1))
-        if not raw_paths:
-            raise ValueError("Stage {} must define at least one moving component.".format(stage_index + 1))
+        if not raw_paths and stage_durations is None:
+            raise ValueError("An empty stage requires an explicit positive stage duration.")
         unknown = set(raw_paths) - stage_ids
         if unknown:
             raise ValueError("Stage {} contains paths for components outside that stage: {}.".format(
@@ -1268,6 +1268,28 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
                                   "clearance-violation-at-sample",
                                   "incomplete-geometry-checks"):
             break
+        # Carry each completed stage's final rigid pose into the next stage.
+        for identifier, path in raw_paths.items():
+            current_id, current_label, current_shape = component_map[identifier]
+            final_shape = current_shape.copy()
+            for leg in path:
+                kind = str(leg.get("type", "")).strip().lower()
+                if kind == "translation":
+                    vector = _as_point(leg.get("vector"),
+                                       "Stage {} translation".format(stage_index + 1))
+                    final_shape.translate(vector)
+                elif kind == "rotation":
+                    pivot = _as_point(leg.get("pivot"),
+                                      "Stage {} rotation pivot".format(stage_index + 1))
+                    axis = _as_vector(leg.get("axis"),
+                                      "Stage {} rotation axis".format(stage_index + 1))
+                    angle = float(leg.get("angle_degrees"))
+                    if not math.isfinite(angle) or abs(angle) <= 1e-12 or abs(angle) > 360.0:
+                        raise ValueError("Stage {} rotation angle is invalid.".format(stage_index + 1))
+                    final_shape.rotate(pivot, axis, angle)
+                else:
+                    raise ValueError("Unsupported motion leg in completed stage.")
+            component_map[identifier] = (current_id, current_label, final_shape)
     if "collision-at-sample" in all_statuses:
         overall = "collision-at-sample"
     elif "clearance-violation-at-sample" in all_statuses:
