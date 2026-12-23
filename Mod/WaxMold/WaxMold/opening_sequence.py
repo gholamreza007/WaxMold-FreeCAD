@@ -1194,6 +1194,26 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
     if set(planned_ids) != set(component_map) or len(planned_ids) != len(component_map):
         raise ValueError("Sequence plan must contain exactly the supplied mold components.")
     stages = sequence_plan.get("stages", [])
+    if not isinstance(stages, (list, tuple)) or not stages:
+        raise ValueError("The dependency plan must contain at least one stage.")
+    staged_ids = []
+    for stage_index, stage in enumerate(stages, 1):
+        if not hasattr(stage, "get"):
+            raise ValueError("Dependency stage {} must be a mapping.".format(stage_index))
+        if int(stage.get("stage", stage_index)) != stage_index:
+            raise ValueError("Dependency stage indices must be consecutive and ordered.")
+        entries = stage.get("components")
+        if not isinstance(entries, (list, tuple)) or not entries:
+            raise ValueError("Dependency stage {} must contain components.".format(stage_index))
+        for entry in entries:
+            if not hasattr(entry, "get"):
+                raise ValueError("Every staged component must be a mapping.")
+            identifier = str(entry.get("id", "")).strip()
+            if not identifier:
+                raise ValueError("Every staged component needs a non-empty id.")
+            staged_ids.append(identifier)
+    if len(staged_ids) != len(set(staged_ids)) or set(staged_ids) != set(component_map):
+        raise ValueError("Dependency stages must contain every supplied component exactly once.")
     if not isinstance(stage_motion_paths, (list, tuple)) or len(stage_motion_paths) != len(stages):
         raise ValueError("Provide exactly one motion-path mapping for each dependency stage.")
     if stage_durations is not None:
@@ -1274,7 +1294,10 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
         all_statuses.append(analysis["status"])
         if analysis["status"] in ("collision-at-sample",
                                   "clearance-violation-at-sample",
-                                  "incomplete-geometry-checks"):
+                                  "incomplete-geometry-checks",
+                                  "possible-interference-unresolved"):
+            # Do not propagate an uncertain pose into later stages. A later
+            # stage is meaningful only when the preceding stage is certified.
             break
         # Carry each completed stage's final rigid pose into the next stage.
         for identifier, path in normalized_paths.items():
