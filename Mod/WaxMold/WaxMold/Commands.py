@@ -3485,11 +3485,16 @@ class SplitPatternByPartingPlaneCommand:
                 "Original volume: {:.6g} mm³\n"
                 "A-side volume: {:.6g} mm³\n"
                 "B-side volume: {:.6g} mm³\n"
-                "Volume conservation error: {:.6g} mm³\n\n"
+                "Volume conservation error: {:.6g} mm³\n"
+                "Parting contour: {:.6g} mm, {} edges, {} closed / {} open wires\n\n"
                 "This is a geometric plane split only; inspect shutoffs, "
                 "parting interfaces, draft, opening motion and manufacturability."
                 .format(report["original_volume"], report["lower_volume"],
-                        report["upper_volume"], report["volume_error"]))
+                        report["upper_volume"], report["volume_error"],
+                        report["interface"]["total_section_length"],
+                        report["interface"]["edge_count"],
+                        report["interface"]["closed_wire_count"],
+                        report["interface"]["open_wire_count"]))
         except Exception as exc:
             QtGui.QMessageBox.warning(None, "WaxMold — Pattern split", str(exc))
 
