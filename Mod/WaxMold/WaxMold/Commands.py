@@ -4363,7 +4363,7 @@ class PlanSideActionReleaseSequenceCommand:
                                   ", ".join(str(value) for value in plan["blocked_from_both_directions_faces"]))])
             lines.extend(["", plan["method"], "Persistent report: {}".format(group.Name)])
             QtGui.QMessageBox.information(
-                None, "WaxMold — Side-action release plan", "\\n".join(lines))
+                None, "WaxMold — Side-action release plan", "\n".join(lines))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Side-action release plan", str(exc))
