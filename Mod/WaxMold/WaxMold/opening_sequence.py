@@ -32,6 +32,20 @@ def _validate_component_shape(shape, label):
     if shape is None or shape.isNull() or not shape.isValid() or not shape.Solids:
         raise ValueError("{} must contain valid solid geometry.".format(label))
 
+def _as_point(value, label):
+    """Convert a 3D point without applying the non-zero vector constraint."""
+    try:
+        point = App.Vector(value)
+    except Exception:
+        try:
+            point = App.Vector(float(value[0]), float(value[1]), float(value[2]))
+        except Exception:
+            raise ValueError("{} must be a 3D point.".format(label))
+    if not all(math.isfinite(component) for component in
+               (point.x, point.y, point.z)):
+        raise ValueError("{} contains non-finite coordinates.".format(label))
+    return point
+
 
 def _path_swept_envelopes(shape, vectors, component_label):
     """Build one exact translational swept envelope per consecutive path leg."""
@@ -605,7 +619,8 @@ def analyze_rigid_multiaxis_motion_paths(components, motion_paths,
                 current.translate(delta)
                 descriptor = {"type": "translation", "vector": (delta.x, delta.y, delta.z)}
             elif leg_type == "rotation":
-                pivot = App.Vector(leg.get("pivot"))
+                pivot = _as_point(leg.get("pivot"),
+                                   "{} rotation pivot {}".format(label, leg_index))
                 axis = _as_vector(leg.get("axis"),
                                  "{} rotation axis {}".format(label, leg_index))
                 angle = float(leg.get("angle_degrees"))
