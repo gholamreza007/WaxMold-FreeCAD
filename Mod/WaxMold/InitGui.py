@@ -1,4 +1,4 @@
-"""Register WaxMold with task-oriented menus and focused toolbars."""
+"""Register the focused WaxMold mold/feed/vent workbench."""
 import os
 import FreeCADGui as Gui
 
@@ -9,118 +9,35 @@ _ICON = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 class WaxMoldWorkbench(Gui.Workbench):
     MenuText = "WaxMold"
-    ToolTip = "Professional wax-injection mold design, analysis and manufacturing preparation"
+    ToolTip = "Mold construction, wax feed channels and air vent design"
     Icon = _ICON
 
     def Initialize(self):
-        # Import registers every Gui command before menus/toolbars are built.
-        from WaxMold import Commands  # noqa: F401
+        # Only the focused command module is imported. Deferred CAE/CAM,
+        # mesh-repair and slider-engineering commands remain in the archive.
+        from WaxMold import FocusedCommands  # noqa: F401
 
         menus = {
-            "Mesh Quality": [
-                "WaxMold_VisualizeMeshDefects",
-            ],
-            "Pattern & Geometry": [
-                "WaxMold_AnalyzePattern",
-                "WaxMold_ValidateShape",
+            "Pattern & Parting": [
+                "WaxMold_InspectPattern",
+                "WaxMold_ValidatePattern",
                 "WaxMold_AnalyzeDraft",
-                "WaxMold_AnalyzeUndercuts",
-                "WaxMold_RankAutomaticPullDirections",
-                "WaxMold_RankAutomaticPartingCandidates",
+                "WaxMold_FindSilhouette",
                 "WaxMold_CreatePartingPlane",
-                "WaxMold_CreateManualPartingPlaneFromFace",
-                "WaxMold_CreateSilhouetteCandidates",
+                "WaxMold_CreateManualPartingFace",
             ],
-            "Mold Design": [
-                "WaxMold_CreateMoldBlank",
-                "WaxMold_CreateMoldBlankFromPartingPlane",
-                "WaxMold_CreateMultiPieceMoldBody",
+            "Mold Construction": [
+                "WaxMold_CreateTwoHalfMold",
+                "WaxMold_CreateMultiPieceMold",
             ],
-            "Cores & Side Actions": [
-                "WaxMold_CreatePlanarCore",
-                "WaxMold_AnalyzeCoreTravel",
-                "WaxMold_CreateSliderGuideRods",
-                "WaxMold_CreateSliderRearRetainer",
-                "WaxMold_CreateSliderCarriage",
-                "WaxMold_CreateCoreMountCarriage",
-                "WaxMold_CreateCoreMountFlange",
-                "WaxMold_CreateCoreMountFasteners",
-                "WaxMold_CreateSliderGuideBushings",
-                "WaxMold_CreateSliderStopCollars",
-                "WaxMold_CreateSplitSliderStopCollars",
-            ],
-            "Motion & Opening": [
-                "WaxMold_AnalyzeMoldTranslationMotion",
-                "WaxMold_AnalyzeMoldPolylineMotion",
-                "WaxMold_PlanMoldOpeningSequence",
-                "WaxMold_AnalyzeSliderAssemblyMotion",
-                "WaxMold_CreateSliderSCurveMotionProfile",
-                "WaxMold_CreateSliderMotionSetup",
-                "WaxMold_CreateSliderAssemblySnapshot",
-                "WaxMold_CreateSliderMotionStates",
-                "WaxMold_LiveSliderMotionPreview",
-                "WaxMold_ExportSliderAssemblySTEP",
-            ],
-            "Slider Engineering": [
-                "WaxMold_ValidateSliderHardwareInterference",
-                "WaxMold_AnalyzeSliderGuideAlignment",
-                "WaxMold_AnalyzeCoreMountFastenerFit",
-                "WaxMold_AnalyzeCoreMountSocketAccess",
-                "WaxMold_AnalyzeAssemblyServiceSequence",
-                "WaxMold_AnalyzeCoreRemovalServiceability",
-                "WaxMold_AssessSliderStructuralCapacity",
-                "WaxMold_AssessSliderAssemblyStiffness",
-                "WaxMold_AnalyzeSliderBushingSupportRigidity",
-                "WaxMold_AnalyzeSliderBoltGroup",
-                "WaxMold_AnalyzePreloadedSliderJoint",
-                "WaxMold_AssessSliderPlateBending",
-                "WaxMold_AnalyzeCoupledSliderPlateBolt",
-                "WaxMold_AnalyzeFlexiblePreloadedJoint",
-                "WaxMold_AnalyzeCombinedSliderJoint",
-                "WaxMold_AssessBoltedPlateLimitStates",
-                "WaxMold_AssessSliderThermalExpansion",
-                "WaxMold_AssessSliderClearanceTolerances",
-                "WaxMold_CalculateSliderActuatorSizing",
-            ],
-            "Machining & CAM": [
-                "WaxMold_ScreenPlanarMachiningAccess",
-                "WaxMold_RunComprehensiveMachiningAssessment",
-                "WaxMold_CreateCAMToolDefinition",
-                "WaxMold_BuildIntegratedCAMPlan",
-                "WaxMold_CreateHelicalFlutePreview",
-                "WaxMold_CreateHelicalFlutedCutter",
-                "WaxMold_CreateConservativeToolEnvelope",
-                "WaxMold_CreateConservativeToolAssemblyEnvelope",
-                "WaxMold_AnalyzeToolAssemblyApproachSweep",
-                "WaxMold_AnalyzeToolAssemblyPolylineFeed",
-                "WaxMold_AnalyzeToolAssemblyPoseSequence",
-                "WaxMold_AnalyzeToolAssemblyRotarySweep",
-                "WaxMold_AnalyzeHelicalFlutedCutter",
-                "WaxMold_CompareSixMachiningDirections",
-                "WaxMold_AnalyzeCylindricalMachiningFeatures",
-                "WaxMold_AnalyzeNarrowMachiningGaps",
-                "WaxMold_AnalyzeInternalRadiusCandidates",
+            "Feed & Air Vent": [
+                "WaxMold_CreateFeedPrimitive",
             ],
         }
-
-        # Keep the primary toolbar short; specialist commands remain available
-        # in dedicated toolbars and their matching menus.
         toolbars = {
-            "WaxMold — Mesh Quality": menus["Mesh Quality"],
-            "WaxMold — Core": [
-                "WaxMold_AnalyzePattern",
-                "WaxMold_ValidateShape",
-                "WaxMold_CreatePartingPlane",
-                "WaxMold_CreateMoldBlank",
-                "WaxMold_CreateMultiPieceMoldBody",
-            ],
-            "WaxMold — Geometry": menus["Pattern & Geometry"],
-            "WaxMold — Mold & Cores": menus["Mold Design"] + menus["Cores & Side Actions"],
-            "WaxMold — Motion": menus["Motion & Opening"],
-            "WaxMold — Slider Engineering": menus["Slider Engineering"],
-            "WaxMold — CAM": menus["Machining & CAM"],
+            "WaxMold — Mold": menus["Pattern & Parting"] + menus["Mold Construction"],
+            "WaxMold — Feed & Vent": menus["Feed & Air Vent"],
         }
-
         for name, commands in menus.items():
             self.appendMenu(["WaxMold", name], commands)
         for name, commands in toolbars.items():
