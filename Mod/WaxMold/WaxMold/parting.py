@@ -1,6 +1,7 @@
 """Parting-plane and edge-based silhouette candidate geometry."""
 import FreeCAD as App
 import Part
+import math
 from .pull_direction import normalized
 
 
