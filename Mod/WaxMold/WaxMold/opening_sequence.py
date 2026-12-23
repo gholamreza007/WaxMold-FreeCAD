@@ -1319,6 +1319,120 @@ def plan_mold_mechanism_sequence(components, dependencies=None):
                        "separate motion analysis.")}
 
 
+
+def plan_side_action_release_sequence(undercut_result, side_actions,
+                                     ejection_action=None):
+    """Build an explicit dependency plan linking candidate undercuts to actions.
+
+    Each side action maps one or more candidate face indices to a mechanism
+    component id. The caller supplies dependencies; this function does not
+    infer mechanical precedence from visibility samples. If an ejection_action
+    is supplied, it is scheduled after every side action by default, plus any
+    additional prerequisites supplied in its ``requires`` list.
+    """
+    if not hasattr(undercut_result, "get"):
+        raise ValueError("Undercut analysis result must be a mapping.")
+    candidate_raw = undercut_result.get("potential_side_action_faces")
+    if isinstance(candidate_raw, (str, bytes)) or candidate_raw is None:
+        raise ValueError("Undercut candidate face indices must be a sequence.")
+    try:
+        candidate_faces = [int(value) for value in candidate_raw]
+    except (TypeError, ValueError):
+        raise ValueError("Undercut candidate face indices must be integers.")
+    if any(value < 1 for value in candidate_faces) or len(set(candidate_faces)) != len(candidate_faces):
+        raise ValueError("Undercut candidate face indices must be unique positive integers.")
+    candidate_set = set(candidate_faces)
+    if isinstance(side_actions, (str, bytes)):
+        raise ValueError("Side actions must be a sequence of mappings.")
+    try:
+        actions = list(side_actions)
+    except TypeError:
+        raise ValueError("Side actions must be iterable.")
+    if candidate_set and not actions:
+        raise ValueError("Every candidate undercut face must be assigned to a side action.")
+    definitions = []
+    assigned = {}
+    action_ids = set()
+    face_map = []
+    for index, action in enumerate(actions, 1):
+        if not hasattr(action, "get"):
+            raise ValueError("Side action {} must be a mapping.".format(index))
+        identifier = str(action.get("id", "")).strip()
+        if not identifier or identifier in action_ids:
+            raise ValueError("Side-action ids must be unique and non-empty.")
+        action_ids.add(identifier)
+        raw_faces = action.get("face_indices", [])
+        if isinstance(raw_faces, (str, bytes)):
+            raise ValueError("Face indices for {} must be a sequence.".format(identifier))
+        try:
+            face_indices = [int(value) for value in raw_faces]
+        except (TypeError, ValueError):
+            raise ValueError("Face indices for {} must be integers.".format(identifier))
+        if not face_indices or len(set(face_indices)) != len(face_indices):
+            raise ValueError("Side action {} needs unique candidate face indices.".format(identifier))
+        unknown = sorted(set(face_indices) - candidate_set)
+        if unknown:
+            raise ValueError("Side action {} references non-candidate faces: {}.".format(
+                identifier, ", ".join(str(value) for value in unknown)))
+        for face_index in face_indices:
+            if face_index in assigned:
+                raise ValueError("Candidate face {} is assigned to multiple side actions.".format(face_index))
+            assigned[face_index] = identifier
+        requires = action.get("requires", [])
+        if isinstance(requires, (str, bytes)):
+            raise ValueError("Prerequisites for {} must be a list.".format(identifier))
+        definitions.append({
+            "id": identifier,
+            "label": str(action.get("label", identifier)),
+            "kind": str(action.get("kind", "side_action")),
+            "requires": list(requires),
+        })
+        face_map.append({"action_id": identifier, "face_indices": face_indices})
+    missing = sorted(candidate_set - set(assigned))
+    if missing:
+        raise ValueError("Candidate faces are not assigned to a side action: {}.".format(
+            ", ".join(str(value) for value in missing)))
+    ejection_id = None
+    if ejection_action is not None:
+        if not hasattr(ejection_action, "get"):
+            raise ValueError("Ejection action must be a mapping.")
+        ejection_id = str(ejection_action.get("id", "")).strip()
+        if not ejection_id or ejection_id in action_ids:
+            raise ValueError("Ejection action needs a unique non-empty id.")
+        extra_requires = ejection_action.get("requires", [])
+        if isinstance(extra_requires, (str, bytes)):
+            raise ValueError("Ejection prerequisites must be a list.")
+        prerequisites = list(dict.fromkeys(list(action_ids) + list(extra_requires)))
+        definitions.append({
+            "id": ejection_id,
+            "label": str(ejection_action.get("label", ejection_id)),
+            "kind": str(ejection_action.get("kind", "part_ejection")),
+            "requires": prerequisites,
+        })
+    plan = plan_mold_mechanism_sequence(definitions) if definitions else {
+        "status": "no-side-actions-required", "component_count": 0,
+        "stage_count": 0, "parallel_capacity": 0, "stages": [],
+        "sequence": [], "dependency_edges": [],
+        "method": "No potential side-action faces were supplied."
+    }
+    trapped_faces = undercut_result.get("blocked_from_both_directions_faces", [])
+    return {
+        "status": "release-order-planned" if definitions else "no-side-actions-required",
+        "candidate_face_count": len(candidate_set),
+        "assigned_candidate_face_count": len(assigned),
+        "unassigned_candidate_faces": missing,
+        "side_action_face_map": face_map,
+        "ejection_action_id": ejection_id,
+        "blocked_from_both_directions_faces": list(trapped_faces),
+        "blocked_faces_require_manual_review": bool(trapped_faces),
+        "sequence_plan": plan,
+        "method": ("Explicit user-authored face-to-mechanism mapping and dependency DAG. "
+                   "Sampled undercut visibility identifies review candidates only; it "
+                   "does not determine exact slider geometry, travel direction, stroke, "
+                   "or mechanical release precedence. The ejection action is ordered "
+                   "after all listed side actions, but this ordering is not a motion "
+                   "clearance or physical demolding certificate.")
+    }
 def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
                                            stage_motion_paths,
                                            stage_durations=None,
