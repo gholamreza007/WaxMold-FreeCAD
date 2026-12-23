@@ -139,6 +139,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Draft screening now retains signed normal orientation and per-face minimum/mean/percentile draft, threshold margin, low-draft sample ratio and full flagged-face area. The GUI creates a linked amber review compound with persistent face metrics. Flagged full-face area is a conservative review indicator, not the exact area below the draft threshold; this remains a screening tool rather than a release proof.
 
 ## Part ejection path assessment
+- Added `estimate_part_ejection_stroke` using projected world-AABB corners along the normalized ejection direction. It estimates a conservative axial travel that moves the part's trailing projection beyond the furthest supplied obstacle projection plus requested clearance; transverse separation is ignored, so the estimate can be substantially excessive.
+- The ejection-path API now embeds this estimate in its result. The FreeCAD command uses it as the initial editable stroke value and persists `SuggestedStrokeMM` beside the actual analyzed stroke. The user can override the estimate before running the full adaptive swept-path clearance assessment.
+- Smoke assertions cover a known axial estimate, normalized non-axis-aligned directions, and invalid zero direction. The AABB estimate is not a substitute for the actual B-rep swept-path analysis and says nothing about demolding forces or physical release.
 
 - Added `analyze_part_ejection_path` for a selected wax/casting part and all relevant opened-mold obstacle solids. The supplied world-coordinate ejection vector is normalized and the requested stroke is evaluated with the adaptive synchronized rigid-motion clearance analyzer.
 - All obstacle solids are held stationary while the part follows the full straight-line stroke. The result reports the normalized direction, stroke, duration, start/end center projection, obstacle IDs and the underlying continuous-clearance analysis.
