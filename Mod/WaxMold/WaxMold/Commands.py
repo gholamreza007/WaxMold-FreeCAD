@@ -24,6 +24,7 @@ from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
 from .opening_sequence import analyze_synchronized_motion_paths
+from .opening_sequence import analyze_rigid_multiaxis_motion_paths
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
@@ -3948,6 +3949,94 @@ class PlanMoldOpeningSequenceCommand:
 
 Gui.addCommand("WaxMold_PlanMoldOpeningSequence",
                PlanMoldOpeningSequenceCommand())
+
+class AnalyzeRigidMultiAxisMotionCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Multi-Axis Mold Motion",
+            "ToolTip": "Screen sequential rigid translation and fixed-axis rotary motion paths",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-motion-analysis.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = list(Gui.Selection.getSelection())
+            components = []
+            motion_paths = {}
+            seen = set()
+            for obj in selected:
+                if obj.Name in seen:
+                    continue
+                if not hasattr(obj, "Shape") or not obj.Shape.Solids or not obj.Shape.isValid():
+                    raise ValueError("Every selected component must contain valid solid geometry.")
+                seen.add(obj.Name)
+                components.append((obj.Name, obj.Label, obj.Shape))
+            if len(components) < 2:
+                raise ValueError("Select at least two distinct solid components.")
+
+            example = '[{"type":"translation","vector":[0,0,20]},\n' + \
+                      ' {"type":"rotation","pivot":[0,0,0],"axis":[0,1,0],"angle_degrees":45}]'
+            for unique_id, label, shape in components:
+                raw, ok = QtGui.QInputDialog.getMultiLineText(
+                    None, "WaxMold — Multi-axis path: {}".format(label),
+                    "Enter an ordered JSON array of translation/rotation legs.\n"
+                    "Translation: {type: translation, vector: [x,y,z]}\n"
+                    "Rotation: {type: rotation, pivot: [x,y,z], axis: [x,y,z], angle_degrees: signed_angle}\n"
+                    "Angles are degrees; coordinates and translations are mm.\n"
+                    "Example:", example)
+                if not ok:
+                    return
+                legs = json.loads(str(raw))
+                if not isinstance(legs, list) or not legs:
+                    raise ValueError("Path for {} must be a non-empty JSON array.".format(label))
+                motion_paths[unique_id] = legs
+
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Multi-axis motion",
+                "Required minimum path-envelope clearance (mm):", 0.0, 0.0, 1e6, 4)
+            if not ok:
+                return
+            result = analyze_rigid_multiaxis_motion_paths(
+                components, motion_paths, required_clearance=clearance)
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup", "MultiAxisMotionReview")
+            group.Label = "Multi-Axis Motion Review — {}".format(result["status"])
+            properties = [
+                ("AnalysisStatus", "App::PropertyString", result["status"]),
+                ("ComponentCount", "App::PropertyInteger", result["component_count"]),
+                ("PairCount", "App::PropertyInteger", result["pair_count"]),
+                ("RequiredClearance", "App::PropertyLength", clearance),
+                ("AnalysisJSON", "App::PropertyString", json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)),
+                ("Method", "App::PropertyString", result["method"]),
+            ]
+            for name, kind, value in properties:
+                group.addProperty(kind, name, "WaxMold")
+                setattr(group, name, value)
+            group.setEditorMode("AnalysisJSON", 1)
+            doc.recompute()
+            lines = ["Overall status: {}".format(result["status"]),
+                     "Components: {} | Pair checks: {}".format(result["component_count"], result["pair_count"]),
+                     "Required clearance: {:.4f} mm".format(clearance), ""]
+            for pair in result["pairwise_checks"]:
+                lines.append("{} ↔ {}: {} (overlap: {})".format(
+                    pair["first_label"], pair["second_label"], pair["status"],
+                    "unavailable" if pair["overlap_volume"] is None else
+                    "{:.6g} mm³".format(pair["overlap_volume"])))
+            lines.extend(["", result["method"], "", "Persistent report: {}".format(group.Label)])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Multi-axis motion", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Multi-axis motion", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeRigidMultiAxisMotion",
+               AnalyzeRigidMultiAxisMotionCommand())
 
 class AnalyzeSynchronizedSliderMotionCommand:
     def GetResources(self):
