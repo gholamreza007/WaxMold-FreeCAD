@@ -13,6 +13,15 @@ The roadmap describes target capabilities, not current implementation status. A 
 - The GUI persists the stage plan and dependency graph in a document report object. Geometry-aware motion validation remains a separate required step before machine use.
 - Smoke coverage includes staged ordering, independent mechanisms, missing prerequisites and cyclic dependency rejection. FreeCAD runtime execution remains required.
 
+## Complete mechanism-sequence motion validation
+
+- Added a sequence-level geometry analyzer that consumes a dependency plan and one motion-path mapping per stage.
+- Every stage checks every selected mold component against every other component. Components without a path are stationary; active paths that finish before the stage duration hold their final pose.
+- Completed stage poses are carried forward as the initial geometry for the next stage, so later-stage checks use the accumulated opening configuration rather than restarting from the original assembly.
+- The GUI command `WaxMold_AnalyzeMoldMechanismSequenceMotion` creates a persistent report containing stage status, moving IDs and geometry-evaluation counts.
+- Smoke coverage includes stationary prerequisite stages, collision-free staged motion, a collision during an ordered stage and invalid stage-count input.
+- This remains a rigid-body geometric screening model. It does not prove actuator synchronization tolerances, elastic deflection, contact dynamics, physical interlocks or machine safety. FreeCAD runtime smoke execution is still required.
+
 ## Product domains
 
 1. **CAD and mold design** — pattern diagnostics and repair proposals; pull direction, draft, undercuts, true curved-surface silhouette and parting; parting surfaces and topology-safe separation; cores, sliders, lifters, inserts, multi-piece and multicavity molds; mold bases, guides, hardware, tolerances, assembly and drawings.
