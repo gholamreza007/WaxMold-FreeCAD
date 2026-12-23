@@ -28,7 +28,9 @@ from WaxMold.undercut_analysis import (
     analyze_undercuts, create_undercut_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
     propose_side_action_directions, measure_region_vertex_span)
-from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,\n                             create_silhouette_candidates, split_pattern_by_parting_plane,\n                             create_pattern_split_objects)
+from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
+                             create_silhouette_candidates, split_pattern_by_parting_plane,
+                             create_pattern_split_objects)
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.multi_piece_mold import (_make_stock_local, _orient_stock_to_world)
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
