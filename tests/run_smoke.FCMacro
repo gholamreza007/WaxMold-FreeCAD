@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_rigid_multiaxis_motion_paths
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths
 
 
 def face_normal_z(face):
@@ -1245,6 +1245,47 @@ try:
         invalid_rotary_rejected = True
     check(invalid_rotary_rejected,
           "Rotational paths must reject zero-length axes")
+    
+    timed_a = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))
+    timed_b = Part.makeBox(1.0, 1.0, 1.0, App.Vector(5, 0, 0))
+    timed_collision = analyze_time_synchronized_multiaxis_paths(
+        [("timed_a", "Timed A", timed_a), ("timed_b", "Timed B", timed_b)],
+        {"timed_a": [{"type": "translation", "vector": (4, 0, 0),
+                      "duration": 2.0}],
+         "timed_b": [{"type": "translation", "vector": (-4, 0, 0),
+                      "duration": 2.0}]},
+        max_phase_step=0.1)
+    check(timed_collision["status"] == "collision-at-sample" and
+          timed_collision["sample_count"] >= 11 and
+          timed_collision["total_duration_seconds"] == 2.0,
+          "Synchronized timed paths must detect a collision at a shared timestamp")
+
+    timed_rotation = analyze_time_synchronized_multiaxis_paths(
+        [("timed_a", "Timed A", timed_a), ("timed_b", "Timed B", timed_b)],
+        {"timed_a": [{"type": "rotation", "pivot": (0.5, 0.5, 0),
+                      "axis": (0, 0, 1), "angle_degrees": 90,
+                      "duration": 1.0}],
+         "timed_b": [{"type": "translation", "vector": (0, 0, 0.5),
+                      "duration": 2.0}]},
+        max_phase_step=0.25)
+    check(timed_rotation["sample_count"] >= 5 and
+          timed_rotation["total_duration_seconds"] == 2.0 and
+          timed_rotation["status"] == "sampled-clear-not-continuously-certified",
+          "Timed rotation and early-finish hold should be evaluated on shared timestamps")
+
+    invalid_duration_rejected = False
+    try:
+        analyze_time_synchronized_multiaxis_paths(
+            [("timed_a", "Timed A", timed_a), ("timed_b", "Timed B", timed_b)],
+            {"timed_a": [{"type": "translation", "vector": (1, 0, 0),
+                          "duration": 0.0}],
+             "timed_b": [{"type": "translation", "vector": (0, 1, 0),
+                          "duration": 1.0}]})
+    except ValueError:
+        invalid_duration_rejected = True
+    check(invalid_duration_rejected,
+          "Timed motion must reject zero-duration segments")
+
 
 
 
