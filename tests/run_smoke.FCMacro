@@ -438,13 +438,17 @@ try:
           slider_assembly.CarriagePlate == slider_assembly_parts["carriage"] and
           slider_assembly.BushingSet == slider_assembly_parts["bushing_set"] and
           slider_assembly.RearRetainer == slider_assembly_parts["rear_retainer"] and
+          slider_assembly.GuideAlignmentReport == slider_assembly_parts["alignment_report"] and
+          slider_assembly.GuideAlignmentStatus == "aligned-within-configured-tolerances" and
           slider_assembly.GuideRodCount == 2 and slider_assembly.BushingCount == 2,
           "Transactional guide assembly should link the insert, rods, carriage, bushings and retainer")
     check(all(item.Shape.isValid() and item.Shape.Solids
               for item in slider_assembly_parts["guide_rods"] +
               slider_assembly_parts["bushings"]) and
           slider_assembly_parts["carriage"].Shape.isValid() and
-          slider_assembly_parts["rear_retainer"].Shape.isValid(),
+          slider_assembly_parts["rear_retainer"].Shape.isValid() and
+          slider_assembly_parts["alignment_report"].AnalysisStatus ==
+              "aligned-within-configured-tolerances",
           "All generated slider guide assembly components should have valid solid geometry")
     reversed_insert_direction_rejected = False
     try:
