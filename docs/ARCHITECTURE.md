@@ -1,24 +1,30 @@
 # WaxMold focused architecture
 
-Current active scope: mold construction, feed channels and air vent paths. The complete historical architecture is preserved in [project_archive](project_archive/README.md) and branch [archive/full-project-2026-12-23](https://github.com/gholamreza007/WaxMold-FreeCAD/tree/archive/full-project-2026-12-23).
+Current active scope: mold construction, connected feed channels and vent grooves. Historical architecture is preserved in [project_archive](project_archive/README.md) and branch [archive/full-project-2026-12-23](https://github.com/gholamreza007/WaxMold-FreeCAD/tree/archive/full-project-2026-12-23).
 
 ## Runtime entry points
 
-- `Init.py`: FreeCAD workbench package initialization.
-- `InitGui.py`: focused menu and toolbar registration; imports only `WaxMold.FocusedCommands`.
-- `FocusedCommands.py`: GUI actions for pattern inspection/validation, draft and undercut screening, parting proposals, mold stock creation, feed/vent primitives and STEP export.
+- `Init.py`: FreeCAD module hook.
+- `InitGui.py`: focused menus/toolbars only; imports `WaxMold.FocusedCommands`.
+- `FocusedCommands.py`: pattern, parting, mold stock, feed-network, vent-groove and STEP commands.
 
-## Active geometry modules
+## Active modules
 
-- `analysis.py`, `validation.py`: pattern B-rep inspection and basic integrity checks.
-- `pull_direction.py`, `draft_analysis.py`, `undercut_analysis.py`: pull-axis utilities and screening.
+- `analysis.py`, `validation.py`: pattern B-rep inspection and integrity checks.
+- `pull_direction.py`, `draft_analysis.py`, `undercut_analysis.py`: pull direction and geometric screening.
 - `parting.py`, `parting_optimizer.py`: manual/planar parting proposals and heuristic candidate ranking.
 - `mold_blank.py`, `multi_piece_mold.py`: two-half and planar multi-piece stock generation.
-- `feed_system.py`: straight cylindrical Sprue / Runner / Gate / Vent primitive.
+- `feed_network.py`: unit-aware directed graph, nodes, centerlines, sections and topology metrics.
+- `feed_cad.py`: FreeCAD pipe-shell sweeps, node junctions, Boolean union, mold channel subtraction, parametric JSON feature and vent-groove subtraction.
+- `feed_system.py`: simple standalone cylindrical component primitive.
 - `step_export.py`: export selected solid mold/feed components as STEP.
+
+## Geometry integrity
+
+Feed generation requires one connected graph with Sprue and Gate segments, finite node/route coordinates, consistent node endpoints and valid section dimensions. CAD generation must resolve to one valid solid. The node overlap spheres are explicit geometry, not invisible topology; inspect and blend their bulbs.
+
+Vent generation requires finite path points, positive dimensions, a nonzero surface normal, route samples within tolerance of the selected mold surface, a final point near a B-rep edge, measurable material removal, and a valid one-solid result. The source mold object is unchanged.
 
 ## Current limitations
 
-The current GUI is a focused prototype, not a complete industrial mold CAD suite. Curved parting reconstruction, globally optimized multi-piece topology, connected editable curved/branched feed routes, automated air-trap detection, parametric vent-groove routing and manufacturing validation remain development tasks. The primitive feed/vent command does not yet construct a connected network.
-
-No GUI command should be described as production-ready solely because it registers successfully. FreeCAD/OpenCascade runtime macros and representative real-part testing are required.
+Arbitrary curved parting surfaces, globally optimized multi-piece topology, automatic Gate sizing, cavity connectivity inference, wall-thickness optimization, automatic air-trap detection, vent sizing/flow prediction and physical process validation remain open. No industrial readiness claim is made.
