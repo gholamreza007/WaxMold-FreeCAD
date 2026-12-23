@@ -119,54 +119,70 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     if overlap_volume > 1e-6:
         raise RuntimeError("Mold halves overlap volumetrically; inspect the split.")
 
-    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldBlank")
-    group.Label = "WaxMold — Two-half mold blank proposal"
-    lower = doc.addObject("Part::Feature", "WaxMoldLowerPlate")
-    lower.Label = "Negative-pull-side mold half"
-    lower.Shape = lower_world
-    upper = doc.addObject("Part::Feature", "WaxMoldUpperPlate")
-    upper.Label = "Positive-pull-side mold half"
-    upper.Shape = upper_world
-
-    for obj in (lower, upper):
-        obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
-        obj.PullDirection = axis
-        obj.addProperty("App::PropertyLength", "BlankMargin", "WaxMold")
-        obj.BlankMargin = margin
-        obj.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
-        obj.ExtraThickness = plate_extra
-        obj.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
-        obj.SplitFraction = fraction
-        obj.addProperty("App::PropertyLength", "SplitDistanceFromMinimum", "WaxMold")
-        obj.SplitDistanceFromMinimum = distance
-        obj.addProperty("App::PropertyLength", "SplitCoordinateLocal", "WaxMold")
-        obj.SplitCoordinateLocal = split_z
-        obj.addProperty("App::PropertyString", "GenerationNote", "WaxMold")
-        obj.GenerationNote = "Separate half-pattern cuts; planar split requires manual review."
-
-    group.addObject(lower)
-    group.addObject(upper)
-    group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
-    group.SourcePattern = pattern_obj
-    if parting_plane_obj is not None:
-        group.addProperty("App::PropertyLink", "SourcePartingPlane", "WaxMold")
-        group.SourcePartingPlane = parting_plane_obj
-    group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
-    group.PullDirection = axis
-    group.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
-    group.SplitFraction = fraction
-    group.addProperty("App::PropertyLength", "SplitDistanceFromMinimum", "WaxMold")
-    group.SplitDistanceFromMinimum = distance
-    group.addProperty("App::PropertyLength", "PatternDepthAlongPull", "WaxMold")
-    group.PatternDepthAlongPull = pattern_depth
-    group.addProperty("App::PropertyVolume", "SplitOverlapVolume", "WaxMold")
-    group.SplitOverlapVolume = overlap_volume
-    group.addProperty("App::PropertyVolume", "LowerPatternCutVolume", "WaxMold")
-    group.LowerPatternCutVolume = float(lower_pattern.Volume)
-    group.addProperty("App::PropertyVolume", "UpperPatternCutVolume", "WaxMold")
-    group.UpperPatternCutVolume = float(upper_pattern.Volume)
-    group.addProperty("App::PropertyVolume", "PatternSplitVolumeError", "WaxMold")
-    group.PatternSplitVolumeError = volume_error
-
-    doc.recompute()
-    return group, lower, upper
+    created_objects = []
+    try:
+        group = doc.addObject("App::DocumentObjectGroup", "WaxMoldBlank")
+        created_objects.append(group)
+        group.Label = "WaxMold — Two-half mold blank proposal"
+        lower = doc.addObject("Part::Feature", "WaxMoldLowerPlate")
+        created_objects.append(lower)
+        lower.Label = "Negative-pull-side mold half"
+        lower.Shape = lower_world
+        upper = doc.addObject("Part::Feature", "WaxMoldUpperPlate")
+        created_objects.append(upper)
+        upper.Label = "Positive-pull-side mold half"
+        upper.Shape = upper_world
+    
+        for obj in (lower, upper):
+            obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+            obj.PullDirection = axis
+            obj.addProperty("App::PropertyLength", "BlankMargin", "WaxMold")
+            obj.BlankMargin = margin
+            obj.addProperty("App::PropertyLength", "ExtraThickness", "WaxMold")
+            obj.ExtraThickness = plate_extra
+            obj.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
+            obj.SplitFraction = fraction
+            obj.addProperty("App::PropertyLength", "SplitDistanceFromMinimum", "WaxMold")
+            obj.SplitDistanceFromMinimum = distance
+            obj.addProperty("App::PropertyLength", "SplitCoordinateLocal", "WaxMold")
+            obj.SplitCoordinateLocal = split_z
+            obj.addProperty("App::PropertyString", "GenerationNote", "WaxMold")
+            obj.GenerationNote = "Separate half-pattern cuts; planar split requires manual review."
+    
+        group.addObject(lower)
+        group.addObject(upper)
+        group.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+        group.SourcePattern = pattern_obj
+        if parting_plane_obj is not None:
+            group.addProperty("App::PropertyLink", "SourcePartingPlane", "WaxMold")
+            group.SourcePartingPlane = parting_plane_obj
+        group.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+        group.PullDirection = axis
+        group.addProperty("App::PropertyFloat", "SplitFraction", "WaxMold")
+        group.SplitFraction = fraction
+        group.addProperty("App::PropertyLength", "SplitDistanceFromMinimum", "WaxMold")
+        group.SplitDistanceFromMinimum = distance
+        group.addProperty("App::PropertyLength", "PatternDepthAlongPull", "WaxMold")
+        group.PatternDepthAlongPull = pattern_depth
+        group.addProperty("App::PropertyVolume", "SplitOverlapVolume", "WaxMold")
+        group.SplitOverlapVolume = overlap_volume
+        group.addProperty("App::PropertyVolume", "LowerPatternCutVolume", "WaxMold")
+        group.LowerPatternCutVolume = float(lower_pattern.Volume)
+        group.addProperty("App::PropertyVolume", "UpperPatternCutVolume", "WaxMold")
+        group.UpperPatternCutVolume = float(upper_pattern.Volume)
+        group.addProperty("App::PropertyVolume", "PatternSplitVolumeError", "WaxMold")
+        group.PatternSplitVolumeError = volume_error
+    
+        doc.recompute()
+        return group, lower, upper
+    except Exception:
+        for created in reversed(created_objects):
+            try:
+                doc.removeObject(created.Name)
+            except Exception:
+                pass
+        try:
+            doc.recompute()
+        except Exception:
+            pass
+        raise
