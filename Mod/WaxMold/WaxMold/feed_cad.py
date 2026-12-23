@@ -228,8 +228,25 @@ class FeedNetworkViewProvider:
         return []
 
 
-def create_feed_network_feature(doc, network, label=None, target_mold_object=None):
+def create_feed_network_feature(doc, network, label=None, target_mold_object=None,\n                               cavity_object=None, gate_contact_tolerance_mm=0.5):
     shape = build_feed_network_shape(network)
+    if cavity_object is not None:
+        cavity_shape = cavity_object.Shape
+        if cavity_shape.isNull() or not cavity_shape.isValid():
+            raise ValueError("Gate-contact reference must be a valid cavity/pattern B-rep.")
+        tolerance = float(gate_contact_tolerance_mm)
+        if not math.isfinite(tolerance) or tolerance <= 0:
+            raise ValueError("Gate contact tolerance must be positive.")
+        gate_segments = [segment for segment in network.segments.values()
+                         if segment.component_type == FeedComponentType.GATE]
+        if not gate_segments:
+            raise ValueError("No Gate segments are available for cavity-contact validation.")
+        for segment in gate_segments:
+            endpoint = network.nodes[segment.end_node_id].position
+            vertex = Part.Vertex(_vector(endpoint)*Quantity(1, network.coordinate_unit).to("mm").value)
+            distance = float(cavity_shape.distToShape(vertex)[0])
+            if distance > tolerance:
+                raise ValueError("Gate {!r} end is {:.4f} mm from the cavity surface (tolerance {:.4f} mm).".format(segment.name, distance, tolerance))
     if target_mold_object is not None:
         source = target_mold_object.Shape
         if source.isNull() or not source.isValid() or len(source.Solids) != 1:
