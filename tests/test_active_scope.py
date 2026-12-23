@@ -11,6 +11,7 @@ class ActiveScopeTests(unittest.TestCase):
         source = (ROOT / "Mod/WaxMold/InitGui.py").read_text(encoding="utf-8")
         self.assertIn("from WaxMold import FocusedCommands", source)
         self.assertNotIn("from WaxMold import Commands", source)
+        self.assertIn("from WaxMold import FocusedCommands", source)
 
     def test_only_mold_feed_vent_menus_are_registered(self):
         source = (ROOT / "Mod/WaxMold/InitGui.py").read_text(encoding="utf-8")
@@ -27,6 +28,9 @@ class ActiveScopeTests(unittest.TestCase):
             "WaxMold_RankPartingCandidates",
             "WaxMold_ScreenUndercuts",
             "WaxMold_CreateFeedPrimitive",
+            "WaxMold_CreateFeedNetwork",
+            "WaxMold_RebuildFeedNetwork",
+            "WaxMold_CreateVentGroove",
             "WaxMold_ExportSTEP",
             '"Vent"',
         ):
