@@ -108,8 +108,11 @@ try:
           split_result["report"]["volume_error"] < 1e-7,
           "Split regions should remain valid single solids with negligible volume error")
     check(split_result["report"]["shared_boundary_volume"] < 1e-7 and
-          split_result["report"]["shared_boundary_area"] > 0.0,
-          "Split halves should share a finite planar boundary without volumetric overlap")
+          abs(split_result["report"]["shared_boundary_area"] - 240.0) < 1e-5,
+          "Split halves should report the exact 20x12 mm shared cap without volumetric overlap")
+    check(split_result["report"]["shared_boundary_area_method"] == "matched_planar_cap_faces" and
+          split_result["report"]["cap_area_error"] < 1e-7,
+          "Shared cap area should be independently measured and cross-checked on both halves")
     interface_report = split_result["report"]["interface"]
     check(interface_report["status"] == "section_measured" and
           interface_report["edge_count"] >= 4 and
