@@ -290,7 +290,7 @@ try:
           draft_review.LowDraftFaceCount == 4 and
           abs(draft_review.FlaggedFaceAreaMm2 - 512.0) < 1e-5,
           "Draft review object should persist linked low-draft face geometry and metrics")
-    no_low_draft = analyze_draft(pattern.Shape, App.Vector(0, 0, 1), 89.9)
+    no_low_draft = analyze_draft(pattern.Shape, App.Vector(0, 0, 1), 0.0)
     check(create_draft_review_object(doc, pattern, no_low_draft) is None,
           "Draft review should not create an empty marker when no faces are flagged")
     cylinder = Part.makeCylinder(5, 20)
