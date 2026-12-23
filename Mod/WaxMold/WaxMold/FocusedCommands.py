@@ -277,7 +277,7 @@ class RebuildConnectedFeedNetwork(_Command):
     def GetResources(self):
         return {"MenuText": "Rebuild Selected Feed Network", "ToolTip": "Rebuild CAD from the selected editable NetworkJSON definition", "Pixmap": os.path.join(_ROOT, "polyline-feed.svg")}
     def IsActive(self):
-        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "NetworkJSON")
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "NetworkJSON") and hasattr(Gui.Selection.getSelection()[0], "SegmentCount")
     def Activated(self):
         def run():
             obj = Gui.Selection.getSelection()[0]
@@ -298,7 +298,11 @@ class CreateVentGroove(_Command):
             raw, ok = QtGui.QInputDialog.getMultiLineText(None, "WaxMold — Vent route JSON", "Edit the vent centerline in mm. Set outlet_reaches_exterior=true only after confirming the last point reaches the outside edge of this mold half:", json.dumps(template, indent=2))
             if not ok: return
             spec = vent_spec_from_json(raw)
-            obj, cutter = create_vent_groove(App.ActiveDocument, Gui.Selection.getSelection()[0], spec["points"], spec["surface_normal"], spec["width_mm"], spec["depth_mm"], spec.get("outlet_reaches_exterior", False), spec.get("boundary_tolerance_mm", 0.2), spec.get("name", "Air vent"))
+            selected = Gui.Selection.getSelection()
+            if len(selected) > 2:
+                raise ValueError("Select the mold half, and optionally the cavity/pattern reference as the second object.")
+            cavity = selected[1] if len(selected) == 2 else None
+            obj, cutter = create_vent_groove(App.ActiveDocument, selected[0], spec["points"], spec["surface_normal"], spec["width_mm"], spec["depth_mm"], spec.get("outlet_reaches_exterior", False), spec.get("boundary_tolerance_mm", 0.2), spec.get("name", "Air vent"), cavity_object=cavity)
             App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
             _report("WaxMold — Vent groove", ["Created: {}".format(obj.Label), "Removed volume: {:.6f} mm³".format(float(obj.RemovedVolume.Value)), "Outlet edge distance: {:.4f} mm".format(float(obj.OutletEdgeDistance.Value)), "Source mold was not modified.", "This geometric check does not prove air evacuation or process adequacy."])
         self._run(run)
