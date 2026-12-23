@@ -71,21 +71,49 @@ def _ray_is_occluded(shape, point, normal, direction, epsilon, ray_length):
 
 
 def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
-                      occlusion_tolerance=1e-5):
+                      occlusion_tolerance=1e-5,
+                      blocked_fraction_threshold=0.5,
+                      accessible_fraction_threshold=0.5):
+    """Screen directional accessibility and classify face-level release risk.
+
+    Fractions are sampled visibility estimates, not exact area fractions or
+    proof of mold release. Both-side blockage is reported separately from a
+    one-sided side-action candidate so trapped geometry is not mislabelled.
+    """
     if shape is None or shape.isNull() or not shape.isValid():
         raise ValueError("A valid, non-null pattern shape is required.")
     if len(shape.Solids) != 1:
         raise ValueError("Undercut screening currently requires exactly one solid.")
     axis = normalized(pull_direction)
     divisions = int(samples_per_axis)
-    if divisions < 2:
-        raise ValueError("Samples per axis must be at least 2.")
+    if divisions < 2 or divisions > 30:
+        raise ValueError("Samples per axis must be between 2 and 30.")
+    tolerance = float(occlusion_tolerance)
+    if not math.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("Occlusion tolerance must be finite and positive.")
+    blocked_threshold = float(blocked_fraction_threshold)
+    accessible_threshold = float(accessible_fraction_threshold)
+    if (not math.isfinite(blocked_threshold) or
+            not math.isfinite(accessible_threshold) or
+            not 0.0 < blocked_threshold <= 1.0 or
+            not 0.0 <= accessible_threshold < blocked_threshold):
+        raise ValueError("Accessibility thresholds must satisfy 0 <= accessible < blocked <= 1.")
 
     diagonal = max(shape.BoundBox.DiagonalLength, 1.0)
-    epsilon = max(diagonal * 1e-7, float(occlusion_tolerance))
+    epsilon = max(diagonal * 1e-7, tolerance)
     ray_length = diagonal * 2.5 + epsilon
     face_results = []
     candidate_faces = []
+    trapped_faces = []
+    accessible_faces = []
+    reverse_access_faces = []
+    area_totals = {
+        "potential_side_action": 0.0,
+        "trapped_or_ambiguous": 0.0,
+        "accessible_from_pull": 0.0,
+        "accessible_from_opposite": 0.0,
+    }
+    total_area = sum(float(face.Area) for face in shape.Faces)
     total_samples = 0
 
     for face_index, face in enumerate(shape.Faces, 1):
@@ -106,11 +134,39 @@ def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
         count = len(samples)
         plus_ratio = float(plus_blocked) / count
         minus_ratio = float(minus_blocked) / count
-        # Strongly blocked from the selected opening direction, but accessible
-        # from the opposite side: flag for human review as a side-action candidate.
-        candidate = plus_ratio >= 0.5 and minus_ratio < 0.5
+        # Classify visibility from both possible opening directions. A face
+        # blocked in both directions is not a conventional slider candidate:
+        # it may be trapped, enclosed, or affected by the ray sampling method.
+        blocked_pull = plus_ratio >= blocked_threshold
+        blocked_opposite = minus_ratio >= blocked_threshold
+        accessible_pull = plus_ratio <= accessible_threshold
+        accessible_opposite = minus_ratio <= accessible_threshold
+        candidate = blocked_pull and accessible_opposite
+        trapped = blocked_pull and blocked_opposite
         if candidate:
             candidate_faces.append(face_index)
+            area_totals["potential_side_action"] += float(face.Area)
+        if trapped:
+            trapped_faces.append(face_index)
+            area_totals["trapped_or_ambiguous"] += float(face.Area)
+        if accessible_pull:
+            accessible_faces.append(face_index)
+            area_totals["accessible_from_pull"] += float(face.Area)
+        if accessible_opposite:
+            reverse_access_faces.append(face_index)
+            area_totals["accessible_from_opposite"] += float(face.Area)
+        if trapped:
+            classification = "blocked_from_both_directions"
+        elif candidate:
+            classification = "potential_side_action"
+        elif blocked_opposite and accessible_pull:
+            classification = "accessible_from_pull_only"
+        elif accessible_pull and accessible_opposite:
+            classification = "accessible_from_both_directions"
+        elif blocked_pull:
+            classification = "blocked_from_pull_direction"
+        else:
+            classification = "inconclusive_visibility"
         face_results.append({
             "face": face_index,
             "area": float(face.Area),
@@ -119,6 +175,10 @@ def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
             "occluded_from_opposite_fraction": minus_ratio,
             "near_parallel_samples": near_parallel,
             "potential_side_action": candidate,
+            "blocked_from_both_directions": trapped,
+            "accessible_from_pull": accessible_pull,
+            "accessible_from_opposite": accessible_opposite,
+            "classification": classification,
         })
 
     return {
@@ -126,8 +186,21 @@ def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
         "face_count": len(face_results),
         "sample_count": total_samples,
         "potential_side_action_faces": candidate_faces,
+        "blocked_from_both_directions_faces": trapped_faces,
+        "accessible_from_pull_faces": accessible_faces,
+        "accessible_from_opposite_faces": reverse_access_faces,
+        "area_summary": {key: value for key, value in area_totals.items()},
+        "area_fraction_summary": {
+            key: (value / total_area if total_area > 1e-12 else 0.0)
+            for key, value in area_totals.items()
+        },
+        "thresholds": {
+            "blocked_fraction": blocked_threshold,
+            "accessible_fraction": accessible_threshold,
+            "occlusion_tolerance": tolerance,
+        },
         "faces": face_results,
-        "note": ("Directional ray-occlusion screening only. A flagged face is a review candidate, not a proven undercut; "
+        "note": ("Directional ray-occlusion screening only. Fractions are sample ratios, not exact visible-area fractions. "
                  "unflagged faces are not guaranteed to release. Validate with parting topology and mold-motion analysis."),
     }
 
