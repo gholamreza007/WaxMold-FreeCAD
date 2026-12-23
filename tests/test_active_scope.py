@@ -31,6 +31,7 @@ class ActiveScopeTests(unittest.TestCase):
             "WaxMold_CreateFeedNetwork",
             "WaxMold_RebuildFeedNetwork",
             "WaxMold_CreateVentGroove",
+            "WaxMold_ScreenAirTraps",
             "WaxMold_ExportSTEP",
             '"Vent"',
         ):
