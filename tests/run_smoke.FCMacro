@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path, estimate_part_ejection_stroke
 
 
 def face_normal_z(face):
@@ -1364,6 +1364,36 @@ try:
           unresolved_sequence["analyzed_stage_count"] == 1,
           "An unresolved stage must stop the sequence before later poses are propagated")
 
+    ejection_estimate_shapes = [
+        ("estimate_part", "Estimate part",
+         Part.makeBox(2.0, 2.0, 3.0, App.Vector(0, 0, 0))),
+        ("estimate_wall", "Estimate wall",
+         Part.makeBox(2.0, 2.0, 2.0, App.Vector(0, 0, 10))),
+    ]
+    ejection_estimate = estimate_part_ejection_stroke(
+        ejection_estimate_shapes, "estimate_part", (0, 0, 5),
+        required_clearance=1.0)
+    check(ejection_estimate["status"] == "bounding_box_stroke_estimate" and
+          abs(ejection_estimate["suggested_stroke_mm"] - 13.0) < 1e-9 and
+          len(ejection_estimate["obstacle_estimates"]) == 1,
+          "Axial bounding-box stroke estimate should clear the furthest obstacle projection with clearance")
+
+    diagonal_estimate = estimate_part_ejection_stroke(
+        ejection_estimate_shapes, "estimate_part", (0, 0, -2),
+        required_clearance=0.5)
+    check(abs(sum(value * value for value in
+                  diagonal_estimate["ejection_direction_unit"]) - 1.0) < 1e-9 and
+          diagonal_estimate["suggested_stroke_mm"] >= 0.0,
+          "Stroke estimation should normalize arbitrary non-zero directions")
+
+    invalid_estimate_rejected = False
+    try:
+        estimate_part_ejection_stroke(ejection_estimate_shapes, "estimate_part",
+                                      (0, 0, 0), required_clearance=0.5)
+    except ValueError:
+        invalid_estimate_rejected = True
+    check(invalid_estimate_rejected,
+          "Stroke estimation must reject a zero ejection direction")
     ejection_shapes = [
         ("wax_part", "Wax part", Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))),
         ("open_mold_wall", "Open mold wall", Part.makeBox(1.0, 1.0, 1.0, App.Vector(5, 0, 0)))
