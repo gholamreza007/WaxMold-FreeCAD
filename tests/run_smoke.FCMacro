@@ -384,8 +384,8 @@ try:
           side_envelope.SourcePattern == pattern and
           side_envelope.RegionId == 902,
           "Side-action envelope should be a valid source-linked positive-volume solid")
-    check(side_envelope.LateralPaddingMM.Value == 2.0 and
-          side_envelope.AxialExtensionMM.Value == 4.0 and
+    check(abs(side_envelope.LateralPaddingMM.Value - 2.0) < 1e-9 and
+          abs(side_envelope.AxialExtensionMM.Value - 4.0) < 1e-9 and
           "packaging envelope" in side_envelope.GeometryRole.lower(),
           "Side-action envelope should persist its sizing allowances and preliminary role")
 
