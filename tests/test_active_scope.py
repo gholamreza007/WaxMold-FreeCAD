@@ -17,6 +17,7 @@ class ActiveScopeTests(unittest.TestCase):
         source = (ROOT / "Mod/WaxMold/InitGui.py").read_text(encoding="utf-8")
         for expected in ("Pattern & Parting", "Mold Construction", "Feed & Air Vent"):
             self.assertIn(expected, source)
+        self.assertNotIn("WaxMold_CreateFeedPrimitive", source)
         for excluded in ("Machining & CAM", "Slider Engineering", "Mesh Quality", "Thermal Analysis"):
             self.assertNotIn(excluded, source)
 
