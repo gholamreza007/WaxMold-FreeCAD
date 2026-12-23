@@ -15,7 +15,8 @@ Current active scope: mold construction, connected feed channels and vent groove
 - `parting.py`, `parting_optimizer.py`: manual/planar parting proposals and heuristic candidate ranking.
 - `mold_blank.py`, `multi_piece_mold.py`: two-half and planar multi-piece stock generation.
 - `feed_network.py`: unit-aware directed graph, nodes, centerlines, sections and topology metrics.
-- `feed_cad.py`: FreeCAD pipe-shell sweeps, node junctions, Boolean union, mold channel subtraction, parametric JSON feature and vent-groove subtraction.
+- `feed_cad.py`: FreeCAD pipe-shell sweeps, node junctions, Boolean union, optional gate-to-cavity contact, mold channel subtraction, parametric JSON feature and planar vent-groove subtraction with optional cavity-inlet contact.
+- `vent_screening.py`: upward-facing high-point candidate ranking and selectable FreeCAD markers; screening only.
 - `feed_system.py`: simple standalone cylindrical component primitive.
 - `step_export.py`: export selected solid mold/feed components as STEP.
 
@@ -27,4 +28,4 @@ Vent generation requires finite path points, positive dimensions, a nonzero surf
 
 ## Current limitations
 
-Arbitrary curved parting surfaces, globally optimized multi-piece topology, automatic Gate sizing, cavity connectivity inference, wall-thickness optimization, automatic air-trap detection, vent sizing/flow prediction and physical process validation remain open. No industrial readiness claim is made.
+Arbitrary curved parting surfaces, globally optimized multi-piece topology, automatic Gate sizing, cavity connectivity inference, wall-thickness optimization, moving-front air-trap prediction, automatic outlet routing, vent sizing/flow prediction and physical process validation remain open. No industrial readiness claim is made.
