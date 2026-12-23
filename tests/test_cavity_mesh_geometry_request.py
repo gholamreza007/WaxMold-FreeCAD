@@ -48,7 +48,8 @@ class RequestTests(unittest.TestCase):
         self.addCleanup(lambda: os.path.exists(f.name) and os.unlink(f.name)); return f.name
     def request(self,path):
         import hashlib
-        digest=hashlib.sha256(open(path,"rb").read()).hexdigest()
+        with open(path,"rb") as stream:
+            digest=hashlib.sha256(stream.read()).hexdigest()
         return CavityMeshGeometryAuditRequest("audit-1",path,digest,"mm",
             {"cavity-1":1e-9/6},{"CavityVolume":"cavity-1"},
             {"CavityFaceA":"cavity-1","CavityFaceB":"cavity-1","CavityFaceC":"cavity-1","CavityFaceD":"cavity-1"},
