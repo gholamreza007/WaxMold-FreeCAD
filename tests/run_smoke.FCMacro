@@ -32,6 +32,7 @@ from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidat
                              create_silhouette_candidates, analyze_planar_parting_interface, split_pattern_by_parting_plane,
                              create_pattern_split_objects, create_parting_interface_preview)
 from WaxMold.mold_blank import create_two_plate_blank
+from WaxMold.parting_optimizer import rank_planar_parting_candidates
 from WaxMold.multi_piece_mold import (_make_stock_local, _orient_stock_to_world)
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
 from WaxMold.compensation import compensation_factors, required_tool_dimension
@@ -134,6 +135,24 @@ try:
         boundary_rejected = True
     check(boundary_rejected,
           "A plane coincident with an extreme pattern face must be rejected")
+    ranked_planes, ranked_metrics = rank_planar_parting_candidates(
+        doc, pattern, App.Vector(0, 0, 1), candidate_count=3)
+    check(len(ranked_planes) == 3 and
+          ranked_metrics[0]["score"] >= ranked_metrics[-1]["score"],
+          "Planar candidate ranking should return ordered, measurable candidates")
+    check(all(item["section_edge_count"] == 4 and
+              item["closed_wire_count"] == 1 and item["open_wire_count"] == 0
+              for item in ranked_metrics),
+          "Ranked rectangular parting candidates should expose closed contour topology")
+    try:
+        rank_planar_parting_candidates(
+            doc, pattern, App.Vector(0, 0, 1), candidate_count=3,
+            open_wire_penalty=-1.0)
+        invalid_ranking_weights_rejected = False
+    except ValueError:
+        invalid_ranking_weights_rejected = True
+    check(invalid_ranking_weights_rejected,
+          "Negative parting ranking penalties must be rejected")
     oblique_split = split_pattern_by_parting_plane(
         pattern.Shape, App.Vector(0, 0, 4), App.Vector(1, 1, 1))
     check(oblique_split["report"]["lower_volume"] > 0.0 and
