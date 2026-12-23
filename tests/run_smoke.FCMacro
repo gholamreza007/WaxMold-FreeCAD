@@ -1293,9 +1293,9 @@ try:
     moving_only_clear_group.addObject(synthetic_core)
     slider_motion_clear = analyze_slider_assembly_motion(
         doc, moving_only_clear_group, clear_group, 11, 3.0)
-    check(slider_motion_clear.AnalysisStatus == "clear-at-sampled-positions" and
+    check(slider_motion_clear.AnalysisStatus == "clear-over-linear-swept-path" and
           slider_motion_clear.CollisionEventCount == 0 and
-          slider_motion_clear.MinimumSampledClearance.Value >= 4.0,
+          slider_motion_clear.MinimumSweptPathClearance.Value >= 4.0,
           "Slider motion analysis should report safe sampled clearance")
 
     snapshot_part_a = doc.addObject("Part::Feature", "TestSnapshotPartA")
