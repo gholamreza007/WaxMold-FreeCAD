@@ -9,18 +9,19 @@
 - Two-half and planar multi-piece mold stock generation.
 - Connected branched/curved feed network definition using editable JSON with unit-aware cross-sections.
 - Feed network CAD sweep, junction joining, one-solid validation, and optional subtractive channel cutting into a selected mold half (source preserved).
-- Vent groove CAD sweep with adjustable width/depth, mold-surface route sampling, exterior B-rep-edge outlet check, and subtractive output (source preserved).
+- High-point air-trap candidate screening markers along a user-selected air-rise direction (geometric heuristic only).
+- Vent groove CAD sweep with adjustable width/depth, planar parting-surface route sampling, optional cavity-inlet contact check, exterior B-rep-edge outlet check, and subtractive output (source preserved).
 - STEP export for selected mold/feed components.
 
 ## Feed-network authoring
 
-Use **Feed & Air Vent → Create Connected Sprue / Runner / Gate Network**. The editor opens a JSON definition containing nodes, segments, centerlines and explicit cross-section dimensions. Coordinates are in the declared network unit; section dimensions carry their own units. A connected network must include at least one Sprue and one Gate. Branches are supported. Select no object to create a standalone positive feed solid; select exactly one mold half to cut the feed passage into a copied mold solid.
+Use **Feed & Air Vent → Create Connected Sprue / Runner / Gate Network**. The editor opens a JSON definition containing nodes, segments, centerlines and explicit cross-section dimensions. Coordinates are in the declared network unit; section dimensions carry their own units. A connected network must include at least one Sprue and one Gate. Branches are supported. Select no object to create a standalone positive feed solid; select a mold half to cut the feed passage into a copied mold solid; select mold half first and cavity/pattern reference second to also validate each Gate outlet against the cavity surface.
 
 The network is stored in the feature's `NetworkJSON` property. Edit that JSON and recompute, or use **Rebuild Selected Feed Network**. Junction spheres provide boolean overlap; this intentionally creates rounded junction bulbs that must be reviewed and blended/designed for the actual process.
 
 ## Vent-groove authoring
 
-Select exactly one mold half and use **Create Vent Groove in Mold Half**. Edit the JSON route points, surface normal, width and depth. The final point must lie on a B-rep edge within tolerance and `outlet_reaches_exterior` must be explicitly confirmed. The command creates a new vented-mold object and preserves the source. It checks geometric cutting only; it does not prove that the vent evacuates air adequately.
+Select one mold half (and optionally the cavity/pattern reference second) and use **Create Vent Groove in Mold Half**. Edit the JSON route points, surface normal, width and depth. The current vent route must remain on a planar parting surface, its first point can be checked against the cavity reference, and its final point must lie on a B-rep edge within tolerance and `outlet_reaches_exterior` must be explicitly confirmed. The command creates a new vented-mold object and preserves the source. It checks geometric cutting only; it does not prove that the vent evacuates air adequately.
 
 ## Important limitations
 
