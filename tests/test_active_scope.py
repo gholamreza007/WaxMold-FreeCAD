@@ -21,6 +21,11 @@ class ActiveScopeTests(unittest.TestCase):
         for excluded in ("Machining & CAM", "Slider Engineering", "Mesh Quality", "Thermal Analysis"):
             self.assertNotIn(excluded, source)
 
+    def test_multi_piece_engine_enforces_user_scale_limits(self):
+        source = (ROOT / "Mod/WaxMold/WaxMold/multi_piece_mold.py").read_text(encoding="utf-8")
+        self.assertIn("MAX_PARTING_PLANES = 200", source)
+        self.assertIn("MAX_MOLD_PIECES = 200", source)
+
     def test_focused_command_surface_contains_required_workflows(self):
         source = (ROOT / "Mod/WaxMold/WaxMold/FocusedCommands.py").read_text(encoding="utf-8")
         for expected in (
