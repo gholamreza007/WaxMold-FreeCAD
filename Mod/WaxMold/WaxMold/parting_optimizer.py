@@ -4,12 +4,17 @@ This is a screening aid, not a full moldability or curved-parting optimizer.
 """
 import FreeCAD as App
 import Part
+import math
 from .pull_direction import normalized
-from .parting import create_parting_plane, _rectangular_face
+from .parting import (create_parting_plane, _rectangular_face,
+                     analyze_planar_parting_interface)
 
 
 def rank_planar_parting_candidates(doc, source_obj, pull_direction,
-                                   candidate_count=9):
+                                   candidate_count=9,
+                                   section_complexity_weight=0.05,
+                                   open_wire_penalty=0.5,
+                                   multiple_wire_penalty=0.2):
     """Create and rank evenly distributed planar split candidates.
 
     Ranking favours balanced pattern volume on both sides and, as a weaker
@@ -24,6 +29,10 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
     count = int(candidate_count)
     if count < 1:
         raise ValueError("Candidate count must be at least 1.")
+    weights = (float(section_complexity_weight), float(open_wire_penalty),
+               float(multiple_wire_penalty))
+    if any(not math.isfinite(value) or value < 0.0 for value in weights):
+        raise ValueError("Parting ranking penalties must be finite and non-negative.")
 
     axis = normalized(pull_direction)
     rotation = App.Rotation(App.Vector(0, 0, 1), axis)
@@ -64,18 +73,27 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
         world_plane = _rectangular_face(
             world_center, axis, max(shape.BoundBox.DiagonalLength * 2.0, 20.0))
         try:
-            section = shape.section(world_plane)
-            section_length = sum(float(edge.Length) for edge in section.Edges)
-        except Exception:
-            section_length = diagonal * 1000.0
+            interface = analyze_planar_parting_interface(
+                shape, world_center, axis)
+        except (ValueError, RuntimeError):
+            continue
+        section_length = interface["total_section_length"]
         complexity = section_length / diagonal
-        score = balance / (1.0 + 0.05 * complexity)
+        wire_penalty = max(0, interface["wire_count"] - 1) * weights[2]
+        open_penalty = interface["open_wire_count"] * weights[1]
+        score = balance / (1.0 + weights[0] * complexity +
+                           wire_penalty + open_penalty)
 
         results.append({
             "fraction": fraction,
             "offset": split_z,
             "balance": balance,
             "section_length": section_length,
+            "section_edge_count": interface["edge_count"],
+            "section_wire_count": interface["wire_count"],
+            "closed_wire_count": interface["closed_wire_count"],
+            "open_wire_count": interface["open_wire_count"],
+            "section_complexity": complexity,
             "score": score,
             "volume_error": volume_error,
         })
@@ -105,6 +123,14 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
         proposal.VolumeBalanceRatio = item["balance"]
         proposal.addProperty("App::PropertyLength", "SectionEdgeLength", "WaxMold")
         proposal.SectionEdgeLength = item["section_length"]
+        proposal.addProperty("App::PropertyInteger", "SectionEdgeCount", "WaxMold")
+        proposal.SectionEdgeCount = item["section_edge_count"]
+        proposal.addProperty("App::PropertyInteger", "SectionWireCount", "WaxMold")
+        proposal.SectionWireCount = item["section_wire_count"]
+        proposal.addProperty("App::PropertyInteger", "OpenSectionWireCount", "WaxMold")
+        proposal.OpenSectionWireCount = item["open_wire_count"]
+        proposal.addProperty("App::PropertyFloat", "SectionComplexity", "WaxMold")
+        proposal.SectionComplexity = item["section_complexity"]
         proposal.addProperty("App::PropertyString", "RankingMethod", "WaxMold")
         proposal.RankingMethod = (
             "Heuristic: volume balance plus section-edge-length penalty; "
