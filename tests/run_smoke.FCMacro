@@ -28,7 +28,8 @@ from WaxMold.undercut_analysis import (
     analyze_undercuts, create_undercut_review_object,
     create_bidirectionally_blocked_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
-    propose_side_action_directions, measure_region_vertex_span)
+    propose_side_action_directions, measure_region_vertex_span,
+    create_side_action_envelope)
 from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
                              create_silhouette_candidates, analyze_planar_parting_interface, split_pattern_by_parting_plane,
                              create_pattern_split_objects, create_parting_interface_preview)
@@ -373,6 +374,30 @@ try:
     check(lateral_test["status"] == "review-direction-only" and
           abs(abs(lateral_test["direction"][0]) - 1.0) < 1e-6,
           "A vertical planar face should produce a lateral review direction")
+    envelope_region = {"region_id": 902, "face_indices": [side_face_index]}
+    side_envelope = create_side_action_envelope(
+        doc, pattern, envelope_region, lateral_test["direction"],
+        lateral_padding=2.0, axial_extension=4.0, samples_per_axis=5)
+    check(side_envelope.Shape.isValid() and
+          len(side_envelope.Shape.Solids) == 1 and
+          side_envelope.Shape.Volume > 0.0 and
+          side_envelope.SourcePattern == pattern and
+          side_envelope.RegionId == 902,
+          "Side-action envelope should be a valid source-linked positive-volume solid")
+    check(side_envelope.LateralPaddingMM.Value == 2.0 and
+          side_envelope.AxialExtensionMM.Value == 4.0 and
+          "packaging envelope" in side_envelope.GeometryRole.lower(),
+          "Side-action envelope should persist its sizing allowances and preliminary role")
+
+    zero_envelope_direction_rejected = False
+    try:
+        create_side_action_envelope(
+            doc, pattern, envelope_region, (0, 0, 0),
+            lateral_padding=2.0, axial_extension=4.0)
+    except ValueError:
+        zero_envelope_direction_rejected = True
+    check(zero_envelope_direction_rejected,
+          "Side-action envelope generation must reject a zero travel direction")
     selected_normal = face_normal_at_center(pattern.Shape.Faces[side_face_index - 1])
     opposite_face_index = next(
         index for index, face in enumerate(pattern.Shape.Faces, 1)
