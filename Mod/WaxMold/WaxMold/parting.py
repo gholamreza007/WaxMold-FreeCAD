@@ -215,6 +215,64 @@ def create_manual_parting_plane_from_face(doc, source_obj, face,
 
 
 
+
+def analyze_planar_parting_interface(shape, plane_point, pull_direction,
+                                     relative_tolerance=1e-8):
+    """Measure the pattern/plane intersection contour for engineering review.
+
+    This is a planar-section diagnostic, not a generated shutoff surface or
+    proof that the part can be demolded.
+    """
+    if shape is None or shape.isNull() or not shape.isValid():
+        raise ValueError("A valid non-null pattern shape is required.")
+    axis = normalized(pull_direction)
+    point = App.Vector(plane_point.x, plane_point.y, plane_point.z)
+    tol = float(relative_tolerance)
+    if not math.isfinite(tol) or tol <= 0.0 or tol >= 1e-2:
+        raise ValueError("Relative section tolerance must be positive and below 0.01.")
+    bounds = shape.BoundBox
+    scale = max(float(bounds.DiagonalLength), 1.0)
+    center = bounds.Center
+    center = center + axis * (point.dot(axis) - center.dot(axis))
+    plane_face = _rectangular_face(center, axis, max(scale * 4.0, 40.0))
+    try:
+        section = shape.section(plane_face)
+    except Exception as exc:
+        raise RuntimeError("OpenCascade could not calculate the parting section: {}".format(exc))
+    if section.isNull() or not section.Edges:
+        raise ValueError("The proposed plane does not produce a measurable section contour.")
+    edges = list(section.Edges)
+    wires = list(section.Wires)
+    lengths = [float(edge.Length) for edge in edges]
+    if any(not math.isfinite(value) or value <= scale * tol for value in lengths):
+        raise RuntimeError("The parting section contains a degenerate or near-zero edge.")
+    closed_count = sum(1 for wire in wires if wire.isClosed())
+    open_count = len(wires) - closed_count
+    vertices = list(section.Vertexes)
+    return {
+        "status": "section_measured",
+        "edge_count": len(edges),
+        "wire_count": len(wires),
+        "closed_wire_count": closed_count,
+        "open_wire_count": open_count,
+        "vertex_count": len(vertices),
+        "total_section_length": sum(lengths),
+        "minimum_edge_length": min(lengths),
+        "maximum_edge_length": max(lengths),
+        "section_bounds": (
+            float(section.BoundBox.XMin), float(section.BoundBox.XMax),
+            float(section.BoundBox.YMin), float(section.BoundBox.YMax),
+            float(section.BoundBox.ZMin), float(section.BoundBox.ZMax)),
+        "review_flags": (
+            ["Open section wires require explicit boundary/shutoff review."]
+            if open_count else []),
+        "limitations": [
+            "Planar section contour only; no curved parting surface reconstruction.",
+            "No automatic shutoff, vent, slide, lifter, or demolding validation.",
+            "Wire closure is a topological diagnostic, not a mold-seal guarantee.",
+        ],
+    }
+
 def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
                                    relative_volume_tolerance=1e-7):
     """Split one pattern solid by an infinite plane perpendicular to pull.
@@ -245,8 +303,11 @@ def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
     margin = max(scale, 10.0)
     z_low = float(bb.ZMin) - margin
     z_high = float(bb.ZMax) + margin
-    if offset <= bb.ZMin or offset >= bb.ZMax:
-        raise ValueError("Parting plane must pass through the pattern interior.")
+    plane_tolerance = max(scale * 1e-9, 1e-8)
+    if offset <= bb.ZMin + plane_tolerance or offset >= bb.ZMax - plane_tolerance:
+        raise ValueError("Parting plane must pass through the pattern interior, away from its extreme faces.")
+    interface = analyze_planar_parting_interface(
+        shape, point, axis, relative_tolerance=max(tolerance * 0.1, 1e-10))
     x0, x1 = float(bb.XMin) - margin, float(bb.XMax) + margin
     y0, y1 = float(bb.YMin) - margin, float(bb.YMax) + margin
 
@@ -302,6 +363,9 @@ def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
             "upper_solid_count": len(upper_world.Solids),
             "lower_face_count": len(lower_world.Faces),
             "upper_face_count": len(upper_world.Faces),
+            "interface": interface,
+            "disconnected_region_warning": (
+                len(lower_world.Solids) != 1 or len(upper_world.Solids) != 1),
             "limitations": [
                 "Geometric half-space split only; no shutoff or parting-surface design.",
                 "No draft, demolding kinematics, slider/lifter design, or mold manufacturability assessment.",
