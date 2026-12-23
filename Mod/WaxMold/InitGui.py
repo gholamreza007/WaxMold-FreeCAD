@@ -59,6 +59,7 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_AnalyzeMoldMechanismSequenceMotion",
                 "WaxMold_AnalyzePartEjectionPath",
                 "WaxMold_PlanSideActionReleaseSequence",
+                "WaxMold_CreateSideActionEnvelopes",
                 "WaxMold_AnalyzeSynchronizedSliderMotion",
                 "WaxMold_AnalyzeRigidMultiAxisMotion",
                 "WaxMold_AnalyzeTimeSynchronizedMultiAxisMotion",
