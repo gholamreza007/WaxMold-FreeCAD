@@ -30,7 +30,7 @@ from WaxMold.undercut_analysis import (
     propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
                              create_silhouette_candidates, analyze_planar_parting_interface, split_pattern_by_parting_plane,
-                             create_pattern_split_objects)
+                             create_pattern_split_objects, create_parting_interface_preview)
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.multi_piece_mold import (_make_stock_local, _orient_stock_to_world)
 from WaxMold.shrinkage import linear_scale_factor, apply_linear_shrinkage
@@ -119,6 +119,13 @@ try:
           direct_interface["closed_wire_count"] == 1 and
           direct_interface["open_wire_count"] == 0,
           "Closed rectangular parting contour should be recognized as a closed wire")
+    contour_obj, contour_metrics = create_parting_interface_preview(
+        doc, pattern, App.Vector(0, 0, 4), App.Vector(0, 0, 1))
+    check(contour_obj.SourcePattern == pattern and
+          contour_obj.ContourEdgeCount == 4 and
+          abs(contour_obj.ContourLength - 64.0) < 1e-5 and
+          contour_metrics["closed_wire_count"] == 1,
+          "Parting contour preview object should persist source and measured geometry")
     try:
         split_pattern_by_parting_plane(
             pattern.Shape, App.Vector(0, 0, 0), App.Vector(0, 0, 1))
