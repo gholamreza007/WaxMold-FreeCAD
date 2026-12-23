@@ -3975,13 +3975,20 @@ class PlanMechanismDependencySequenceCommand:
             ids = [obj.Name for obj in selected]
             if len(set(ids)) != len(ids):
                 raise ValueError("Selection contains duplicate component identifiers.")
-            example = json.dumps([
+            example_items = [
                 {"id": ids[0], "label": selected[0].Label, "kind": "moving_platen",
-                 "requires": []},
-                {"id": ids[1] if len(ids) > 1 else "Slider_A",
-                 "label": selected[1].Label if len(ids) > 1 else "Slider A",
-                 "kind": "slider", "requires": [ids[0]]}
-            ], ensure_ascii=False, indent=2)
+                 "requires": []}
+            ]
+            if len(ids) > 1:
+                example_items.append(
+                    {"id": ids[1], "label": selected[1].Label,
+                     "kind": "slider", "requires": [ids[0]]})
+            example_items.extend(
+                {"id": identifier, "label": obj.Label, "kind": "component",
+                 "requires": []}
+                for identifier, obj in zip(ids[len(example_items):],
+                                            selected[len(example_items):]))
+            example = json.dumps(example_items, ensure_ascii=False, indent=2)
             raw, ok = QtGui.QInputDialog.getMultiLineText(
                 None, "WaxMold — Mechanism dependencies",
                 "Edit one JSON object per selected component. IDs must match the selected "
