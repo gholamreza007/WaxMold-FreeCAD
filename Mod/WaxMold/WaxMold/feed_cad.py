@@ -331,7 +331,8 @@ def _vent_cutter(points, surface_normal, width_mm, depth_mm):
 
 def create_vent_groove(doc, target_object, points, surface_normal, width_mm,
                        depth_mm, outlet_reaches_exterior=False,
-                       boundary_tolerance_mm=0.2, label="Air vent groove",\n                       cavity_object=None):
+                       boundary_tolerance_mm=0.2, label="Air vent groove",
+                       cavity_object=None):
     """Cut a swept rectangular vent groove into a copy of the selected mold half.
 
     The final route point must be on an actual B-rep edge within tolerance,
