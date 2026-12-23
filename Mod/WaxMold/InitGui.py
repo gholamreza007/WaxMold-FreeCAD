@@ -57,6 +57,7 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_PlanMoldOpeningSequence",
                 "WaxMold_AnalyzeSynchronizedSliderMotion",
                 "WaxMold_AnalyzeRigidMultiAxisMotion",
+                "WaxMold_AnalyzeTimeSynchronizedMultiAxisMotion",
                 "WaxMold_AnalyzeSliderAssemblyMotion",
                 "WaxMold_CreateSliderSCurveMotionProfile",
                 "WaxMold_CreateSliderMotionSetup",
