@@ -25,6 +25,7 @@ from .motion_analysis import (analyze_translation_motion,
 from .opening_sequence import plan_mold_opening_sequence
 from .opening_sequence import analyze_synchronized_motion_paths
 from .opening_sequence import analyze_rigid_multiaxis_motion_paths
+from .opening_sequence import analyze_time_synchronized_multiaxis_paths
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
@@ -3949,6 +3950,107 @@ class PlanMoldOpeningSequenceCommand:
 
 Gui.addCommand("WaxMold_PlanMoldOpeningSequence",
                PlanMoldOpeningSequenceCommand())
+
+class AnalyzeTimeSynchronizedMultiAxisMotionCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Timed Multi-Axis Motion",
+            "ToolTip": "Evaluate multiple rigid component paths at shared timestamps",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-motion-analysis.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            components = []
+            motion_paths = {}
+            seen = set()
+            for obj in list(Gui.Selection.getSelection()):
+                if obj.Name in seen:
+                    continue
+                if not hasattr(obj, "Shape") or not obj.Shape.Solids or not obj.Shape.isValid():
+                    raise ValueError("Every selected component must contain valid solid geometry.")
+                seen.add(obj.Name)
+                components.append((obj.Name, obj.Label, obj.Shape))
+            if len(components) < 2:
+                raise ValueError("Select at least two distinct solid components.")
+
+            example = '[{"type":"translation","vector":[0,0,20],"duration":2.0},\\n' + \\
+                      ' {"type":"rotation","pivot":[0,0,0],"axis":[0,1,0],"angle_degrees":45,"duration":1.0}]'
+            for unique_id, label, shape in components:
+                raw, ok = QtGui.QInputDialog.getMultiLineText(
+                    None, "WaxMold — Timed path: {}".format(label),
+                    "Enter a JSON array of ordered motion legs.\\n"
+                    "Translation: type, vector [x,y,z], duration (seconds).\\n"
+                    "Rotation: type, pivot [x,y,z], axis [x,y,z], angle_degrees, duration.\\n"
+                    "Coordinates and translations are mm; angles are degrees.\\n"
+                    "Components are synchronized from t=0; shorter paths hold their final pose.\\n"
+                    "Example:", example)
+                if not ok:
+                    return
+                legs = json.loads(str(raw))
+                if not isinstance(legs, list) or not legs:
+                    raise ValueError("Path for {} must be a non-empty JSON array.".format(label))
+                motion_paths[unique_id] = legs
+
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Timed motion",
+                "Required minimum clearance (mm):", 0.0, 0.0, 1e6, 4)
+            if not ok:
+                return
+            phase_step, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Timed motion",
+                "Maximum normalized time step (0.02 = 2%):", 0.02, 0.001, 1.0, 3)
+            if not ok:
+                return
+            result = analyze_time_synchronized_multiaxis_paths(
+                components, motion_paths, required_clearance=clearance,
+                max_phase_step=phase_step)
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup", "TimedMultiAxisMotionReview")
+            group.Label = "Timed Multi-Axis Motion Review — {}".format(result["status"])
+            properties = [
+                ("AnalysisStatus", "App::PropertyString", result["status"]),
+                ("ComponentCount", "App::PropertyInteger", result["component_count"]),
+                ("PairCount", "App::PropertyInteger", result["pair_count"]),
+                ("SampleCount", "App::PropertyInteger", result["sample_count"]),
+                ("TotalDuration", "App::PropertyFloat", result["total_duration_seconds"]),
+                ("RequiredClearance", "App::PropertyLength", clearance),
+                ("AnalysisJSON", "App::PropertyString", json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)),
+                ("Method", "App::PropertyString", result["method"]),
+            ]
+            for name, kind, value in properties:
+                group.addProperty(kind, name, "WaxMold")
+                setattr(group, name, value)
+            group.setEditorMode("AnalysisJSON", 1)
+            doc.recompute()
+            lines = [
+                "Overall status: {}".format(result["status"]),
+                "Components: {} | Pair checks: {}".format(result["component_count"], result["pair_count"]),
+                "Synchronized samples: {} | Total time: {:.4f} s".format(
+                    result["sample_count"], result["total_duration_seconds"]),
+                "Required clearance: {:.4f} mm".format(clearance), ""
+            ]
+            for pair in result["pairwise_checks"]:
+                lines.append("{} ↔ {}: {} | min sampled distance: {}".format(
+                    pair["first_label"], pair["second_label"], pair["status"],
+                    "unavailable" if pair["minimum_sampled_distance"] is None else
+                    "{:.6g} mm".format(pair["minimum_sampled_distance"])))
+            lines.extend(["", result["method"], "", "Persistent report: {}".format(group.Label)])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Timed multi-axis motion", "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Timed multi-axis motion", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeTimeSynchronizedMultiAxisMotion",
+               AnalyzeTimeSynchronizedMultiAxisMotionCommand())
+
 
 class AnalyzeRigidMultiAxisMotionCommand:
     def GetResources(self):
