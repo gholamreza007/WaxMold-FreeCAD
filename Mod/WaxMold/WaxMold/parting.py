@@ -314,6 +314,22 @@ def create_parting_interface_preview(doc, source_obj, plane_point, pull_directio
     doc.recompute()
     return obj, metrics
 
+def _planar_cap_area(region, plane_z, tolerance):
+    """Sum planar faces belonging to a region's cap on the split plane."""
+    area = 0.0
+    for face in region.Faces:
+        vertices = list(face.Vertexes)
+        if not vertices:
+            continue
+        if all(abs(float(vertex.Point.z) - plane_z) <= tolerance
+               for vertex in vertices):
+            try:
+                if isinstance(face.Surface, Part.Plane):
+                    area += float(face.Area)
+            except Exception:
+                continue
+    return area
+
 def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
                                    relative_volume_tolerance=1e-7):
     """Split one pattern solid by an infinite plane perpendicular to pull.
@@ -382,9 +398,21 @@ def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
                               if not shared_boundary.isNull() else 0.0)
     if shared_boundary_volume > allowed_error:
         raise RuntimeError("Split halves overlap volumetrically by {:.9g} mm³.".format(shared_boundary_volume))
-    shared_boundary_area = (
-        sum(float(face.Area) for face in shared_boundary.Faces)
-        if not shared_boundary.isNull() else 0.0)
+    # A zero-thickness common() can be empty in OCC even when the halves
+    # share a real planar cap. Measure that cap independently on both regions.
+    cap_tolerance = max(scale * 1e-8, 1e-7)
+    lower_cap_area = _planar_cap_area(lower_local, offset, cap_tolerance)
+    upper_cap_area = _planar_cap_area(upper_local, offset, cap_tolerance)
+    area_scale = max(lower_cap_area, upper_cap_area, 1.0)
+    area_error = abs(lower_cap_area - upper_cap_area)
+    allowed_area_error = max(area_scale * 1e-6, scale * scale * 1e-10)
+    if area_error > allowed_area_error:
+        raise RuntimeError(
+            "Split cap areas disagree: lower {:.9g} mm², upper {:.9g} mm²."
+            .format(lower_cap_area, upper_cap_area))
+    shared_boundary_area = 0.5 * (lower_cap_area + upper_cap_area)
+    if shared_boundary_area <= 0.0:
+        raise RuntimeError("Could not identify a planar shared cap on both split regions.")
 
     lower_world = lower_local.copy()
     upper_world = upper_local.copy()
@@ -410,6 +438,10 @@ def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
             "allowed_volume_error": allowed_error,
             "shared_boundary_volume": shared_boundary_volume,
             "shared_boundary_area": shared_boundary_area,
+            "lower_cap_area": lower_cap_area,
+            "upper_cap_area": upper_cap_area,
+            "cap_area_error": area_error,
+            "shared_boundary_area_method": "matched_planar_cap_faces",
             "lower_solid_count": len(lower_world.Solids),
             "upper_solid_count": len(upper_world.Solids),
             "lower_face_count": len(lower_world.Faces),
