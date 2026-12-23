@@ -77,3 +77,66 @@ def rank_air_trap_samples(samples, air_rise_direction=(0, 0, 1),
     return selected
 
 
+
+def screen_shape_air_traps(doc, source_object, air_rise_direction=(0, 0, 1),
+                           maximum_candidates=20, minimum_alignment=0.35,
+                           minimum_height_fraction=0.75, separation=1.0,
+                           marker_radius=1.5):
+    """Sample FreeCAD B-rep faces and create selectable screening markers."""
+    import FreeCAD as App
+    import Part
+
+    shape = source_object.Shape
+    if shape.isNull() or not shape.isValid():
+        raise ValueError("Air-trap screening requires a valid source B-rep.")
+    samples = []
+    for index, face in enumerate(shape.Faces, 1):
+        center = face.CenterOfMass
+        try:
+            u, v = face.Surface.parameter(center)
+            normal = face.normalAt(u, v)
+        except Exception:
+            normal = face.normalAt(0.0, 0.0)
+        if str(getattr(face, "Orientation", "Forward")) == "Reversed":
+            normal = normal.negative()
+        samples.append({"face_index": index,
+                        "point": (center.x, center.y, center.z),
+                        "normal": (normal.x, normal.y, normal.z),
+                        "area": float(face.Area)})
+    ranked = rank_air_trap_samples(
+        samples, air_rise_direction, maximum_candidates,
+        minimum_alignment, minimum_height_fraction,
+        separation=separation)
+    group = doc.addObject("App::DocumentObjectGroup", "WaxMoldAirTrapCandidates")
+    group.Label = "WaxMold — Likely air-trap screening candidates"
+    group.addProperty("App::PropertyLink", "SourceGeometry", "WaxMold")
+    group.SourceGeometry = source_object
+    group.addProperty("App::PropertyVector", "AirRiseDirection", "WaxMold")
+    group.AirRiseDirection = App.Vector(*_unit(air_rise_direction))
+    group.addProperty("App::PropertyInteger", "CandidateCount", "WaxMold")
+    group.CandidateCount = len(ranked)
+    group.addProperty("App::PropertyString", "Interpretation", "WaxMold")
+    group.Interpretation = "Geometric high-point screening only; not a fill-front simulation or validated air-trap prediction."
+    for rank, item in enumerate(ranked, 1):
+        radius = float(marker_radius)
+        if not math.isfinite(radius) or radius <= 0:
+            raise ValueError("Marker radius must be positive.")
+        marker = doc.addObject("Part::Feature", "WaxMoldAirTrapCandidate")
+        marker.Label = "Air-trap candidate {:02d} — face {}".format(rank, item["face_index"])
+        marker.Shape = Part.makeSphere(radius, App.Vector(*item["point"]))
+        marker.addProperty("App::PropertyInteger", "SourceFaceIndex", "WaxMold")
+        marker.SourceFaceIndex = item["face_index"]
+        marker.addProperty("App::PropertyFloat", "ScreeningScore", "WaxMold")
+        marker.ScreeningScore = item["score"]
+        marker.addProperty("App::PropertyFloat", "HeightFraction", "WaxMold")
+        marker.HeightFraction = item["height_fraction"]
+        marker.addProperty("App::PropertyFloat", "NormalAlignment", "WaxMold")
+        marker.NormalAlignment = item["alignment"]
+        marker.addProperty("App::PropertyString", "ScreeningStatus", "WaxMold")
+        marker.ScreeningStatus = item["status"]
+        marker.addProperty("App::PropertyLink", "SourceGeometry", "WaxMold")
+        marker.SourceGeometry = source_object
+        marker.ViewObject.ShapeColor = (1.0, 0.45, 0.05)
+        marker.ViewObject.LineColor = (0.35, 0.12, 0.02)
+        group.addObject(marker)
+    return group, ranked
