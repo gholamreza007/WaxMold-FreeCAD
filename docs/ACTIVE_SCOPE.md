@@ -4,7 +4,7 @@ Effective date: 2026-12-23
 
 ## Current product boundary
 
-1. **Mold construction:** pattern inspection, pull direction, draft/undercut screening, parting proposals, mold blanks, planar multi-piece stock splitting and STEP export. Target scale is up to 200 candidate parting locations and 200 independent pieces, subject to CAD-kernel stability; candidate ranking is heuristic and manually reviewable.
+1. **Mold construction:** pattern inspection, pull direction, draft/undercut screening, parting proposals, mold blanks, planar multi-piece stock splitting and STEP export. Target scale is capped at 200 candidate parting locations and 200 generated pieces per build, subject to CAD-kernel stability; candidate ranking is heuristic and manually reviewable.
 2. **Wax feed:** Sprue, Runner and Gate as a connected directed 3D graph. Nodes and curved centerlines, branched routes, unit-aware circular/rectangular/trapezoidal sections, swept CAD solids, junction joining, editable JSON source and optional channel subtraction into a mold-half copy.
 3. **Air vents:** manually specified centerline routes on mold surfaces, adjustable rectangular groove width/depth, outlet-to-B-rep-edge check and subtractive generation into a copied mold half. Automatic air-trap suggestions are a later step in this same scope.
 
