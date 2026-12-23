@@ -371,9 +371,11 @@ try:
           linked_group.PartingContourOpenWireCount == 0 and
           linked_group.PartingContourLength > 0.0,
           "Mold blank should inherit measured parting contour diagnostics")
-    check(linked_group.SharedPartingBoundaryArea > 0.0 and
+    check(abs(linked_group.SharedPartingBoundaryArea - 240.0) < 1e-5 and
+          linked_group.SharedPartingBoundaryAreaError < 1e-7 and
+          linked_group.SharedPartingBoundaryAreaMethod == "matched_planar_cap_faces" and
           linked_group.HalfOverlapVolume < 1e-7,
-          "Mold blank should persist a shared boundary and zero half-overlap")
+          "Mold blank should persist verified shared-cap area and zero half-overlap")
 
     silhouette, silhouette_details = find_silhouette_edge_candidates(
         pattern.Shape, App.Vector(0, 0, 1))
