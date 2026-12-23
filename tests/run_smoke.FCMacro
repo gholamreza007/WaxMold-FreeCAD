@@ -79,6 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths
 
 
 def face_normal_z(face):
@@ -1141,6 +1142,27 @@ try:
         sweep_test, [("Near block", clear_obstacle)], 4.0)
     check(violation_report[0]["status"] == "clearance-violation",
           "Required clearance should be checked independently of collision")
+
+    # Two individually valid linear motions can collide when synchronized.
+    synchronized_a = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0, 0, 0))
+    synchronized_b = Part.makeBox(1.0, 1.0, 1.0, App.Vector(5, 0, 0))
+    synchronized_collision = analyze_synchronized_motion_paths(
+        [("slider_a", "Slider A", synchronized_a),
+         ("slider_b", "Slider B", synchronized_b)],
+        {"slider_a": [App.Vector(5, 0, 0)],
+         "slider_b": [App.Vector(-5, 0, 0)]})
+    check(synchronized_collision["status"] == "collision" and
+          synchronized_collision["pair_count"] == 1 and
+          synchronized_collision["pairwise_checks"][0]["status"] == "collision",
+          "Synchronized relative swept motion must detect two sliders crossing")
+
+    synchronized_clear = analyze_synchronized_motion_paths(
+        [("slider_a", "Slider A", synchronized_a),
+         ("slider_b", "Slider B", synchronized_b)],
+        {"slider_a": [App.Vector(5, 0, 0)],
+         "slider_b": [App.Vector(5, 0, 0)]})
+    check(synchronized_clear["status"] == "clear-over-synchronized-linear-paths",
+          "Equal synchronized translations must preserve slider separation")
 
     moving_group = doc.addObject("App::DocumentObjectGroup", "TestMovingSlider")
     moving_group.Label = "Test moving slider assembly"
