@@ -47,6 +47,47 @@ def _as_point(value, label):
     return point
 
 
+def _trapezoidal_profile(distance, duration, max_speed, max_acceleration,
+                            max_deceleration):
+    """Return a feasible rest-to-rest trapezoidal scalar motion profile."""
+    distance, duration, vmax, accel, decel = map(
+        float, (distance, duration, max_speed, max_acceleration, max_deceleration))
+    if not all(math.isfinite(value) for value in
+               (distance, duration, vmax, accel, decel)):
+        raise ValueError("Trapezoidal profile inputs must be finite.")
+    if distance <= 0.0 or duration <= 0.0 or min(vmax, accel, decel) <= 0.0:
+        raise ValueError("Distance, duration and motion limits must be positive.")
+    coefficient = 0.5 * (1.0 / accel + 1.0 / decel)
+    discriminant = duration * duration - 4.0 * coefficient * distance
+    if discriminant < -1e-10:
+        raise ValueError("Requested duration is too short for the acceleration limits.")
+    peak = (duration - math.sqrt(max(0.0, discriminant))) / (2.0 * coefficient)
+    ta, td = peak / accel, peak / decel
+    tc = duration - ta - td
+    if peak > vmax + 1e-9 or tc < -1e-9:
+        raise ValueError("Requested duration violates the speed or acceleration limits.")
+    return {"distance": distance, "duration": duration, "peak_speed": peak,
+            "acceleration": accel, "deceleration": decel,
+            "acceleration_time": ta, "cruise_time": max(0.0, tc),
+            "deceleration_time": td, "profile": "trapezoidal"}
+
+
+def _profile_progress(profile, elapsed):
+    """Normalized rest-to-rest displacement at elapsed seconds."""
+    t = min(profile["duration"], max(0.0, float(elapsed)))
+    ta, tc = profile["acceleration_time"], profile["cruise_time"]
+    peak, accel, distance = (profile["peak_speed"], profile["acceleration"],
+                             profile["distance"])
+    if t <= ta:
+        travelled = 0.5 * accel * t * t
+    elif t <= ta + tc:
+        travelled = 0.5 * accel * ta * ta + peak * (t - ta)
+    else:
+        remaining = profile["duration"] - t
+        travelled = distance - 0.5 * profile["deceleration"] * remaining * remaining
+    return min(1.0, max(0.0, travelled / distance))
+
+
 def _path_swept_envelopes(shape, vectors, component_label):
     """Build one exact translational swept envelope per consecutive path leg."""
     offset = App.Vector(0, 0, 0)
@@ -774,6 +815,7 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
             if kind == "translation":
                 vector = _as_point(raw.get("vector"), "{} timed translation {}".format(label, leg_index))
                 descriptor = {"type": kind, "vector": vector, "duration": duration}
+                travel_distance = vector.Length
             elif kind == "rotation":
                 pivot = _as_point(raw.get("pivot"), "{} timed pivot {}".format(label, leg_index))
                 axis = _as_vector(raw.get("axis"), "{} timed axis {}".format(label, leg_index))
@@ -782,8 +824,19 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
                     raise ValueError("{} leg {} angle must be non-zero and within ±360 degrees.".format(label, leg_index))
                 descriptor = {"type": kind, "pivot": pivot, "axis": axis,
                               "angle_degrees": angle, "duration": duration}
+                travel_distance = abs(angle)
             else:
                 raise ValueError("{} leg {} has unsupported type '{}'.".format(label, kind))
+            profile_kind = str(raw.get("profile", "linear")).strip().lower()
+            if profile_kind == "trapezoidal":
+                descriptor["profile_data"] = _trapezoidal_profile(
+                    travel_distance, duration, raw.get("max_speed"),
+                    raw.get("max_acceleration"), raw.get("max_deceleration"))
+            elif profile_kind == "linear":
+                descriptor["profile_data"] = None
+            else:
+                raise ValueError("{} leg {} has unsupported profile '{}'.".format(
+                    label, leg_index, profile_kind))
             total += duration
             if not math.isfinite(total):
                 raise ValueError("{} total path duration is not finite.".format(label))
@@ -814,7 +867,9 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
             start_time = leg["end_time"] - leg["duration"]
             if elapsed <= start_time + 1e-12:
                 break
-            fraction = min(1.0, max(0.0, (elapsed - start_time) / leg["duration"]))
+            leg_elapsed = min(leg["duration"], max(0.0, elapsed - start_time))
+            fraction = (leg_elapsed / leg["duration"] if leg["profile_data"] is None
+                        else _profile_progress(leg["profile_data"], leg_elapsed))
             if leg["type"] == "translation":
                 result_shape.translate(leg["vector"] * fraction)
             else:
@@ -833,9 +888,21 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
                 break
         if active is None:
             return 0.0
-        fraction = min(1.0, half_interval_seconds / active["duration"])
+        start_time = active["end_time"] - active["duration"]
+        if active["profile_data"] is None:
+            delta_fraction = half_interval_seconds / active["duration"]
+        else:
+            profile = active["profile_data"]
+            midpoint_fraction = _profile_progress(
+                profile, midpoint_time - start_time)
+            before = _profile_progress(
+                profile, midpoint_time - start_time - half_interval_seconds)
+            after = _profile_progress(
+                profile, midpoint_time - start_time + half_interval_seconds)
+            delta_fraction = max(abs(midpoint_fraction - before),
+                                 abs(after - midpoint_fraction))
         if active["type"] == "translation":
-            return active["vector"].Length * fraction
+            return active["vector"].Length * delta_fraction
         box = midpoint_shape.BoundBox
         corners = [
             App.Vector(x, y, z)
@@ -844,7 +911,7 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
             for z in (box.ZMin, box.ZMax)
         ]
         radius = max((corner - active["pivot"]).Length for corner in corners)
-        half_angle = math.radians(abs(active["angle_degrees"]) * fraction)
+        half_angle = math.radians(abs(active["angle_degrees"]) * delta_fraction)
         return 2.0 * radius * math.sin(min(math.pi, half_angle) * 0.5)
 
     pair_reports = []
@@ -981,6 +1048,6 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
                        "about the fixed world pivot. An interval is certified only if midpoint "
                        "separation exceeds required clearance plus both bodies' displacement "
                        "bounds. Unresolved intervals are reported, never silently treated as clear. "
-                       "This bound assumes the specified piecewise constant-rate rigid motions and "
-                       "fixed-axis rotations; acceleration profiles, actuator lag, flexible bodies, "
+                       "This bound assumes the specified piecewise linear or trapezoidal rest-to-rest rigid motions and "
+                       "fixed-axis rotations; actuator lag, flexible bodies, "
                        "contact dynamics and machine interlocks are not modeled.")}
