@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_rigid_multiaxis_motion_paths
 
 
 def face_normal_z(face):
@@ -1208,6 +1208,44 @@ try:
             rejected = True
         check(rejected,
               "Synchronized motion must reject unknown paths, text paths and malformed components")
+    rotary_a = Part.makeBox(1.0, 1.0, 1.0, App.Vector(9.0, 0.0, 0.0))
+    rotary_b = Part.makeBox(1.0, 1.0, 1.0, App.Vector(0.0, 9.0, 0.0))
+    rotary_result = analyze_rigid_multiaxis_motion_paths(
+        [("rotary_a", "Rotary A", rotary_a),
+         ("rotary_b", "Rotary B", rotary_b)],
+        {"rotary_a": [{"type": "rotation", "pivot": (0, 0, 0),
+                       "axis": (0, 0, 1), "angle_degrees": 90}],
+         "rotary_b": [{"type": "translation", "vector": (0, 0, 0.1)}]})
+    check(rotary_result["status"] == "path-envelope-interference" and
+          rotary_result["pair_count"] == 1 and
+          rotary_result["components"][0]["legs"][0]["motion"]["type"] == "rotation",
+          "Fixed-axis rotational sweep should detect a known path-envelope intersection")
+
+    combined_path_result = analyze_rigid_multiaxis_motion_paths(
+        [("rotary_a", "Rotary A", rotary_a),
+         ("rotary_b", "Rotary B", rotary_b)],
+        {"rotary_a": [
+            {"type": "translation", "vector": (0, 0, 2)},
+            {"type": "rotation", "pivot": (9.5, 0.5, 2),
+             "axis": (0, 0, 1), "angle_degrees": 45}],
+         "rotary_b": [{"type": "translation", "vector": (0, 0, 0.1)}]})
+    check(combined_path_result["components"][0]["legs"][0]["motion"]["type"] == "translation" and
+          combined_path_result["components"][0]["legs"][1]["motion"]["type"] == "rotation",
+          "Multi-axis path should apply translation and rotation legs sequentially")
+
+    invalid_rotary_rejected = False
+    try:
+        analyze_rigid_multiaxis_motion_paths(
+            [("rotary_a", "Rotary A", rotary_a),
+             ("rotary_b", "Rotary B", rotary_b)],
+            {"rotary_a": [{"type": "rotation", "pivot": (0, 0, 0),
+                           "axis": (0, 0, 0), "angle_degrees": 30}],
+             "rotary_b": [{"type": "translation", "vector": (0, 0, 1)}]})
+    except ValueError:
+        invalid_rotary_rejected = True
+    check(invalid_rotary_rejected,
+          "Rotational paths must reject zero-length axes")
+
 
 
 
