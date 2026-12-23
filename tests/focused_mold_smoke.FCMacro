@@ -7,7 +7,7 @@ from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.feed_system import make_cylindrical_feed
 from WaxMold.feed_network import FeedNetwork, FeedNode, FeedSegment, FeedCrossSection
 from WaxMold.units import Quantity
-from WaxMold.feed_cad import build_feed_network_shape, create_vent_groove
+from WaxMold.feed_cad import build_feed_network_shape, create_vent_groove, create_feed_network_feature
 
 doc = App.newDocument("WaxMoldFocusedSmoke")
 pattern = doc.addObject("Part::Feature", "Pattern")
@@ -58,6 +58,31 @@ segments = [
 network = FeedNetwork("Smoke branched feed", nodes, segments)
 feed_shape = build_feed_network_shape(network)
 assert feed_shape.isValid() and len(feed_shape.Solids) == 1
+
+# Cut a short connected feed channel into a copied mold half and validate Gate contact.
+channel_target = doc.addObject("Part::Feature", "FeedChannelTarget")
+channel_target.Shape = Part.makeBox(20.0, 10.0, 5.0, App.Vector(0,0,0))
+cavity_ref = doc.addObject("Part::Feature", "CavityContactReference")
+cavity_ref.Shape = Part.makeBox(1.0, 1.0, 1.0, App.Vector(15.0,4.5,2.0))
+small_section = FeedCrossSection("circular", {"diameter": Quantity(1.0, "mm")})
+cut_nodes = [
+    FeedNode("Sprue start", (5,5,2.5), "cs", "inlet"),
+    FeedNode("Junction", (10,5,2.5), "cj", "junction"),
+    FeedNode("Gate outlet", (15,5,2.5), "cg", "cavity"),
+]
+cut_segments = [
+    FeedSegment("Short sprue", "sprue", "cs", "cj", [(5,5,2.5),(10,5,2.5)], [small_section], "cs1"),
+    FeedSegment("Gate", "gate", "cj", "cg", [(10,5,2.5),(15,5,2.5)], [small_section], "cg1"),
+]
+cut_network = FeedNetwork("Subtractive feed test", cut_nodes, cut_segments)
+original_mold_volume = float(channel_target.Shape.Volume)
+mold_with_feed = create_feed_network_feature(
+    doc, cut_network, target_mold_object=channel_target,
+    cavity_object=cavity_ref, gate_contact_tolerance_mm=0.1)
+doc.recompute()
+assert mold_with_feed.Shape.isValid() and len(mold_with_feed.Shape.Solids) == 1
+assert float(channel_target.Shape.Volume) == original_mold_volume
+assert float(mold_with_feed.RemovedVolume.Value) > 0
 
 # Vent groove on the top face, exiting at the mold's outer B-rep edge.
 vent_target = doc.addObject("Part::Feature", "VentTarget")
