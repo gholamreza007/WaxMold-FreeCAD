@@ -273,6 +273,47 @@ def analyze_planar_parting_interface(shape, plane_point, pull_direction,
         ],
     }
 
+
+def create_parting_interface_preview(doc, source_obj, plane_point, pull_direction,
+                                    label="Parting interface contour"):
+    """Create a persistent FreeCAD preview of the measured planar section."""
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A source pattern Part object is required.")
+    metrics = analyze_planar_parting_interface(
+        source_obj.Shape, plane_point, pull_direction)
+    axis = normalized(pull_direction)
+    center = source_obj.Shape.BoundBox.Center
+    point = App.Vector(plane_point.x, plane_point.y, plane_point.z)
+    center = center + axis * (point.dot(axis) - center.dot(axis))
+    size = max(float(source_obj.Shape.BoundBox.DiagonalLength) * 4.0, 40.0)
+    face = _rectangular_face(center, axis, size)
+    contour = source_obj.Shape.section(face)
+    if contour.isNull() or not contour.Edges:
+        raise RuntimeError("The parting contour disappeared during preview creation.")
+    obj = doc.addObject("Part::Feature", "WaxMoldPartingContour")
+    obj.Label = label
+    obj.Shape = contour
+    obj.ViewObject.LineColor = (0.95, 0.15, 0.12)
+    obj.ViewObject.LineWidth = 3.0
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_obj
+    obj.addProperty("App::PropertyVector", "PlanePoint", "WaxMold")
+    obj.PlanePoint = point
+    obj.addProperty("App::PropertyVector", "PlaneNormal", "WaxMold")
+    obj.PlaneNormal = axis
+    obj.addProperty("App::PropertyFloat", "ContourLength", "WaxMold")
+    obj.ContourLength = metrics["total_section_length"]
+    obj.addProperty("App::PropertyInteger", "ContourEdgeCount", "WaxMold")
+    obj.ContourEdgeCount = metrics["edge_count"]
+    obj.addProperty("App::PropertyInteger", "ClosedWireCount", "WaxMold")
+    obj.ClosedWireCount = metrics["closed_wire_count"]
+    obj.addProperty("App::PropertyInteger", "OpenWireCount", "WaxMold")
+    obj.OpenWireCount = metrics["open_wire_count"]
+    obj.addProperty("App::PropertyString", "ReviewStatus", "WaxMold")
+    obj.ReviewStatus = "Contour preview only; shutoff and sealing review required."
+    doc.recompute()
+    return obj, metrics
+
 def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
                                    relative_volume_tolerance=1e-7):
     """Split one pattern solid by an infinite plane perpendicular to pull.
