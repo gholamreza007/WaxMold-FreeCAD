@@ -1187,6 +1187,28 @@ try:
         missing_path_rejected = True
     check(missing_path_rejected,
           "Synchronized motion must reject missing component paths")
+    invalid_inputs = [
+        ([("slider_a", "Slider A", synchronized_a),
+          ("slider_b", "Slider B", synchronized_b)],
+         {"slider_a": [App.Vector(1, 0, 0)],
+          "slider_b": [App.Vector(0, 1, 0)], "ghost": [App.Vector(0, 0, 1)]}),
+        ([("slider_a", "Slider A", synchronized_a),
+          ("slider_b", "Slider B", synchronized_b)],
+         {"slider_a": "1,0,0", "slider_b": [App.Vector(0, 1, 0)]}),
+        ([("slider_a", "Slider A", synchronized_a),
+          ("slider_b", "Slider B")],
+         {"slider_a": [App.Vector(1, 0, 0)],
+          "slider_b": [App.Vector(0, 1, 0)]}),
+    ]
+    for invalid_components, invalid_paths in invalid_inputs:
+        rejected = False
+        try:
+            analyze_synchronized_motion_paths(invalid_components, invalid_paths)
+        except (ValueError, TypeError):
+            rejected = True
+        check(rejected,
+              "Synchronized motion must reject unknown paths, text paths and malformed components")
+
 
 
     moving_group = doc.addObject("App::DocumentObjectGroup", "TestMovingSlider")
