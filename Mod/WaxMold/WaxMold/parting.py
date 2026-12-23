@@ -377,6 +377,14 @@ def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
         raise RuntimeError(
             "Split volume conservation failed: error {:.9g} exceeds {:.9g}."
             .format(volume_error, allowed_error))
+    shared_boundary = lower_local.common(upper_local)
+    shared_boundary_volume = (float(shared_boundary.Volume)
+                              if not shared_boundary.isNull() else 0.0)
+    if shared_boundary_volume > allowed_error:
+        raise RuntimeError("Split halves overlap volumetrically by {:.9g} mm³.".format(shared_boundary_volume))
+    shared_boundary_area = (
+        sum(float(face.Area) for face in shared_boundary.Faces)
+        if not shared_boundary.isNull() else 0.0)
 
     lower_world = lower_local.copy()
     upper_world = upper_local.copy()
@@ -400,6 +408,8 @@ def split_pattern_by_parting_plane(shape, plane_point, pull_direction,
             "upper_volume": upper_volume,
             "volume_error": volume_error,
             "allowed_volume_error": allowed_error,
+            "shared_boundary_volume": shared_boundary_volume,
+            "shared_boundary_area": shared_boundary_area,
             "lower_solid_count": len(lower_world.Solids),
             "upper_solid_count": len(upper_world.Solids),
             "lower_face_count": len(lower_world.Faces),
