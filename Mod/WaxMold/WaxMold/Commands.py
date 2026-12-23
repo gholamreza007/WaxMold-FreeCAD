@@ -19,7 +19,9 @@ from .parting_optimizer import rank_planar_parting_candidates
 from .auto_pull_direction import (rank_pull_directions,
                                   create_pull_direction_ranking_object)
 from .undercut_analysis import (analyze_undercuts, create_undercut_region_objects,
-                                create_bidirectionally_blocked_review_object)
+                                create_bidirectionally_blocked_review_object,
+                                group_adjacent_candidate_faces, propose_side_action_directions,
+                                create_side_action_envelope)
 from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
@@ -4270,6 +4272,96 @@ class AnalyzePartEjectionPathCommand:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Part ejection path", str(exc))
 
+
+class CreateSideActionEnvelopesCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Generate Side-Action Envelopes",
+            "ToolTip": "Create preliminary 3D packaging envelopes for connected undercut regions",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "opening-order.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) == 1 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None]
+            if len(selected) != 1:
+                raise ValueError("Select exactly one valid single-solid pattern.")
+            source = selected[0]
+            if source.Shape.isNull() or not source.Shape.isValid() or len(source.Shape.Solids) != 1:
+                raise ValueError("Side-action envelope generation requires one valid pattern solid.")
+            direction_text, accepted = QtGui.QInputDialog.getText(
+                None, "WaxMold — Main pull direction",
+                "Main mold pull direction in world coordinates:", text="0,0,1")
+            if not accepted:
+                return
+            pull = [float(value.strip()) for value in str(direction_text).split(",")]
+            if len(pull) != 3:
+                raise ValueError("Pull direction must contain exactly three comma-separated values.")
+            result = analyze_undercuts(source.Shape, pull)
+            regions = group_adjacent_candidate_faces(source.Shape, result)
+            if not regions:
+                raise ValueError("No connected potential side-action regions were identified.")
+            proposals = propose_side_action_directions(source.Shape, regions, pull)
+            eligible = [item for item in proposals if item["status"] == "review-direction-only"]
+            if not eligible:
+                raise ValueError("No region has a sufficiently coherent lateral direction. Review the undercut face groups manually.")
+            padding, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Envelope padding",
+                "Lateral packaging allowance on each side (mm):", 3.0, 0.1, 1000.0, 2)
+            if not accepted:
+                return
+            extension, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Axial envelope extension",
+                "Extra length beyond the candidate region at each end (mm):", 5.0, 0.0, 1000.0, 2)
+            if not accepted:
+                return
+            doc = App.ActiveDocument
+            created = []
+            failures = []
+            proposal_by_region = {item["region_id"]: item for item in eligible}
+            for region in regions:
+                proposal = proposal_by_region.get(region["region_id"])
+                if proposal is None:
+                    failures.append("Region {}: {}".format(
+                        region["region_id"], next(item["status"] for item in proposals
+                                                   if item["region_id"] == region["region_id"])))
+                    continue
+                try:
+                    obj = create_side_action_envelope(
+                        doc, source, region, proposal["direction"],
+                        lateral_padding=padding, axial_extension=extension)
+                    obj.addProperty("App::PropertyFloat", "DirectionCoherence", "WaxMold")
+                    obj.DirectionCoherence = proposal["coherence"]
+                    obj.addProperty("App::PropertyFloat", "MeanLateralNormalComponent", "WaxMold")
+                    obj.MeanLateralNormalComponent = proposal["mean_lateral_component"]
+                    created.append(obj)
+                except Exception as exc:
+                    failures.append("Region {}: {}".format(region["region_id"], exc))
+            if not created:
+                raise RuntimeError("No side-action envelopes were created.\\n" + "\\n".join(failures))
+            lines = ["Created {} preliminary envelope(s).".format(len(created)),
+                     "Candidate regions: {}".format(len(regions)),
+                     "Lateral padding: {:.2f} mm | axial extension: {:.2f} mm".format(padding, extension),
+                     "", "These are packaging envelopes only, not finished slider/core solids."]
+            if failures:
+                lines.extend(["", "Regions requiring manual review:"] + failures)
+            lines.append("Inspect envelope-to-pattern overlap, neighboring components, guide space and full motion before detailed slider design.")
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Side-action envelope generation", "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Side-action envelope generation", str(exc))
+
+
+Gui.addCommand("WaxMold_CreateSideActionEnvelopes",
+               CreateSideActionEnvelopesCommand())
 
 class PlanSideActionReleaseSequenceCommand:
     def GetResources(self):
