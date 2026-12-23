@@ -261,6 +261,45 @@ def create_undercut_review_object(doc, source_obj, result,
 
 
 
+def create_bidirectionally_blocked_review_object(
+        doc, source_obj, result, label="Faces blocked from both pull directions"):
+    """Create a distinct review marker for faces occluded from both directions."""
+    if source_obj is None or not hasattr(source_obj, "Shape"):
+        raise ValueError("A source Part object is required.")
+    if not isinstance(result, dict) or "blocked_from_both_directions_faces" not in result:
+        raise ValueError("A bidirectional undercut analysis result is required.")
+    indices = sorted(set(int(i) for i in result["blocked_from_both_directions_faces"]))
+    if not indices:
+        raise ValueError("No faces are blocked from both directions.")
+    faces = source_obj.Shape.Faces
+    if any(i < 1 or i > len(faces) for i in indices):
+        raise ValueError("Blocked-face index is outside the source shape.")
+    compound = Part.makeCompound([faces[i - 1].copy() for i in indices])
+    if compound.isNull() or not compound.isValid():
+        raise RuntimeError("Could not create the blocked-face review geometry.")
+    obj = doc.addObject("Part::Feature", "WaxMoldBidirectionallyBlockedFaces")
+    obj.Label = label
+    obj.Shape = compound
+    obj.ViewObject.ShapeColor = (0.65, 0.12, 0.85)
+    obj.ViewObject.Transparency = 25
+    obj.addProperty("App::PropertyLink", "SourcePattern", "WaxMold")
+    obj.SourcePattern = source_obj
+    obj.addProperty("App::PropertyVector", "PullDirection", "WaxMold")
+    obj.PullDirection = App.Vector(*result["pull_direction"])
+    obj.addProperty("App::PropertyString", "BlockedFaceIndices", "WaxMold")
+    obj.BlockedFaceIndices = ", ".join(str(i) for i in indices)
+    obj.addProperty("App::PropertyInteger", "BlockedFaceCount", "WaxMold")
+    obj.BlockedFaceCount = len(indices)
+    obj.addProperty("App::PropertyFloat", "BlockedAreaMm2", "WaxMold")
+    obj.BlockedAreaMm2 = float(result.get("area_summary", {}).get(
+        "trapped_or_ambiguous", 0.0))
+    obj.addProperty("App::PropertyString", "ReviewStatus", "WaxMold")
+    obj.ReviewStatus = (
+        "Blocked from both sampled directions; trapped geometry, enclosed faces, "
+        "or visibility-sampling limitations require topology and motion review.")
+    doc.recompute()
+    return obj
+
 def group_adjacent_candidate_faces(shape, result):
     """Group flagged faces into edge-connected surface regions.
 
