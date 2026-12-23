@@ -11,7 +11,8 @@ from .analysis import analyze_shape, format_report
 from .cam_planner import create_tool_definition, build_integrated_cam_plan, TOOL_KINDS
 from .validation import validate_shape
 from .draft_analysis import analyze_draft
-from .parting import create_parting_plane, create_silhouette_candidates, propose_midplane, create_manual_parting_plane_from_face
+from .parting import (create_parting_plane, create_silhouette_candidates, propose_midplane,
+                     create_manual_parting_plane_from_face, create_pattern_split_objects)
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
 from .parting_optimizer import rank_planar_parting_candidates
@@ -3446,6 +3447,55 @@ class RankAutomaticPartingCandidatesCommand:
 
 Gui.addCommand("WaxMold_RankAutomaticPartingCandidates",
                RankAutomaticPartingCandidatesCommand())
+
+
+class SplitPatternByPartingPlaneCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Split Pattern by Parting Plane",
+            "ToolTip": "Create two checked B-rep pattern regions from a selected planar proposal",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "parting-blank.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 2
+
+    def Activated(self):
+        try:
+            selected = Gui.Selection.getSelection()
+            plane = next((item for item in selected
+                          if hasattr(item, "PlanePoint") and
+                          hasattr(item, "PullDirection")), None)
+            pattern = next((item for item in selected
+                            if item is not plane and hasattr(item, "Shape")), None)
+            if plane is None or pattern is None:
+                raise ValueError(
+                    "Select exactly one pattern and one WaxMold planar parting proposal.")
+            source = getattr(plane, "SourcePattern", None)
+            if source is not None and source != pattern:
+                raise ValueError("The selected parting proposal belongs to a different pattern.")
+            objects, report = create_pattern_split_objects(
+                App.ActiveDocument, pattern, plane.PlanePoint, plane.PullDirection,
+                label_prefix=pattern.Label + " split")
+            Gui.activeDocument().activeView().viewAxonometric()
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Pattern split",
+                "Created two geometric pattern regions.\\n"
+                "Original volume: {:.6g} mm³\\n"
+                "A-side volume: {:.6g} mm³\\n"
+                "B-side volume: {:.6g} mm³\\n"
+                "Volume conservation error: {:.6g} mm³\\n\\n"
+                "This is a geometric plane split only; inspect shutoffs, "
+                "parting interfaces, draft, opening motion and manufacturability."
+                .format(report["original_volume"], report["lower_volume"],
+                        report["upper_volume"], report["volume_error"]))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Pattern split", str(exc))
+
+
+Gui.addCommand("WaxMold_SplitPatternByPartingPlane",
+               SplitPatternByPartingPlaneCommand())
 
 
 
