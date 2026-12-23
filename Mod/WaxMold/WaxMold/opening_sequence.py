@@ -28,6 +28,84 @@ def _as_vector(value, label):
     return vector
 
 
+
+def estimate_part_ejection_stroke(components, part_id, ejection_direction,
+                                  required_clearance=0.0):
+    """Estimate a conservative axial stroke to clear all obstacle bounds.
+
+    Uses world-axis-aligned bounding-box corners projected onto the normalized
+    ejection direction. The estimate moves the part's trailing projection past
+    the furthest obstacle projection plus clearance. It deliberately ignores
+    transverse separation, so it can substantially overestimate the needed
+    stroke. It is an initial sizing estimate, never a collision-free proof.
+    """
+    items = list(components or [])
+    if len(items) < 2:
+        raise ValueError("Stroke estimation requires the part and at least one obstacle solid.")
+    component_map = {}
+    for index, item in enumerate(items, 1):
+        if not isinstance(item, (tuple, list)) or len(item) != 3:
+            raise ValueError("Component {} must be an (id, label, shape) tuple.".format(index))
+        identifier, label, shape = item
+        if not isinstance(identifier, str) or not identifier.strip() or identifier in component_map:
+            raise ValueError("Component identifiers must be unique non-empty strings.")
+        _validate_component_shape(shape, label)
+        component_map[identifier] = (str(label), shape)
+    if not isinstance(part_id, str) or part_id not in component_map:
+        raise ValueError("The ejected part id is not present in the component set.")
+    direction = _as_vector(ejection_direction, "Ejection direction")
+    direction.normalize()
+    clearance = float(required_clearance)
+    if not math.isfinite(clearance) or clearance < 0.0:
+        raise ValueError("Required clearance must be finite and non-negative (mm).")
+
+    def projection_interval(shape):
+        bounds = shape.BoundBox
+        corners = [
+            App.Vector(x, y, z)
+            for x in (bounds.XMin, bounds.XMax)
+            for y in (bounds.YMin, bounds.YMax)
+            for z in (bounds.ZMin, bounds.ZMax)
+        ]
+        projections = [point.dot(direction) for point in corners]
+        return min(projections), max(projections)
+
+    part_label, part_shape = component_map[part_id]
+    part_min, part_max = projection_interval(part_shape)
+    obstacle_reports = []
+    suggested = 0.0
+    for identifier, (label, shape) in component_map.items():
+        if identifier == part_id:
+            continue
+        obstacle_min, obstacle_max = projection_interval(shape)
+        raw_stroke = obstacle_max - part_min + clearance
+        stroke = max(0.0, raw_stroke)
+        suggested = max(suggested, stroke)
+        obstacle_reports.append({
+            "obstacle_id": identifier,
+            "obstacle_label": label,
+            "part_projection_interval_mm": [part_min, part_max],
+            "obstacle_projection_interval_mm": [obstacle_min, obstacle_max],
+            "axial_separation_stroke_mm": stroke,
+        })
+    return {
+        "status": "bounding_box_stroke_estimate",
+        "part_id": part_id,
+        "part_label": part_label,
+        "ejection_direction_unit": (direction.x, direction.y, direction.z),
+        "required_clearance_mm": clearance,
+        "suggested_stroke_mm": suggested,
+        "part_projection_interval_mm": [part_min, part_max],
+        "obstacle_estimates": obstacle_reports,
+        "method": ("Conservative axial separation estimate from world AABB corner "
+                   "projections. The part trailing projection is moved beyond the "
+                   "furthest supplied obstacle projection plus clearance. Transverse "
+                   "separation is ignored, so the estimate may be excessive. A bounding "
+                   "box estimate does not test the actual swept B-rep path; run "
+                   "analyze_part_ejection_path with this stroke to assess geometric "
+                   "clearance. No demolding force, adhesion, shrinkage, deformation, "
+                   "friction or surface damage is predicted.")
+    }
 def analyze_part_ejection_path(components, part_id, ejection_direction, stroke,
                                duration, required_clearance=0.0,
                                volume_tolerance=1e-7, max_phase_step=0.02,
