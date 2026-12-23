@@ -142,7 +142,7 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 
 - Connected the dependency DAG planner to stage-by-stage synchronized rigid-body motion analysis across the complete mold component set. Components outside the active stage are held stationary; active paths that finish early hold their final pose.
 - Completed rigid poses are carried forward between stages so later stages are checked against the updated assembly rather than the original geometry.
-- Hardened plan integrity checks: every supplied component must occur exactly once across the ordered stages, stage indices must be consecutive, and malformed/empty stages are rejected.
+- Hardened plan integrity checks: every supplied component must occur exactly once across the ordered stages, stage indices must be consecutive, flattened stage order must match the declared sequence, and malformed/empty stages are rejected.
 - A stage with collision, clearance violation, unavailable geometry checks, or unresolved continuous-clearance intervals now stops the sequence. Uncertain geometry is not propagated as though it were a known final pose.
 - Smoke coverage includes a certified two-stage sequence, an in-stage collision, missing stage definitions, and duplicated/omitted component membership. FreeCAD runtime smoke execution remains required; the analysis is geometric and does not validate actuator synchronization error, machine compliance, interlocks or physical safety.
 
