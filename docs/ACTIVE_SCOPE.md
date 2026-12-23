@@ -28,5 +28,6 @@ Thermal/solidification CAE, general CFD, Gmsh meshing/repair, downstream tree/sh
 - A valid fused feed solid is not proof of correct fill balance or gate sizing.
 - A vent groove reaching an external edge is not proof of successful air evacuation.
 - Preserve source pattern/mold objects during Boolean generation.
+- Treat multi-object mold generation as a document transaction: on any object/property/recompute failure, remove all partial output objects and retain the original document geometry.
 - Validate solid count, shape validity, removed volume and STEP round-trip before manufacture.
 - Keep desktop-grade algorithms; do not reduce scope for phone hardware.
