@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path, estimate_part_ejection_stroke
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path, estimate_part_ejection_stroke, plan_side_action_release_sequence
 
 
 def face_normal_z(face):
@@ -1364,6 +1364,59 @@ try:
           unresolved_sequence["analyzed_stage_count"] == 1,
           "An unresolved stage must stop the sequence before later poses are propagated")
 
+    synthetic_undercut = {
+        "potential_side_action_faces": [2, 4, 7],
+        "blocked_from_both_directions_faces": [9],
+    }
+    release_plan = plan_side_action_release_sequence(
+        synthetic_undercut,
+        [
+            {"id": "slider_left", "face_indices": [2, 4]},
+            {"id": "slider_right", "face_indices": [7],
+             "requires": ["slider_left"]},
+        ],
+        ejection_action={"id": "wax_ejector", "label": "Wax ejection"})
+    release_stages = release_plan["sequence_plan"]["stages"]
+    check(release_plan["status"] == "release-order-planned" and
+          release_plan["assigned_candidate_face_count"] == 3 and
+          release_plan["blocked_faces_require_manual_review"] and
+          [item["id"] for item in release_stages[0]["components"]] == ["slider_left"] and
+          [item["id"] for item in release_stages[1]["components"]] == ["slider_right"] and
+          [item["id"] for item in release_stages[2]["components"]] == ["wax_ejector"],
+          "Side-action release order should respect explicit dependencies and delay ejection until all sliders retract")
+
+    incomplete_release_rejected = False
+    try:
+        plan_side_action_release_sequence(
+            synthetic_undercut, [{"id": "slider_left", "face_indices": [2, 4]}])
+    except ValueError:
+        incomplete_release_rejected = True
+    check(incomplete_release_rejected,
+          "Release planning must reject candidate faces not assigned to a mechanism")
+
+    overlapping_release_rejected = False
+    try:
+        plan_side_action_release_sequence(
+            synthetic_undercut, [
+                {"id": "slider_a", "face_indices": [2, 4]},
+                {"id": "slider_b", "face_indices": [4, 7]},
+            ])
+    except ValueError:
+        overlapping_release_rejected = True
+    check(overlapping_release_rejected,
+          "A candidate face must not be assigned to multiple side actions")
+
+    cyclic_release_rejected = False
+    try:
+        plan_side_action_release_sequence(
+            synthetic_undercut, [
+                {"id": "slider_a", "face_indices": [2], "requires": ["slider_b"]},
+                {"id": "slider_b", "face_indices": [4, 7], "requires": ["slider_a"]},
+            ])
+    except ValueError:
+        cyclic_release_rejected = True
+    check(cyclic_release_rejected,
+          "Release planning must reject cyclic side-action dependencies")
     ejection_estimate_shapes = [
         ("estimate_part", "Estimate part",
          Part.makeBox(2.0, 2.0, 3.0, App.Vector(0, 0, 0))),
