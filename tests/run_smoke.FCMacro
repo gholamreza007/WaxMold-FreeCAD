@@ -25,7 +25,7 @@ from WaxMold.pull_direction import face_normal_at_center
 from WaxMold.validation import validate_shape
 from WaxMold.draft_analysis import analyze_draft
 from WaxMold.undercut_analysis import (
-    analyze_undercuts, create_undercut_review_object,
+    analyze_undercuts, create_undercut_review_object,\n    create_bidirectionally_blocked_review_object,
     group_adjacent_candidate_faces, create_undercut_region_objects,
     propose_side_action_directions, measure_region_vertex_span)
 from WaxMold.parting import (create_parting_plane, find_silhouette_edge_candidates,
@@ -308,6 +308,15 @@ try:
         undercut["blocked_from_both_directions_faces"]) and
           undercut_review.CandidateAreaMm2 >= 0.0,
           "Undercut review object should persist bidirectional accessibility metrics")
+    synthetic_blocked = dict(undercut)
+    synthetic_blocked["blocked_from_both_directions_faces"] = [1]
+    synthetic_blocked["area_summary"] = dict(undercut["area_summary"])
+    synthetic_blocked["area_summary"]["trapped_or_ambiguous"] = float(pattern.Shape.Faces[0].Area)
+    blocked_review = create_bidirectionally_blocked_review_object(
+        doc, pattern, synthetic_blocked)
+    check(blocked_review.Shape.isValid() and blocked_review.BlockedFaceCount == 1 and
+          blocked_review.SourcePattern == pattern,
+          "Bidirectionally blocked faces should have a separate persistent review marker")
     check(undercut_review.Shape.isValid() and undercut_review.CandidateFaceCount > 0,
           "Potential undercut faces should create a valid review marker object")
     check(undercut_review.SourcePattern == pattern,
