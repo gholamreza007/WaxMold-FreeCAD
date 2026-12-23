@@ -706,13 +706,16 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
                                               required_clearance=0.0,
                                               volume_tolerance=1e-7,
                                               max_phase_step=0.02,
-                                              max_samples=2001):
-    """Sample synchronized rigid multi-axis trajectories at shared time instants.
+                                              max_samples=2001,
+                                              max_subdivision_depth=12,
+                                              min_phase_interval=1e-5):
+    """Conservatively evaluate synchronized rigid trajectories.
 
-    Each leg has a positive duration and is either a translation with a vector,
-    or a fixed-axis rotation with pivot, axis and angle_degrees. Components
-    finishing early hold their final pose. This is sampled screening, not a
-    continuous collision proof.
+    Shared timestamps include all leg boundaries. Between timestamps an
+    adaptive Lipschitz-style displacement bound is used. An interval is
+    certified clear only when midpoint separation exceeds the requested
+    clearance plus the maximum possible movement of both bodies from midpoint.
+    Intervals that cannot be certified within limits remain unresolved.
     """
     items = list(components or [])
     if len(items) < 2:
@@ -721,14 +724,20 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
     volume_tol = float(volume_tolerance)
     step = float(max_phase_step)
     sample_limit = int(max_samples)
+    depth_limit = int(max_subdivision_depth)
+    min_interval = float(min_phase_interval)
     if not math.isfinite(clearance) or clearance < 0.0:
         raise ValueError("Required clearance must be finite and non-negative.")
     if not math.isfinite(volume_tol) or volume_tol < 0.0:
         raise ValueError("Volume tolerance must be finite and non-negative.")
     if not math.isfinite(step) or step <= 0.0 or step > 1.0:
         raise ValueError("Maximum normalized time step must be in (0, 1].")
-    if sample_limit < 2 or sample_limit > 100000:
-        raise ValueError("Maximum sample count must be between 2 and 100000.")
+    if sample_limit < 3 or sample_limit > 100000:
+        raise ValueError("Maximum sample count must be between 3 and 100000.")
+    if depth_limit < 1 or depth_limit > 30:
+        raise ValueError("Maximum subdivision depth must be between 1 and 30.")
+    if not math.isfinite(min_interval) or min_interval <= 0.0 or min_interval >= 1.0:
+        raise ValueError("Minimum normalized interval must be in (0, 1).")
     if not hasattr(motion_paths, "get"):
         raise ValueError("Motion paths must be a mapping keyed by component identifier.")
 
@@ -802,10 +811,10 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
         elapsed = max(0.0, min(total_time, float(timestamp)))
         result_shape = item["shape"].copy()
         for leg in item["legs"]:
-            start = leg["end_time"] - leg["duration"]
-            if elapsed <= start + 1e-12:
+            start_time = leg["end_time"] - leg["duration"]
+            if elapsed <= start_time + 1e-12:
                 break
-            fraction = min(1.0, max(0.0, (elapsed - start) / leg["duration"]))
+            fraction = min(1.0, max(0.0, (elapsed - start_time) / leg["duration"]))
             if leg["type"] == "translation":
                 result_shape.translate(leg["vector"] * fraction)
             else:
@@ -815,64 +824,163 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
                 break
         return result_shape
 
+    def movement_bound(item, midpoint_time, half_interval_seconds, midpoint_shape):
+        active = None
+        for leg in item["legs"]:
+            start_time = leg["end_time"] - leg["duration"]
+            if start_time - 1e-12 <= midpoint_time <= leg["end_time"] + 1e-12:
+                active = leg
+                break
+        if active is None:
+            return 0.0
+        fraction = min(1.0, half_interval_seconds / active["duration"])
+        if active["type"] == "translation":
+            return active["vector"].Length * fraction
+        box = midpoint_shape.BoundBox
+        corners = [
+            App.Vector(x, y, z)
+            for x in (box.XMin, box.XMax)
+            for y in (box.YMin, box.YMax)
+            for z in (box.ZMin, box.ZMax)
+        ]
+        radius = max((corner - active["pivot"]).Length for corner in corners)
+        half_angle = math.radians(abs(active["angle_degrees"]) * fraction)
+        return 2.0 * radius * math.sin(min(math.pi, half_angle) * 0.5)
+
     pair_reports = []
+    total_evaluations = 0
     for i, first in enumerate(prepared):
         for second in prepared[i + 1:]:
             checks = []
-            pair_status = "sampled-clear"
+            unresolved = []
+            pair_status = "continuous-clearance-certified"
             min_distance = None
             max_overlap = 0.0
+            pair_evaluations = 0
+
+            def evaluate(timestamp, phase, interval_depth):
+                nonlocal_placeholder = None
+                first_pose = pose_at(first, timestamp)
+                second_pose = pose_at(second, timestamp)
+                common = first_pose.common(second_pose)
+                overlap = abs(float(common.Volume)) if not common.isNull() else 0.0
+                distance = float(first_pose.distToShape(second_pose)[0])
+                checks.append({"phase": phase, "time": timestamp,
+                               "depth": interval_depth,
+                               "overlap_volume": overlap, "distance": distance})
+                return first_pose, second_pose, overlap, distance
+
             for phase in phases:
                 timestamp = phase * total_time
                 try:
-                    first_pose = pose_at(first, timestamp)
-                    second_pose = pose_at(second, timestamp)
-                    common = first_pose.common(second_pose)
-                    overlap = abs(float(common.Volume)) if not common.isNull() else 0.0
-                    distance = float(first_pose.distToShape(second_pose)[0])
-                    if overlap > volume_tol:
-                        status = "collision-at-sample"
-                        pair_status = status
-                    elif distance + 1e-9 < clearance:
-                        status = "clearance-violation-at-sample"
-                        if pair_status == "sampled-clear":
-                            pair_status = status
-                    else:
-                        status = "clear-at-sample"
+                    _, _, overlap, distance = evaluate(timestamp, phase, 0)
+                    pair_evaluations += 1
                     min_distance = distance if min_distance is None else min(min_distance, distance)
                     max_overlap = max(max_overlap, overlap)
-                    error = ""
+                    if overlap > volume_tol:
+                        pair_status = "collision-at-sample"
+                    elif distance + 1e-9 < clearance and pair_status != "collision-at-sample":
+                        pair_status = "clearance-violation-at-sample"
                 except Exception as exc:
-                    overlap, distance = None, None
-                    status, error = "unavailable", str(exc)
-                    if pair_status in ("sampled-clear", "clearance-violation-at-sample"):
-                        pair_status = "incomplete-geometry-checks"
-                checks.append({"phase": phase, "time": timestamp, "status": status,
-                               "overlap_volume": overlap, "distance": distance,
-                               "error": error})
+                    pair_status = "incomplete-geometry-checks"
+                    unresolved.append({"phase_start": phase, "phase_end": phase,
+                                       "reason": "geometry-evaluation-failed", "error": str(exc)})
+
+            if pair_status not in ("collision-at-sample", "incomplete-geometry-checks"):
+                def certify_interval(t0, t1, depth):
+                    nonlocal_state = None
+                    mid = 0.5 * (t0 + t1)
+                    phase_mid = mid / total_time
+                    try:
+                        first_pose, second_pose, overlap, distance = evaluate(mid, phase_mid, depth)
+                    except Exception as exc:
+                        unresolved.append({"phase_start": t0 / total_time,
+                                           "phase_end": t1 / total_time,
+                                           "reason": "geometry-evaluation-failed",
+                                           "error": str(exc)})
+                        return
+                    nonlocal_min[0] = distance if nonlocal_min[0] is None else min(nonlocal_min[0], distance)
+                    nonlocal_overlap[0] = max(nonlocal_overlap[0], overlap)
+                    nonlocal_eval[0] += 1
+                    if overlap > volume_tol:
+                        nonlocal_status[0] = "collision-at-sample"
+                        return
+                    if distance + 1e-9 < clearance:
+                        nonlocal_status[0] = "clearance-violation-at-sample"
+                        return
+                    half_seconds = 0.5 * (t1 - t0)
+                    bound = (movement_bound(first, mid, half_seconds, first_pose) +
+                             movement_bound(second, mid, half_seconds, second_pose))
+                    if distance > clearance + bound + 1e-9:
+                        return
+                    if depth >= depth_limit or (t1 - t0) / total_time <= min_interval:
+                        unresolved.append({"phase_start": t0 / total_time,
+                                           "phase_end": t1 / total_time,
+                                           "reason": "motion-bound-not-small-enough",
+                                           "midpoint_distance": distance,
+                                           "combined_motion_bound": bound})
+                        return
+                    if len(checks) + 2 > sample_limit:
+                        unresolved.append({"phase_start": t0 / total_time,
+                                           "phase_end": t1 / total_time,
+                                           "reason": "sample-limit-reached",
+                                           "midpoint_distance": distance,
+                                           "combined_motion_bound": bound})
+                        return
+                    certify_interval(t0, mid, depth + 1)
+                    certify_interval(mid, t1, depth + 1)
+
+                nonlocal_min = [min_distance]
+                nonlocal_overlap = [max_overlap]
+                nonlocal_eval = [pair_evaluations]
+                nonlocal_status = [pair_status]
+                for phase_start, phase_end in zip(phases[:-1], phases[1:]):
+                    if nonlocal_status[0] in ("collision-at-sample",
+                                               "clearance-violation-at-sample",
+                                               "incomplete-geometry-checks"):
+                        break
+                    certify_interval(phase_start * total_time,
+                                     phase_end * total_time, 0)
+                min_distance = nonlocal_min[0]
+                max_overlap = nonlocal_overlap[0]
+                pair_evaluations = nonlocal_eval[0]
+                pair_status = nonlocal_status[0]
+                if pair_status == "continuous-clearance-certified" and unresolved:
+                    pair_status = "possible-interference-unresolved"
             pair_reports.append({"first_id": first["id"], "first_label": first["label"],
                                  "second_id": second["id"], "second_label": second["label"],
                                  "status": pair_status, "sample_checks": checks,
+                                 "unresolved_intervals": unresolved,
                                  "minimum_sampled_distance": min_distance,
-                                 "maximum_sampled_overlap_volume": max_overlap})
+                                 "maximum_sampled_overlap_volume": max_overlap,
+                                 "geometry_evaluations": pair_evaluations})
+
     if any(pair["status"] == "collision-at-sample" for pair in pair_reports):
         overall = "collision-at-sample"
     elif any(pair["status"] == "clearance-violation-at-sample" for pair in pair_reports):
         overall = "clearance-violation-at-sample"
     elif any(pair["status"] == "incomplete-geometry-checks" for pair in pair_reports):
         overall = "incomplete-geometry-checks"
+    elif any(pair["status"] == "possible-interference-unresolved" for pair in pair_reports):
+        overall = "possible-interference-unresolved"
     else:
-        overall = "sampled-clear-not-continuously-certified"
+        overall = "continuous-clearance-certified"
+    total_evaluations = sum(pair["geometry_evaluations"] for pair in pair_reports)
     return {"status": overall, "component_count": len(prepared),
             "pair_count": len(pair_reports), "pairwise_checks": pair_reports,
-            "sample_count": len(phases), "sample_phases": phases,
-            "total_duration_seconds": total_time,
+            "sample_count": len(phases), "total_geometry_evaluations": total_evaluations,
+            "sample_phases": phases, "total_duration_seconds": total_time,
             "required_clearance": clearance, "volume_tolerance": volume_tol,
             "max_phase_step_requested": step,
-            "method": ("All components are evaluated at the same global timestamps; "
-                       "per-component leg boundaries are included in the shared sample set. "
-                       "Components hold their final pose after their own path ends. "
-                       "Collision and clearance are evaluated at sampled poses only. "
-                       "No continuous swept-volume certification, acceleration profile, "
-                       "actuator lag, flexible-body deformation, contact dynamics or "
-                       "machine interlocks are modeled.")}
+            "max_subdivision_depth": depth_limit,
+            "minimum_phase_interval": min_interval,
+            "method": ("Synchronized global timestamps include every motion-leg boundary. "
+                       "Between timestamps, adaptive interval subdivision uses a conservative "
+                       "rigid-body displacement bound: translational travel plus the maximum "
+                       "rotational chord displacement based on the midpoint bounding-box radius "
+                       "about the fixed world pivot. An interval is certified only if midpoint "
+                       "separation exceeds required clearance plus both bodies' displacement "
+                       "bounds. Unresolved intervals are reported, never silently treated as clear. "
+                       "This bound assumes the specified piecewise constant-rate rigid motions and "
+                       "fixed-axis rotations; acceleration profiles, actuator lag, flexible bodies, "
+                       "contact dynamics and machine interlocks are not modeled.")}
