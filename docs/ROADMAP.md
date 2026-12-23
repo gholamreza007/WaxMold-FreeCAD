@@ -140,6 +140,13 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 
 
 ## Undercut-to-side-action release sequencing
+## Preliminary side-action packaging envelopes
+
+- Added `create_side_action_envelope`: each edge-connected undercut candidate region with a coherent lateral normal-derived direction can be wrapped in a prismatic, direction-aligned 3D envelope. The local orthonormal frame is built from the proposed travel vector; the section bounds use both face vertices and trimmed-face samples.
+- Lateral packaging padding and axial end extension are user-controlled and persisted with the source link, region ID, face indices, dimensions, sample counts and explicit preliminary-geometry role.
+- Added the FreeCAD command `WaxMold_CreateSideActionEnvelopes` in Motion & Opening. It runs directional undercut screening, groups connected candidate faces, rejects ambiguous direction groups, and creates transparent envelope solids for the remaining regions.
+- Smoke assertions check a valid positive-volume single-solid envelope, source/region traceability, stored sizing allowances, and rejection of a zero travel vector.
+- These solids are spatial packaging envelopes only. They are not conformal slider inserts, shutoff surfaces, core interfaces, guide/retention designs, or collision-free motion results. Envelope-to-pattern intersection may be expected; neighboring mold hardware and full swept motion must be checked separately before detailed mechanism design.
 
 - Added `plan_side_action_release_sequence` to connect face-level directional undercut candidates to explicit user-defined slider/lifter mechanism IDs. Every candidate face must be assigned exactly once; unknown faces, duplicate assignments, missing assignments, malformed identifiers and dependency cycles are rejected.
 - Side-action precedence is supplied explicitly as prerequisite dependencies and resolved through the existing deterministic topological stage planner. An optional final part-ejection action is automatically made dependent on every listed side action, while allowing additional prerequisites.
