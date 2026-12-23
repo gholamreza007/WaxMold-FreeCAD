@@ -4417,6 +4417,11 @@ class CreateSideActionInsertBlanksCommand:
                 "Stock thickness outward of the candidate face (mm):", 12.0, 0.1, 2000.0, 2)
             if not accepted:
                 return
+            travel, accepted = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Slider stroke",
+                "Provisional slider travel / stroke (mm):", 15.0, 0.1, 5000.0, 2)
+            if not accepted:
+                return
             created = []
             failures = []
             proposal_by_region = {item["region_id"]: item for item in eligible}
@@ -4431,7 +4436,7 @@ class CreateSideActionInsertBlanksCommand:
                     obj = create_side_action_insert_blank(
                         App.ActiveDocument, source, region, proposal["direction"],
                         lateral_padding=padding, insert_depth=depth,
-                        backing_thickness=backing)
+                        backing_thickness=backing, travel=travel)
                     created.append(obj)
                 except Exception as exc:
                     failures.append("Region {}: {}".format(region["region_id"], exc))
@@ -4439,8 +4444,8 @@ class CreateSideActionInsertBlanksCommand:
                 raise RuntimeError("No insert blanks were created.\n" + "\n".join(failures))
             lines = ["Created {} preliminary insert blank(s).".format(len(created)),
                      "Candidate regions: {}".format(len(regions)),
-                     "Padding: {:.2f} mm | inward depth: {:.2f} mm | outward backing: {:.2f} mm".format(
-                         padding, depth, backing),
+                     "Padding: {:.2f} mm | inward depth: {:.2f} mm | outward backing: {:.2f} mm | stroke: {:.2f} mm".format(
+                         padding, depth, backing, travel),
                      "", "Each blank has a local Boolean impression subtracted from the pattern.",
                      "This is not a finished slider or validated shutoff/motion design."]
             if failures:
