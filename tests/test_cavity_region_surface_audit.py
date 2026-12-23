@@ -32,6 +32,7 @@ class Shape:
     def __init__(self,shift=0): self.shift=shift
     def isNull(self): return False
     def isValid(self): return True
+    def isClosed(self): return True
     def tessellate(self,deflection):
         return ([Vector(0,0,self.shift),Vector(1,0,self.shift),Vector(0,1,self.shift)],[(0,1,2)])
 class Obj:
