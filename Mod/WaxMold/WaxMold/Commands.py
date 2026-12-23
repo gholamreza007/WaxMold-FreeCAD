@@ -3981,14 +3981,20 @@ class AnalyzeTimeSynchronizedMultiAxisMotionCommand:
                 raise ValueError("Select at least two distinct solid components.")
 
             example = (
-                '[{"type":"translation","vector":[0,0,20],"duration":2.0},\n'
-                ' {"type":"rotation","pivot":[0,0,0],"axis":[0,1,0],"angle_degrees":45,"duration":1.0}]')
+                '[{"type":"translation","vector":[0,0,20],"duration":2.0,'
+                '"profile":"trapezoidal","max_speed":15,"max_acceleration":30,'
+                '"max_deceleration":30},\n'
+                ' {"type":"rotation","pivot":[0,0,0],"axis":[0,1,0],'
+                '"angle_degrees":45,"duration":1.0}]')
             for unique_id, label, shape in components:
                 raw, ok = QtGui.QInputDialog.getMultiLineText(
                     None, "WaxMold — Timed path: {}".format(label),
                     "Enter a JSON array of ordered motion legs.\n"
                     "Translation: type, vector [x,y,z], duration (seconds).\n"
                     "Rotation: type, pivot [x,y,z], axis [x,y,z], angle_degrees, duration.\n"
+                    "Optional profile: trapezoidal + max_speed, max_acceleration, max_deceleration.\n"
+                    "Limits use mm/s and mm/s² for translation, degrees/s and degrees/s² for rotation.\n"
+                    "Linear motion is the default; trapezoidal legs start and finish at rest.\n"
                     "Coordinates and translations are mm; angles are degrees.\n"
                     "Components are synchronized from t=0; shorter paths hold their final pose.\n"
                     "Example:", example)
@@ -4033,8 +4039,9 @@ class AnalyzeTimeSynchronizedMultiAxisMotionCommand:
             lines = [
                 "Overall status: {}".format(result["status"]),
                 "Components: {} | Pair checks: {}".format(result["component_count"], result["pair_count"]),
-                "Synchronized samples: {} | Total time: {:.4f} s".format(
-                    result["sample_count"], result["total_duration_seconds"]),
+                "Base samples: {} | Geometry evaluations: {} | Total time: {:.4f} s".format(
+                    result["sample_count"], result["total_geometry_evaluations"],
+                    result["total_duration_seconds"]),
                 "Required clearance: {:.4f} mm".format(clearance), ""
             ]
             for pair in result["pairwise_checks"]:
