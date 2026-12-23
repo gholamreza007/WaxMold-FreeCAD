@@ -1,3 +1,5 @@
+> **Current scope update (2026-12-23):** Active development on `main` is limited to mold construction, feed channels (Sprue / Runner / Gate), and air-vent paths. All other roadmap phases are deferred. The full historical project state and code snapshot are preserved in [docs/project_archive](project_archive/README.md) and branch [archive/full-project-2026-12-23](https://github.com/gholamreza007/WaxMold-FreeCAD/tree/archive/full-project-2026-12-23). See [ACTIVE_SCOPE.md](ACTIVE_SCOPE.md) for the exact current boundary.
+
 # Product Scope and Development Roadmap
 
 ## Product definition
