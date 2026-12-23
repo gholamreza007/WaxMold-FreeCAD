@@ -6,8 +6,7 @@ import FreeCAD as App
 import Part
 import math
 from .pull_direction import normalized
-from .parting import (create_parting_plane, _rectangular_face,
-                     analyze_planar_parting_interface)
+from .parting import create_parting_plane, analyze_planar_parting_interface
 
 
 def rank_planar_parting_candidates(doc, source_obj, pull_direction,
@@ -70,8 +69,6 @@ def rank_planar_parting_candidates(doc, source_obj, pull_direction,
         local_center = App.Vector((bb.XMin+bb.XMax)*0.5,
                                   (bb.YMin+bb.YMax)*0.5, split_z)
         world_center = rotation.multVec(local_center)
-        world_plane = _rectangular_face(
-            world_center, axis, max(shape.BoundBox.DiagonalLength * 2.0, 20.0))
         try:
             interface = analyze_planar_parting_interface(
                 shape, world_center, axis)
