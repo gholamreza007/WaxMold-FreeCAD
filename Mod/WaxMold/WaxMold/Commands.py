@@ -3535,8 +3535,8 @@ class PreviewPartingInterfaceCommand:
             Gui.activeDocument().activeView().fitAll()
             QtGui.QMessageBox.information(
                 None, "WaxMold — Parting contour",
-                "Contour length: {:.6g} mm\\n"
-                "Edges: {}\\nClosed wires: {}\\nOpen wires: {}\\n\\n"
+                "Contour length: {:.6g} mm\n"
+                "Edges: {}\nClosed wires: {}\nOpen wires: {}\n\n"
                 "This preview is not a validated shutoff or seal surface.".format(
                     report["total_section_length"], report["edge_count"],
                     report["closed_wire_count"], report["open_wire_count"]))
