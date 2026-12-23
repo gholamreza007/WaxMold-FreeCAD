@@ -27,6 +27,7 @@ from .opening_sequence import plan_mold_mechanism_sequence
 from .opening_sequence import analyze_mold_mechanism_sequence_motion
 from .opening_sequence import analyze_part_ejection_path
 from .opening_sequence import estimate_part_ejection_stroke
+from .opening_sequence import plan_side_action_release_sequence
 from .opening_sequence import analyze_synchronized_motion_paths
 from .opening_sequence import analyze_rigid_multiaxis_motion_paths
 from .opening_sequence import analyze_time_synchronized_multiaxis_paths
@@ -4269,6 +4270,107 @@ class AnalyzePartEjectionPathCommand:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Part ejection path", str(exc))
 
+
+class PlanSideActionReleaseSequenceCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Plan Side-Action Release Order",
+            "ToolTip": "Map sampled undercut candidates to slider/lifter actions and order them before part ejection",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "opening-order.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) == 1 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None]
+            if len(selected) != 1:
+                raise ValueError("Select exactly one single-solid pattern for undercut screening.")
+            source = selected[0]
+            direction_text, accepted = QtGui.QInputDialog.getText(
+                None, "WaxMold — Main pull direction",
+                "Main mold pull direction in world coordinates:", text="0,0,1")
+            if not accepted:
+                return
+            direction = [float(value.strip()) for value in str(direction_text).split(",")]
+            if len(direction) != 3:
+                raise ValueError("Pull direction must contain exactly three comma-separated values.")
+            result = analyze_undercuts(source.Shape, direction)
+            candidates = result["potential_side_action_faces"]
+            if not candidates:
+                raise ValueError("No potential side-action faces were flagged by the directional screening.")
+            default_actions = [{
+                "id": "Slider_A", "label": "Slider A", "kind": "slider",
+                "face_indices": candidates, "requires": []
+            }]
+            raw, accepted = QtGui.QInputDialog.getMultiLineText(
+                None, "WaxMold — Face-to-mechanism mapping",
+                "Assign every candidate face exactly once. Edit JSON side-action entries; "
+                "requires lists prerequisite action IDs. Candidate face indices: {}. "
+                "These are heuristic visibility candidates, not proven slider requirements.".format(
+                    ", ".join(str(value) for value in candidates)),
+                json.dumps(default_actions, ensure_ascii=False, indent=2))
+            if not accepted:
+                return
+            actions = json.loads(str(raw))
+            if not isinstance(actions, list):
+                raise ValueError("Side-action definitions must be a JSON array.")
+            ejection_id, accepted = QtGui.QInputDialog.getText(
+                None, "WaxMold — Final ejection action",
+                "ID for final part-ejection action:", text="Part_Ejection")
+            if not accepted:
+                return
+            ejection_id = str(ejection_id).strip()
+            plan = plan_side_action_release_sequence(
+                result, actions, ejection_action={
+                    "id": ejection_id, "label": "Part ejection", "kind": "part_ejection"})
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup", "SideActionReleasePlan")
+            group.Label = "Side-Action Release Plan — {}".format(plan["status"])
+            properties = [
+                ("SourcePattern", "App::PropertyLink", source),
+                ("AnalysisStatus", "App::PropertyString", plan["status"]),
+                ("CandidateFaceCount", "App::PropertyInteger", plan["candidate_face_count"]),
+                ("SideActionCount", "App::PropertyInteger", len(actions)),
+                ("BlockedBothFaceCount", "App::PropertyInteger", len(plan["blocked_from_both_directions_faces"])),
+                ("BlockedBothFaces", "App::PropertyString",
+                 ", ".join(str(value) for value in plan["blocked_from_both_directions_faces"])),
+                ("ReleasePlanJSON", "App::PropertyString",
+                 json.dumps({"undercut_analysis": result, "release_plan": plan},
+                            ensure_ascii=False, sort_keys=True, indent=2)),
+                ("Method", "App::PropertyString", plan["method"])
+            ]
+            for name, prop_type, value in properties:
+                group.addProperty(prop_type, name, "WaxMold")
+                setattr(group, name, value)
+            group.setEditorMode("ReleasePlanJSON", 1)
+            doc.recompute()
+            lines = ["Status: {}".format(plan["status"]),
+                     "Candidate faces: {} | side actions: {}".format(
+                         plan["candidate_face_count"], len(actions))]
+            for stage in plan["sequence_plan"]["stages"]:
+                labels = ["{} [{}]".format(item["label"], item["kind"])
+                          for item in stage["components"]]
+                lines.append("Stage {}: {}".format(stage["stage"], ", ".join(labels)))
+            if plan["blocked_faces_require_manual_review"]:
+                lines.extend(["", "WARNING: faces blocked from both sampled pull directions "
+                              "require manual topology/release review: {}".format(
+                                  ", ".join(str(value) for value in plan["blocked_from_both_directions_faces"]))])
+            lines.extend(["", plan["method"], "Persistent report: {}".format(group.Name)])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Side-action release plan", "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Side-action release plan", str(exc))
+
+
+Gui.addCommand("WaxMold_PlanSideActionReleaseSequence",
+               PlanSideActionReleaseSequenceCommand())
 
 Gui.addCommand("WaxMold_AnalyzePartEjectionPath",
                AnalyzePartEjectionPathCommand())
