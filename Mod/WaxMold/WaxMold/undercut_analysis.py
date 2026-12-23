@@ -73,7 +73,7 @@ def _ray_is_occluded(shape, point, normal, direction, epsilon, ray_length):
 def analyze_undercuts(shape, pull_direction, samples_per_axis=5,
                       occlusion_tolerance=1e-5,
                       blocked_fraction_threshold=0.5,
-                      accessible_fraction_threshold=0.5):
+                      accessible_fraction_threshold=0.25):
     """Screen directional accessibility and classify face-level release risk.
 
     Fractions are sampled visibility estimates, not exact area fractions or
