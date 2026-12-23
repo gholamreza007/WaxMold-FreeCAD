@@ -1214,6 +1214,8 @@ def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
             staged_ids.append(identifier)
     if len(staged_ids) != len(set(staged_ids)) or set(staged_ids) != set(component_map):
         raise ValueError("Dependency stages must contain every supplied component exactly once.")
+    if staged_ids != planned_ids:
+        raise ValueError("Flattened dependency stages must match the plan's declared sequence order.")
     if not isinstance(stage_motion_paths, (list, tuple)) or len(stage_motion_paths) != len(stages):
         raise ValueError("Provide exactly one motion-path mapping for each dependency stage.")
     if stage_durations is not None:
