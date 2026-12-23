@@ -1163,6 +1163,31 @@ try:
          "slider_b": [App.Vector(5, 0, 0)]})
     check(synchronized_clear["status"] == "clear-over-synchronized-linear-paths",
           "Equal synchronized translations must preserve slider separation")
+    for invalid_path in ([App.Vector(float("nan"), 0, 0)],
+                         [App.Vector(0, 0, 0)]):
+        rejected = False
+        try:
+            analyze_synchronized_motion_paths(
+                [("slider_a", "Slider A", synchronized_a),
+                 ("slider_b", "Slider B", synchronized_b)],
+                {"slider_a": invalid_path,
+                 "slider_b": [App.Vector(0, 0, 1)]})
+        except ValueError:
+            rejected = True
+        check(rejected,
+              "Synchronized motion must reject non-finite and zero-length path segments")
+
+    missing_path_rejected = False
+    try:
+        analyze_synchronized_motion_paths(
+            [("slider_a", "Slider A", synchronized_a),
+             ("slider_b", "Slider B", synchronized_b)],
+            {"slider_a": [App.Vector(1, 0, 0)]})
+    except ValueError:
+        missing_path_rejected = True
+    check(missing_path_rejected,
+          "Synchronized motion must reject missing component paths")
+
 
     moving_group = doc.addObject("App::DocumentObjectGroup", "TestMovingSlider")
     moving_group.Label = "Test moving slider assembly"
