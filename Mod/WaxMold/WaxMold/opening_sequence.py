@@ -772,7 +772,7 @@ def analyze_time_synchronized_multiaxis_paths(components, motion_paths,
             if not math.isfinite(duration) or duration <= 0.0:
                 raise ValueError("{} leg {} duration must be finite and positive.".format(label, leg_index))
             if kind == "translation":
-                vector = _as_vector(raw.get("vector"), "{} timed translation {}".format(label, leg_index))
+                vector = _as_point(raw.get("vector"), "{} timed translation {}".format(label, leg_index))
                 descriptor = {"type": kind, "vector": vector, "duration": duration}
             elif kind == "rotation":
                 pivot = _as_point(raw.get("pivot"), "{} timed pivot {}".format(label, leg_index))
