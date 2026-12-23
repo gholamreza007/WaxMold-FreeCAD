@@ -2,6 +2,7 @@
 import FreeCAD as App
 import Part
 from .pull_direction import normalized, project_bbox_corners
+from .parting import split_pattern_by_parting_plane
 
 
 def split_distance_from_parting_plane(pattern_obj, plane_obj, pull_direction):
@@ -89,9 +90,13 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     upper_box = Part.makeBox(x1 - x0, y1 - y0, upper_z - split_z,
                              App.Vector(x0, y0, split_z))
 
-    # Keep the two cavity cuts explicitly separated at the common split plane.
-    lower_pattern = local_pattern.common(lower_box)
-    upper_pattern = local_pattern.common(upper_box)
+    # Use the shared topology-checked split service, then return to the local pull frame.
+    world_plane_point = rotation.multVec(App.Vector(0.0, 0.0, split_z))
+    split_result = split_pattern_by_parting_plane(
+        pattern, world_plane_point, axis)
+    inverse_rotation = rotation.inverted()
+    lower_pattern = _rotate_shape(split_result["lower"], inverse_rotation)
+    upper_pattern = _rotate_shape(split_result["upper"], inverse_rotation)
     for label, half in (("lower", lower_pattern), ("upper", upper_pattern)):
         if half.isNull() or not half.isValid() or not half.Solids:
             raise RuntimeError("{} pattern/blank intersection failed.".format(label))
@@ -167,6 +172,15 @@ def create_two_plate_blank(doc, pattern_obj, pull_direction=(0, 0, 1),
     group.UpperPatternCutVolume = float(upper_pattern.Volume)
     group.addProperty("App::PropertyVolume", "PatternSplitVolumeError", "WaxMold")
     group.PatternSplitVolumeError = volume_error
+    interface = split_result["report"]["interface"]
+    group.addProperty("App::PropertyLength", "PartingContourLength", "WaxMold")
+    group.PartingContourLength = interface["total_section_length"]
+    group.addProperty("App::PropertyInteger", "PartingContourEdgeCount", "WaxMold")
+    group.PartingContourEdgeCount = interface["edge_count"]
+    group.addProperty("App::PropertyInteger", "PartingContourClosedWireCount", "WaxMold")
+    group.PartingContourClosedWireCount = interface["closed_wire_count"]
+    group.addProperty("App::PropertyInteger", "PartingContourOpenWireCount", "WaxMold")
+    group.PartingContourOpenWireCount = interface["open_wire_count"]
 
     doc.recompute()
     return group, lower, upper
