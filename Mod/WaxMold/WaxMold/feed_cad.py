@@ -170,7 +170,7 @@ def build_feed_network_shape(network, boolean_fuzzy_tolerance=1e-7):
             solids.append(Part.makeSphere(radius*1.03, center))
     fused = solids[0]
     for item in solids[1:]:
-        fused = fused.fuse(item, float(boolean_fuzzy_tolerance))
+        fused = fused.fuse(item)
         if fused.isNull():
             raise RuntimeError("Boolean union failed while joining the feed network.")
     try:
@@ -303,6 +303,17 @@ def create_vent_groove(doc, target_object, points, surface_normal, width_mm,
     points = [tuple(float(v) for v in point) for point in points]
     if any(len(p) != 3 or not all(math.isfinite(v) for v in p) for p in points):
         raise ValueError("Vent path coordinates must be finite 3D points in millimetres.")
+    route_wire, route_vectors = _path_wire(points)
+    route_edge = route_wire.Edges[0]
+    try:
+        route_samples = route_edge.discretize(Number=max(25, len(points)*12))
+    except Exception:
+        route_samples = route_vectors
+    for sample in route_samples:
+        sample_vertex = Part.Vertex(App.Vector(sample))
+        surface_distance = float(source.distToShape(sample_vertex)[0])
+        if surface_distance > tolerance:
+            raise ValueError("Vent centerline leaves the selected mold surface by {:.4f} mm (tolerance {:.4f} mm).".format(surface_distance, tolerance))
     outlet = Part.Vertex(_vector(points[-1]))
     edge_distance = min(float(edge.distToShape(outlet)[0]) for edge in source.Edges)
     if edge_distance > tolerance:
