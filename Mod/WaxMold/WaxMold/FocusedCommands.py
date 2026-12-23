@@ -10,6 +10,9 @@ from .parting import (create_parting_plane, create_silhouette_candidates,
 from .mold_blank import create_two_plate_blank
 from .multi_piece_mold import create_multi_piece_mold_body
 from .feed_system import make_cylindrical_feed
+from .parting_optimizer import rank_planar_parting_candidates
+from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
+from .step_export import export_step_components
 
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "Resources", "icons", "tools")
 try:
@@ -224,6 +227,56 @@ class CreateFeedPrimitive(_Command):
         self._run(run)
 
 
+class CreateAutoPartingCandidates(_Command):
+    def GetResources(self):
+        return {"MenuText": "Rank Automatic Parting Candidates", "ToolTip": "Generate and rank planar split candidates for review", "Pixmap": os.path.join(_ROOT, "parting-ranking.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part(); axis = _pull_direction()
+            if axis is None: return
+            count, ok = QtGui.QInputDialog.getInt(None, "WaxMold", "Number of planar candidates:",  9, 1, 200, 1)
+            if not ok: return
+            created, ranked = rank_planar_parting_candidates(App.ActiveDocument, obj, axis, count)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            _report("WaxMold — Parting ranking", ["Candidates generated: {}".format(len(created)), "Best screening score: {:.5f}".format(ranked[0]["score"]), "Ranking is heuristic; inspect each proposal."])
+        self._run(run)
+
+
+class AnalyzePatternUndercuts(_Command):
+    def GetResources(self):
+        return {"MenuText": "Screen Potential Undercuts", "ToolTip": "Flag potential side-action regions for mold review", "Pixmap": os.path.join(_ROOT, "undercut-rays.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1
+    def Activated(self):
+        def run():
+            obj = _selected_part(); axis = _pull_direction()
+            if axis is None: return
+            divisions, ok = QtGui.QInputDialog.getInt(None, "WaxMold", "Samples per face axis:", 5, 2, 15, 1)
+            if not ok: return
+            result = analyze_undercuts(obj.Shape, axis, divisions)
+            created = create_undercut_region_objects(App.ActiveDocument, obj, result) if result["potential_side_action_faces"] else []
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            _report("WaxMold — Undercut screening", ["Potential faces: {}".format(result["potential_side_action_faces"]), "Connected review regions: {}".format(len(created)), result["note"]])
+        self._run(run)
+
+
+class ExportSelectedSTEP(_Command):
+    def GetResources(self):
+        return {"MenuText": "Export Selected Mold / Feed Components to STEP", "ToolTip": "Export selected solid components without overwriting an existing file", "Pixmap": os.path.join(_ROOT, "step-export.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and bool(Gui.Selection.getSelection())
+    def Activated(self):
+        def run():
+            path, _ = QtGui.QFileDialog.getSaveFileName(None, "Export WaxMold components", "", "STEP files (*.step *.stp)")
+            if not path: return
+            if not path.lower().endswith((".step", ".stp")): path += ".step"
+            output, objects = export_step_components(Gui.Selection.getSelection(), path)
+            _report("WaxMold — STEP export", ["Exported {} solid component(s).".format(len(objects)), output])
+        self._run(run)
+
+
 for name, command in [
     ("WaxMold_InspectPattern", AnalyzePattern()),
     ("WaxMold_ValidatePattern", ValidatePattern()),
@@ -231,9 +284,12 @@ for name, command in [
     ("WaxMold_CreatePartingPlane", CreatePartingPlane()),
     ("WaxMold_CreateManualPartingFace", CreateManualPartingFace()),
     ("WaxMold_FindSilhouette", FindSilhouette()),
+    ("WaxMold_RankPartingCandidates", CreateAutoPartingCandidates()),
+    ("WaxMold_ScreenUndercuts", AnalyzePatternUndercuts()),
     ("WaxMold_CreateTwoHalfMold", CreateTwoHalfMold()),
     ("WaxMold_CreateMultiPieceMold", CreateMultiPieceMold()),
     ("WaxMold_CreateFeedPrimitive", CreateFeedPrimitive()),
+    ("WaxMold_ExportSTEP", ExportSelectedSTEP()),
 ]:
     Gui.addCommand(name, command)
 
