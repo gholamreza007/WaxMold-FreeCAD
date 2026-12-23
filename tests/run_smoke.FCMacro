@@ -41,7 +41,7 @@ from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,
                                    create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
-                                   create_slider_guide_bushings, create_slider_stop_collars,
+                                   create_slider_guide_bushings, create_slider_guide_assembly, create_slider_stop_collars,
                                    create_split_slider_stop_collars,
                                    create_core_mount_carriage,
                                    create_core_mount_flange,
@@ -425,6 +425,27 @@ try:
           insert_guide_group.CoreInsert == insert_blank and
           insert_guide_group.GuideAxis.dot(insert_blank.TravelDirection) > 0.999999,
           "Boolean-matched insert blank should directly support linked slider guide-rod layout")
+    slider_assembly, slider_assembly_parts = create_slider_guide_assembly(
+        doc, insert_blank, guide_diameter=2.0, lateral_margin=1.0,
+        engagement_length=10.0, carriage_thickness=4.0,
+        bore_clearance=0.1, carriage_side_margin=2.0,
+        carriage_vertical_margin=2.0, carriage_axial_offset=1.0,
+        bushing_inner_clearance=0.05, bushing_outer_clearance=0.05,
+        retainer_thickness=3.0, retainer_side_margin=2.0,
+        retainer_vertical_margin=2.0)
+    check(slider_assembly.CoreInsert == insert_blank and
+          slider_assembly.GuideLayout == slider_assembly_parts["guide_layout"] and
+          slider_assembly.CarriagePlate == slider_assembly_parts["carriage"] and
+          slider_assembly.BushingSet == slider_assembly_parts["bushing_set"] and
+          slider_assembly.RearRetainer == slider_assembly_parts["rear_retainer"] and
+          slider_assembly.GuideRodCount == 2 and slider_assembly.BushingCount == 2,
+          "Transactional guide assembly should link the insert, rods, carriage, bushings and retainer")
+    check(all(item.Shape.isValid() and item.Shape.Solids
+              for item in slider_assembly_parts["guide_rods"] +
+              slider_assembly_parts["bushings"]) and
+          slider_assembly_parts["carriage"].Shape.isValid() and
+          slider_assembly_parts["rear_retainer"].Shape.isValid(),
+          "All generated slider guide assembly components should have valid solid geometry")
     reversed_insert_direction_rejected = False
     try:
         create_side_action_insert_blank(
