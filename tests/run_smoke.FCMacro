@@ -79,7 +79,7 @@ from WaxMold.slider_flexible_joint import analyze_flexible_preloaded_joint
 from WaxMold.slider_joint_combined import analyze_combined_slider_joint
 from WaxMold.slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                                   assess_bolted_plate_complete_limit_states)
-from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path, estimate_part_ejection_stroke, plan_side_action_release_sequence
+from WaxMold.opening_sequence import analyze_synchronized_motion_paths, analyze_time_synchronized_multiaxis_paths, analyze_rigid_multiaxis_motion_paths, plan_mold_mechanism_sequence, analyze_mold_mechanism_sequence_motion, analyze_part_ejection_path, estimate_part_ejection_stroke, plan_side_action_release_sequence, analyze_side_action_release_motion
 
 
 def face_normal_z(face):
@@ -1417,6 +1417,34 @@ try:
         cyclic_release_rejected = True
     check(cyclic_release_rejected,
           "Release planning must reject cyclic side-action dependencies")
+    motion_release_plan = plan_side_action_release_sequence(
+        {"potential_side_action_faces": [3],
+         "blocked_from_both_directions_faces": []},
+        [{"id": "moving_slider", "label": "Moving slider",
+          "face_indices": [3], "requires": []}],
+        ejection_action={"id": "wax_ejector", "label": "Wax ejector"})
+    release_motion_components = [
+        ("fixed_plate", "Fixed plate",
+         Part.makeBox(1, 1, 1, App.Vector(0, 0, 0))),
+        ("moving_slider", "Moving slider",
+         Part.makeBox(1, 1, 1, App.Vector(5, 0, 0))),
+        ("wax_ejector", "Wax ejector",
+         Part.makeBox(1, 1, 1, App.Vector(10, 0, 0))),
+    ]
+    release_motion = analyze_side_action_release_motion(
+        release_motion_components, motion_release_plan,
+        [
+            {"moving_slider": [{"type": "translation",
+                                "vector": [1, 0, 0], "duration": 1.0}]},
+            {"wax_ejector": [{"type": "translation",
+                              "vector": [0, 0, 1], "duration": 1.0}]},
+        ], stage_durations=[1.0, 1.0], required_clearance=0.5,
+        max_phase_step=0.25)
+    check(release_motion["status"] == "all-stages-continuous-clearance-certified" and
+          release_motion["release_plan_status"] == "release-order-planned" and
+          release_motion["candidate_face_count"] == 1 and
+          release_motion["analyzed_stage_count"] == 2,
+          "Side-action release plan should feed into full-assembly staged motion clearance analysis")
     ejection_estimate_shapes = [
         ("estimate_part", "Estimate part",
          Part.makeBox(2.0, 2.0, 3.0, App.Vector(0, 0, 0))),
