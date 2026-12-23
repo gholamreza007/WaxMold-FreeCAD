@@ -865,7 +865,7 @@ Gui.addCommand("WaxMold_CreateCoreMountFasteners",
 class AnalyzeSliderAssemblyMotionCommand:
     def GetResources(self):
         return {"MenuText": "Analyze Full Slider Motion",
-                "ToolTip": "Check all moving assembly parts against the fixed frame at sampled stroke positions",
+                "ToolTip": "Check rigid moving-assembly solids against the fixed frame using exact linear swept volumes",
                 "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-motion-analysis.svg")}
 
     def IsActive(self):
