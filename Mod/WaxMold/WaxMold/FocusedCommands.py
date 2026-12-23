@@ -1,5 +1,6 @@
 """Focused GUI commands: mold construction, feed channels and vent primitives."""
 import os
+import json
 import FreeCAD as App
 import FreeCADGui as Gui
 from .analysis import analyze_shape, format_report
@@ -13,6 +14,8 @@ from .feed_system import make_cylindrical_feed
 from .parting_optimizer import rank_planar_parting_candidates
 from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
 from .step_export import export_step_components
+from .feed_cad import (create_feed_network_feature, build_feed_network_shape, network_from_json,
+                      create_vent_groove, vent_spec_from_json)
 
 _ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, "Resources", "icons", "tools")
 try:
@@ -227,6 +230,71 @@ class CreateFeedPrimitive(_Command):
         self._run(run)
 
 
+
+class CreateConnectedFeedNetwork(_Command):
+    def GetResources(self):
+        return {"MenuText": "Create Connected Sprue / Runner / Gate Network", "ToolTip": "Create a connected curved/branched parametric feed network from editable JSON", "Pixmap": os.path.join(_ROOT, "polyline-feed.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None
+    def Activated(self):
+        def run():
+            template = {
+                "schema_version": 1, "network_id": "replace-with-unique-id", "revision": 1,
+                "name": "Wax feed network", "coordinate_unit": "mm",
+                "nodes": [
+                    {"node_id": "sprue_in", "name": "Sprue inlet", "position": [0, 0, 0], "role": "inlet"},
+                    {"node_id": "junction_1", "name": "Runner junction", "position": [0, 0, 30], "role": "junction"},
+                    {"node_id": "gate_1", "name": "Gate 1", "position": [25, 0, 30], "role": "outlet"},
+                    {"node_id": "gate_2", "name": "Gate 2", "position": [-25, 0, 30], "role": "outlet"}
+                ],
+                "segments": [
+                    {"segment_id": "sprue_1", "name": "Main sprue", "component_type": "sprue", "start_node_id": "sprue_in", "end_node_id": "junction_1", "centerline": [[0,0,0],[0,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 8, "unit": "mm"}}}], "coordinate_unit": "mm"},
+                    {"segment_id": "runner_1", "name": "Main runner", "component_type": "runner", "start_node_id": "junction_1", "end_node_id": "gate_1", "centerline": [[0,0,30],[10,0,30],[25,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 6, "unit": "mm"}}}], "coordinate_unit": "mm"},
+                    {"segment_id": "runner_2", "name": "Branch runner", "component_type": "runner", "start_node_id": "junction_1", "end_node_id": "gate_2", "centerline": [[0,0,30],[-10,0,30],[-25,0,30]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 6, "unit": "mm"}}}], "coordinate_unit": "mm"},
+                    {"segment_id": "gate_1_seg", "name": "Gate 1", "component_type": "gate", "start_node_id": "gate_1", "end_node_id": "sprue_in", "centerline": [[25,0,30],[0,0,0]], "sections": [{"section_type": "circular", "dimensions": {"diameter": {"value": 3, "unit": "mm"}}}], "coordinate_unit": "mm"}
+                ]
+            }
+            template["segments"] = template["segments"][:3]
+            raw, ok = QtGui.QInputDialog.getMultiLineText(None, "WaxMold — Feed network JSON", "Edit the complete network definition (mm coordinates; one Sprue and at least one Gate required):", json.dumps(template, indent=2))
+            if not ok: return
+            network = network_from_json(raw)
+            obj = create_feed_network_feature(App.ActiveDocument, network)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            audit = network.audit()
+            _report("WaxMold — Connected feed network", ["Created: {}".format(obj.Label), "Nodes: {}".format(audit["node_count"]), "Segments: {}".format(audit["segment_count"]), "Route length: {:.3f} mm".format(audit["total_length_m"]*1000), "Theoretical section volume: {:.3f} mm³".format(audit["total_volume_m3"]*1e9), "CAD: one fused valid solid.", "Review branch bulbs, cavity intersections, wall clearances and process sizing before manufacture."])
+        self._run(run)
+
+
+class RebuildConnectedFeedNetwork(_Command):
+    def GetResources(self):
+        return {"MenuText": "Rebuild Selected Feed Network", "ToolTip": "Rebuild CAD from the selected editable NetworkJSON definition", "Pixmap": os.path.join(_ROOT, "polyline-feed.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "NetworkJSON")
+    def Activated(self):
+        def run():
+            obj = Gui.Selection.getSelection()[0]
+            network = network_from_json(str(obj.NetworkJSON))
+            obj.Shape = build_feed_network_shape(network)
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+        self._run(run)
+
+
+class CreateVentGroove(_Command):
+    def GetResources(self):
+        return {"MenuText": "Create Vent Groove in Mold Half", "ToolTip": "Sweep a rectangular vent channel and cut it into the selected mold half", "Pixmap": os.path.join(_ROOT, "polyline-feed.svg")}
+    def IsActive(self):
+        return App.ActiveDocument is not None and len(Gui.Selection.getSelection()) == 1 and hasattr(Gui.Selection.getSelection()[0], "Shape")
+    def Activated(self):
+        def run():
+            template = {"name": "Vent 1", "points": [[0,0,0],[10,0,0],[20,5,0]], "surface_normal": [0,0,1], "width_mm": 0.8, "depth_mm": 0.15, "outlet_reaches_exterior": False, "boundary_tolerance_mm": 0.2}
+            raw, ok = QtGui.QInputDialog.getMultiLineText(None, "WaxMold — Vent route JSON", "Edit the vent centerline in mm. Set outlet_reaches_exterior=true only after confirming the last point reaches the outside edge of this mold half:", json.dumps(template, indent=2))
+            if not ok: return
+            spec = vent_spec_from_json(raw)
+            obj, cutter = create_vent_groove(App.ActiveDocument, Gui.Selection.getSelection()[0], spec["points"], spec["surface_normal"], spec["width_mm"], spec["depth_mm"], spec.get("outlet_reaches_exterior", False), spec.get("boundary_tolerance_mm", 0.2), spec.get("name", "Air vent"))
+            App.ActiveDocument.recompute(); Gui.activeDocument().activeView().fitAll()
+            _report("WaxMold — Vent groove", ["Created: {}".format(obj.Label), "Removed volume: {:.6f} mm³".format(float(obj.RemovedVolume.Value)), "Outlet edge distance: {:.4f} mm".format(float(obj.OutletEdgeDistance.Value)), "Source mold was not modified.", "This geometric check does not prove air evacuation or process adequacy."])
+        self._run(run)
+
 class CreateAutoPartingCandidates(_Command):
     def GetResources(self):
         return {"MenuText": "Rank Automatic Parting Candidates", "ToolTip": "Generate and rank planar split candidates for review", "Pixmap": os.path.join(_ROOT, "parting-ranking.svg")}
@@ -289,6 +357,9 @@ for name, command in [
     ("WaxMold_CreateTwoHalfMold", CreateTwoHalfMold()),
     ("WaxMold_CreateMultiPieceMold", CreateMultiPieceMold()),
     ("WaxMold_CreateFeedPrimitive", CreateFeedPrimitive()),
+    ("WaxMold_CreateFeedNetwork", CreateConnectedFeedNetwork()),
+    ("WaxMold_RebuildFeedNetwork", RebuildConnectedFeedNetwork()),
+    ("WaxMold_CreateVentGroove", CreateVentGroove()),
     ("WaxMold_ExportSTEP", ExportSelectedSTEP()),
 ]:
     Gui.addCommand(name, command)
