@@ -23,6 +23,7 @@ from .undercut_analysis import (analyze_undercuts, create_undercut_region_object
 from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
+from .opening_sequence import plan_mold_mechanism_sequence
 from .opening_sequence import analyze_synchronized_motion_paths
 from .opening_sequence import analyze_rigid_multiaxis_motion_paths
 from .opening_sequence import analyze_time_synchronized_multiaxis_paths
@@ -3950,6 +3951,93 @@ class PlanMoldOpeningSequenceCommand:
 
 Gui.addCommand("WaxMold_PlanMoldOpeningSequence",
                PlanMoldOpeningSequenceCommand())
+
+class PlanMechanismDependencySequenceCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Plan Mechanism Dependency Stages",
+            "ToolTip": "Build a dependency-ordered sequence for plates, sliders, lifters, cores and ejectors",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "opening-order.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 1 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = [obj for obj in Gui.Selection.getSelection()
+                        if hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None]
+            if not selected:
+                raise ValueError("Select the mold mechanism components to schedule.")
+            ids = [obj.Name for obj in selected]
+            if len(set(ids)) != len(ids):
+                raise ValueError("Selection contains duplicate component identifiers.")
+            example = json.dumps([
+                {"id": ids[0], "label": selected[0].Label, "kind": "moving_platen",
+                 "requires": []},
+                {"id": ids[1] if len(ids) > 1 else "Slider_A",
+                 "label": selected[1].Label if len(ids) > 1 else "Slider A",
+                 "kind": "slider", "requires": [ids[0]]}
+            ], ensure_ascii=False, indent=2)
+            raw, ok = QtGui.QInputDialog.getMultiLineText(
+                None, "WaxMold — Mechanism dependencies",
+                "Edit one JSON object per selected component. IDs must match the selected "
+                "FreeCAD object names. 'requires' lists prerequisite component IDs. "
+                "Components in the same stage have no ordering dependency in this graph; "
+                "this does not itself certify collision-free parallel movement.",
+                example)
+            if not ok:
+                return
+            definitions = json.loads(str(raw))
+            if not isinstance(definitions, list):
+                raise ValueError("Mechanism definition must be a JSON array.")
+            defined_ids = [str(item.get("id", "")).strip()
+                           for item in definitions if hasattr(item, "get")]
+            if set(defined_ids) != set(ids) or len(defined_ids) != len(ids):
+                raise ValueError("Provide exactly one definition for each selected object. "
+                                 "IDs must match: " + ", ".join(ids))
+            result = plan_mold_mechanism_sequence(definitions)
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup",
+                                  "MechanismDependencySequence")
+            group.Label = "Mechanism Dependency Sequence — {}".format(result["status"])
+            props = [
+                ("AnalysisStatus", "App::PropertyString", result["status"]),
+                ("ComponentCount", "App::PropertyInteger", result["component_count"]),
+                ("StageCount", "App::PropertyInteger", result["stage_count"]),
+                ("MaximumParallelCapacity", "App::PropertyInteger", result["parallel_capacity"]),
+                ("SequenceJSON", "App::PropertyString",
+                 json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)),
+                ("Method", "App::PropertyString", result["method"])
+            ]
+            for name, kind, value in props:
+                group.addProperty(kind, name, "WaxMold")
+                setattr(group, name, value)
+            group.setEditorMode("SequenceJSON", 1)
+            doc.recompute()
+            lines = ["Status: {}".format(result["status"]),
+                     "Components: {} | stages: {} | maximum logical parallel capacity: {}".format(
+                         result["component_count"], result["stage_count"],
+                         result["parallel_capacity"]), ""]
+            for stage in result["stages"]:
+                labels = ["{} [{}]".format(item["label"], item["kind"])
+                          for item in stage["components"]]
+                lines.append("Stage {}: {}".format(stage["stage"], ", ".join(labels)))
+            lines.extend(["", result["method"],
+                          "Persistent report: {}".format(group.Label)])
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Mechanism dependency sequence", "\\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Mechanism dependency sequence", str(exc))
+
+
+Gui.addCommand("WaxMold_PlanMechanismDependencySequence",
+               PlanMechanismDependencySequenceCommand())
+
 
 class AnalyzeTimeSynchronizedMultiAxisMotionCommand:
     def GetResources(self):
