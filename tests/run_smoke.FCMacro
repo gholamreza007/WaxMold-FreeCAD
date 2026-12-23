@@ -1164,6 +1164,25 @@ try:
           abs(slider_motion_collision.FirstIssuePosition.Value - 4.0) < 2e-5,
           "Exact swept analysis should refine first contact for a known mid-stroke collision")
 
+    nonfinite_clearance_rejected = False
+    try:
+        analyze_slider_assembly_motion(
+            doc, moving_group, fixed_group, 5, float("nan"))
+    except ValueError:
+        nonfinite_clearance_rejected = True
+    check(nonfinite_clearance_rejected,
+          "Slider motion analysis must reject a non-finite clearance request")
+
+    nonfinite_volume_tolerance_rejected = False
+    try:
+        analyze_slider_assembly_motion(
+            doc, moving_group, fixed_group, 5, 0.0,
+            volume_tolerance=float("inf"))
+    except ValueError:
+        nonfinite_volume_tolerance_rejected = True
+    check(nonfinite_volume_tolerance_rejected,
+          "Slider motion analysis must reject a non-finite Boolean volume tolerance")
+
     # The obstacle lies between the two endpoint positions. A two-position
     # endpoint-only test would miss it; the exact swept solid must not.
     between_group = doc.addObject("App::DocumentObjectGroup", "TestBetweenEndpointObstacle")
