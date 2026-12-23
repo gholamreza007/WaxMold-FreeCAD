@@ -239,6 +239,18 @@ def create_undercut_review_object(doc, source_obj, result,
     obj.CandidateFaceIndices = ", ".join(str(index) for index in indices)
     obj.addProperty("App::PropertyInteger", "CandidateFaceCount", "WaxMold")
     obj.CandidateFaceCount = len(indices)
+    obj.addProperty("App::PropertyString", "BlockedBothFaceIndices", "WaxMold")
+    obj.BlockedBothFaceIndices = ", ".join(str(i) for i in result.get("blocked_from_both_directions_faces", []))
+    obj.addProperty("App::PropertyInteger", "BlockedBothFaceCount", "WaxMold")
+    obj.BlockedBothFaceCount = len(result.get("blocked_from_both_directions_faces", []))
+    obj.addProperty("App::PropertyFloat", "CandidateAreaMm2", "WaxMold")
+    obj.CandidateAreaMm2 = float(result.get("area_summary", {}).get("potential_side_action", 0.0))
+    obj.addProperty("App::PropertyFloat", "BlockedBothAreaMm2", "WaxMold")
+    obj.BlockedBothAreaMm2 = float(result.get("area_summary", {}).get("trapped_or_ambiguous", 0.0))
+    obj.addProperty("App::PropertyFloat", "BlockedFractionThreshold", "WaxMold")
+    obj.BlockedFractionThreshold = float(result.get("thresholds", {}).get("blocked_fraction", 0.5))
+    obj.addProperty("App::PropertyFloat", "AccessibleFractionThreshold", "WaxMold")
+    obj.AccessibleFractionThreshold = float(result.get("thresholds", {}).get("accessible_fraction", 0.5))
     obj.addProperty("App::PropertyInteger", "SamplesPerFace", "WaxMold")
     counts = [entry["sample_count"] for entry in result["faces"]]
     obj.SamplesPerFace = int(round(sum(counts) / float(len(counts)))) if counts else 0
