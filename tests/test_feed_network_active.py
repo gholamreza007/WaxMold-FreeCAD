@@ -64,6 +64,21 @@ class FeedNetworkActiveTests(unittest.TestCase):
                 [FeedNode("A", (0,0,0), "a"), FeedNode("B", (10,0,0), "b")],
                 [FeedSegment("bad", "sprue", "a", "b", [(1,0,0),(10,0,0)], [section(2)], "bad", coordinate_unit="mm")])
 
+    def test_sprue_to_gate_direction_is_validated(self):
+        network = branched_network()
+        result = network.validate_flow_topology()
+        self.assertEqual(len(result["sprue_inlet_node_ids"]), 1)
+        self.assertEqual(len(result["gate_outlet_node_ids"]), 2)
+
+    def test_reversed_gate_is_not_reachable_from_sprue(self):
+        nodes = [FeedNode("S", (0,0,0), "s"), FeedNode("J", (5,0,0), "j"), FeedNode("G", (10,0,0), "g")]
+        segments = [
+            FeedSegment("Sprue", "sprue", "s", "j", [(0,0,0),(5,0,0)], [section(2)], "s1", coordinate_unit="mm"),
+            FeedSegment("Gate reversed", "gate", "g", "j", [(10,0,0),(5,0,0)], [section(2)], "g1", coordinate_unit="mm"),
+        ]
+        network = FeedNetwork("reversed", nodes, segments)
+        with self.assertRaises(ValueError):
+            network.validate_flow_topology()
     def test_unknown_units_and_nonpositive_section_are_rejected(self):
         with self.assertRaises(ValueError):
             Quantity(1, "furlong")
