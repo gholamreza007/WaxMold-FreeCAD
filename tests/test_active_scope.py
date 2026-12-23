@@ -26,6 +26,12 @@ class ActiveScopeTests(unittest.TestCase):
         self.assertIn("MAX_PARTING_PLANES = 200", source)
         self.assertIn("MAX_MOLD_PIECES = 200", source)
 
+    def test_mold_generation_rolls_back_partial_document_objects(self):
+        for relative in ("Mod/WaxMold/WaxMold/mold_blank.py", "Mod/WaxMold/WaxMold/multi_piece_mold.py"):
+            source = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn("created_objects = []", source)
+            self.assertIn("for created in reversed(created_objects):", source)
+            self.assertIn("doc.removeObject(created.Name)", source)
     def test_focused_command_surface_contains_required_workflows(self):
         source = (ROOT / "Mod/WaxMold/WaxMold/FocusedCommands.py").read_text(encoding="utf-8")
         for expected in (
