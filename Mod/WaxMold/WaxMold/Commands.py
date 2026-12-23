@@ -23,6 +23,7 @@ from .undercut_analysis import (analyze_undercuts, create_undercut_region_object
 from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
+from .opening_sequence import analyze_synchronized_motion_paths
 from .slider_motion_profile import create_slider_motion_profile_object
 from .slider_actuator_sizing import create_slider_actuator_sizing_object
 from .slider_structural_assessment import assess_slider_guide_structure, create_slider_structural_assessment_object
@@ -3947,6 +3948,121 @@ class PlanMoldOpeningSequenceCommand:
 
 Gui.addCommand("WaxMold_PlanMoldOpeningSequence",
                PlanMoldOpeningSequenceCommand())
+
+class AnalyzeSynchronizedSliderMotionCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Synchronized Multi-Slider Motion",
+            "ToolTip": "Check pairwise collisions across synchronized rigid linear slider paths",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "slider-motion-analysis.svg")
+        }
+
+    def IsActive(self):
+        selected = Gui.Selection.getSelection()
+        return App.ActiveDocument is not None and len(selected) >= 2 and all(
+            hasattr(obj, "Shape") and getattr(obj, "Shape", None) is not None
+            for obj in selected)
+
+    def Activated(self):
+        try:
+            selected = list(Gui.Selection.getSelection())
+            components = []
+            motion_paths = {}
+            seen = set()
+            for obj in selected:
+                if obj.Name in seen:
+                    continue
+                if not hasattr(obj, "Shape") or not obj.Shape.Solids:
+                    raise ValueError("Every selected slider component must contain solid geometry.")
+                if not obj.Shape.isValid():
+                    raise ValueError("Selected component '{}' has invalid B-rep geometry.".format(obj.Label))
+                seen.add(obj.Name)
+                components.append((obj.Name, obj.Label, obj.Shape))
+            if len(components) < 2:
+                raise ValueError("Select at least two distinct slider components.")
+
+            for unique_id, label, shape in components:
+                path_text, ok = QtGui.QInputDialog.getMultiLineText(
+                    None, "WaxMold — Synchronized path: {}".format(label),
+                    "Incremental displacement vectors in mm, one X,Y,Z vector per line.\n"
+                    "All path legs are assumed to occupy equal fractions of motion time.\n"
+                    "Example:\n0,0,25\n20,0,0", "0,0,30")
+                if not ok:
+                    return
+                vectors = []
+                for line_number, line in enumerate(str(path_text).splitlines(), 1):
+                    line = line.strip()
+                    if not line:
+                        continue
+                    parts = [part.strip() for part in line.replace(";", ",").split(",")]
+                    if len(parts) != 3:
+                        raise ValueError("{} path line {} must contain exactly three comma-separated values.".format(label, line_number))
+                    vector = tuple(float(value) for value in parts)
+                    if not all(math.isfinite(value) for value in vector):
+                        raise ValueError("{} path line {} contains a non-finite value.".format(label, line_number))
+                    vectors.append(vector)
+                if not vectors:
+                    raise ValueError("A non-empty motion path is required for {}.".format(label))
+                motion_paths[unique_id] = vectors
+
+            clearance, ok = QtGui.QInputDialog.getDouble(
+                None, "WaxMold — Synchronized motion",
+                "Required minimum clearance (mm):", 0.0, 0.0, 1e6, 4)
+            if not ok:
+                return
+            result = analyze_synchronized_motion_paths(
+                components, motion_paths, required_clearance=clearance)
+
+            doc = App.ActiveDocument
+            group = doc.addObject("App::DocumentObjectGroup", "SynchronizedMotionReview")
+            group.Label = "Synchronized Slider Motion Review"
+            report_obj = doc.addObject("App::FeaturePython", "SynchronizedMotionReport")
+            report_obj.Label = "Synchronized Motion Analysis — {}".format(result["status"])
+            report_obj.addProperty("App::PropertyString", "AnalysisStatus", "WaxMold")
+            report_obj.addProperty("App::PropertyInteger", "ComponentCount", "WaxMold")
+            report_obj.addProperty("App::PropertyInteger", "PairCount", "WaxMold")
+            report_obj.addProperty("App::PropertyLength", "RequiredClearance", "WaxMold")
+            report_obj.addProperty("App::PropertyString", "TimingAssumption", "WaxMold")
+            report_obj.addProperty("App::PropertyString", "Method", "WaxMold")
+            report_obj.addProperty("App::PropertyString", "AnalysisJSON", "WaxMold")
+            report_obj.AnalysisStatus = result["status"]
+            report_obj.ComponentCount = result["component_count"]
+            report_obj.PairCount = result["pair_count"]
+            report_obj.RequiredClearance = clearance
+            report_obj.TimingAssumption = result["timing_assumption"]
+            report_obj.Method = result["method"]
+            report_obj.AnalysisJSON = json.dumps(result, ensure_ascii=False, sort_keys=True, indent=2)
+            report_obj.setEditorMode("AnalysisJSON", 1)
+            group.addObject(report_obj)
+            for obj in selected:
+                if obj.Name in seen and obj not in group.Group:
+                    group.addObject(obj)
+            doc.recompute()
+
+            lines = [
+                "Overall status: {}".format(result["status"]),
+                "Moving components: {}".format(result["component_count"]),
+                "Pairwise checks: {}".format(result["pair_count"]),
+                "Required clearance: {:.4f} mm".format(clearance),
+                "",
+            ]
+            for pair in result["pairwise_checks"]:
+                lines.append("{} ↔ {}: {} (minimum separation: {})".format(
+                    pair["first_label"], pair["second_label"], pair["status"],
+                    "unavailable" if pair["minimum_separation"] is None else
+                    "{:.6g} mm".format(pair["minimum_separation"])))
+            lines.extend(["", result["timing_assumption"], result["method"],
+                          "", "Persistent report: {}".format(report_obj.Label)])
+            Gui.activeDocument().activeView().fitAll()
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Synchronized slider motion", "\n".join(lines))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(
+                None, "WaxMold — Synchronized slider motion", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeSynchronizedSliderMotion",
+               AnalyzeSynchronizedSliderMotionCommand())
 
 
 class AssessSliderAssemblyStiffnessCommand:
