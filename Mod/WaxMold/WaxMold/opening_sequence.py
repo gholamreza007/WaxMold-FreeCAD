@@ -1156,3 +1156,142 @@ def plan_mold_mechanism_sequence(components, dependencies=None):
                        "opportunity, not a verified collision-free motion plan. Geometry, "
                        "timing, actuator limits and machine safety interlocks require "
                        "separate motion analysis.")}
+
+
+def analyze_mold_mechanism_sequence_motion(components, sequence_plan,
+                                           stage_motion_paths,
+                                           stage_durations=None,
+                                           required_clearance=0.0,
+                                           volume_tolerance=1e-7,
+                                           max_phase_step=0.02,
+                                           max_samples=2001,
+                                           max_subdivision_depth=12,
+                                           min_phase_interval=1e-5):
+    """Validate each dependency stage against every other mold component.
+
+    components: (id, label, shape) tuples for the complete mold mechanism set.
+    stage_motion_paths: one mapping per planned stage, containing paths only
+        for components that move in that stage. Every other component is held
+        stationary for that stage. Active paths may finish early and then hold.
+    stage_durations: optional positive duration per stage; if omitted, the
+        longest active path determines that stage's duration.
+    """
+    if not hasattr(sequence_plan, "get") or sequence_plan.get("status") != "dependency-order-valid":
+        raise ValueError("A valid dependency-order plan is required.")
+    component_items = list(components or [])
+    if len(component_items) < 2:
+        raise ValueError("At least two mold components are required for sequence motion analysis.")
+    component_map = {}
+    for index, item in enumerate(component_items, 1):
+        if not isinstance(item, (tuple, list)) or len(item) != 3:
+            raise ValueError("Component {} must be an (id, label, shape) tuple.".format(index))
+        identifier, label, shape = item
+        if not identifier or identifier in component_map:
+            raise ValueError("Mold component identifiers must be unique and non-empty.")
+        _validate_component_shape(shape, label)
+        component_map[identifier] = (identifier, label, shape)
+    planned_ids = [entry["id"] for entry in sequence_plan.get("sequence", [])]
+    if set(planned_ids) != set(component_map) or len(planned_ids) != len(component_map):
+        raise ValueError("Sequence plan must contain exactly the supplied mold components.")
+    stages = sequence_plan.get("stages", [])
+    if not isinstance(stage_motion_paths, (list, tuple)) or len(stage_motion_paths) != len(stages):
+        raise ValueError("Provide exactly one motion-path mapping for each dependency stage.")
+    if stage_durations is not None:
+        if not isinstance(stage_durations, (list, tuple)) or len(stage_durations) != len(stages):
+            raise ValueError("Stage durations must contain one value per dependency stage.")
+    stage_reports = []
+    all_statuses = []
+    for stage_index, stage in enumerate(stages):
+        stage_ids = {entry["id"] for entry in stage.get("components", [])}
+        raw_paths = stage_motion_paths[stage_index]
+        if not hasattr(raw_paths, "items"):
+            raise ValueError("Motion paths for stage {} must be a mapping.".format(stage_index + 1))
+        if not raw_paths:
+            raise ValueError("Stage {} must define at least one moving component.".format(stage_index + 1))
+        unknown = set(raw_paths) - stage_ids
+        if unknown:
+            raise ValueError("Stage {} contains paths for components outside that stage: {}.".format(
+                stage_index + 1, ", ".join(sorted(str(value) for value in unknown))))
+        active_durations = []
+        for identifier, path in raw_paths.items():
+            if isinstance(path, (str, bytes)):
+                raise ValueError("Stage {} path for {} must be a leg sequence.".format(
+                    stage_index + 1, identifier))
+            try:
+                legs = list(path)
+            except TypeError:
+                raise ValueError("Stage {} path for {} must be iterable.".format(
+                    stage_index + 1, identifier))
+            if not legs:
+                raise ValueError("Stage {} path for {} cannot be empty.".format(
+                    stage_index + 1, identifier))
+            duration = 0.0
+            for leg in legs:
+                if not hasattr(leg, "get"):
+                    raise ValueError("Stage {} path legs must be mappings.".format(stage_index + 1))
+                leg_duration = float(leg.get("duration"))
+                if not math.isfinite(leg_duration) or leg_duration <= 0.0:
+                    raise ValueError("Stage {} leg durations must be finite and positive.".format(
+                        stage_index + 1))
+                duration += leg_duration
+            active_durations.append(duration)
+        duration = (max(active_durations) if stage_durations is None
+                    else float(stage_durations[stage_index]))
+        if not math.isfinite(duration) or duration <= 0.0:
+            raise ValueError("Stage {} duration must be finite and positive.".format(stage_index + 1))
+        if any(value > duration + 1e-9 for value in active_durations):
+            raise ValueError("A motion path in stage {} exceeds the stage duration.".format(
+                stage_index + 1))
+        synchronized_paths = {}
+        for identifier in component_map:
+            if identifier in raw_paths:
+                synchronized_paths[identifier] = list(raw_paths[identifier])
+            else:
+                synchronized_paths[identifier] = [
+                    {"type": "translation", "vector": (0.0, 0.0, 0.0),
+                     "duration": duration}]
+        analysis = analyze_time_synchronized_multiaxis_paths(
+            list(component_map.values()), synchronized_paths,
+            required_clearance=required_clearance,
+            volume_tolerance=volume_tolerance,
+            max_phase_step=max_phase_step, max_samples=max_samples,
+            max_subdivision_depth=max_subdivision_depth,
+            min_phase_interval=min_phase_interval)
+        report = {"stage": stage_index + 1,
+                  "component_ids": [entry["id"] for entry in stage.get("components", [])],
+                  "moving_component_ids": list(raw_paths.keys()),
+                  "stage_duration_seconds": duration,
+                  "analysis": analysis}
+        stage_reports.append(report)
+        all_statuses.append(analysis["status"])
+        if analysis["status"] in ("collision-at-sample",
+                                  "clearance-violation-at-sample",
+                                  "incomplete-geometry-checks"):
+            break
+    if "collision-at-sample" in all_statuses:
+        overall = "collision-at-sample"
+    elif "clearance-violation-at-sample" in all_statuses:
+        overall = "clearance-violation-at-sample"
+    elif "incomplete-geometry-checks" in all_statuses:
+        overall = "incomplete-geometry-checks"
+    elif "possible-interference-unresolved" in all_statuses:
+        overall = "possible-interference-unresolved"
+    elif len(stage_reports) != len(stages):
+        overall = "sequence-analysis-incomplete"
+    else:
+        overall = "all-stages-continuous-clearance-certified"
+    return {"status": overall, "planned_stage_count": len(stages),
+            "analyzed_stage_count": len(stage_reports),
+            "component_count": len(component_map),
+            "stage_reports": stage_reports,
+            "total_geometry_evaluations": sum(
+                report["analysis"]["total_geometry_evaluations"]
+                for report in stage_reports),
+            "method": ("Each dependency stage is checked against the complete mold component "
+                       "set. Components without a path in the active stage are held stationary; "
+                       "active components hold their final pose after their path ends. Each stage "
+                       "uses adaptive conservative synchronized rigid-motion clearance analysis. "
+                       "This validates stages independently, not transition dynamics between "
+                       "stages, accumulated machine compliance, actuator synchronization error, "
+                       "or physical safety interlocks. Logical parallel eligibility is not "
+                       "assumed collision-free; all pairs are geometrically evaluated.")}
