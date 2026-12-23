@@ -18,7 +18,8 @@ from .multi_piece_mold import create_multi_piece_mold_body
 from .parting_optimizer import rank_planar_parting_candidates
 from .auto_pull_direction import (rank_pull_directions,
                                   create_pull_direction_ranking_object)
-from .undercut_analysis import analyze_undercuts, create_undercut_region_objects
+from .undercut_analysis import (analyze_undercuts, create_undercut_region_objects,
+                                create_bidirectionally_blocked_review_object)
 from .motion_analysis import (analyze_translation_motion,
                               analyze_polyline_motion)
 from .opening_sequence import plan_mold_opening_sequence
@@ -303,12 +304,23 @@ class AnalyzeUndercutsCommand:
             region_objects = []
             if result["potential_side_action_faces"]:
                 region_objects = create_undercut_region_objects(App.ActiveDocument, obj, result)
+            blocked_object = None
+            if result.get("blocked_from_both_directions_faces"):
+                blocked_object = create_bidirectionally_blocked_review_object(
+                    App.ActiveDocument, obj, result)
+            if region_objects or blocked_object:
                 Gui.activeDocument().activeView().fitAll()
             faces = ", ".join(str(i) for i in result["potential_side_action_faces"]) or "None"
+            blocked_faces = ", ".join(str(i) for i in result.get("blocked_from_both_directions_faces", [])) or "None"
+            candidate_area = result.get("area_summary", {}).get("potential_side_action", 0.0)
+            blocked_area = result.get("area_summary", {}).get("trapped_or_ambiguous", 0.0)
             report = ["WaxMold — Directional undercut screening", "Object: {}".format(obj.Label),
                       "Faces checked: {}".format(result["face_count"]),
                       "Ray samples: {}".format(result["sample_count"]),
                       "Potential side-action faces: {}".format(faces),
+                      "Potential side-action sampled area: {:.3f} mm²".format(candidate_area),
+                      "Faces blocked from both directions: {}".format(blocked_faces),
+                      "Both-direction blocked sampled area: {:.3f} mm²".format(blocked_area),
                       "Connected candidate regions: {}".format(len(region_objects))]
             for region in region_objects:
                 vector = region.ProposedTravelDirection
