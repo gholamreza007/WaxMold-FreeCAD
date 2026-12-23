@@ -5,6 +5,9 @@ import Part
 from WaxMold.parting import create_parting_plane
 from WaxMold.mold_blank import create_two_plate_blank
 from WaxMold.feed_system import make_cylindrical_feed
+from WaxMold.feed_network import FeedNetwork, FeedNode, FeedSegment, FeedCrossSection
+from WaxMold.units import Quantity
+from WaxMold.feed_cad import build_feed_network_shape, create_vent_groove
 
 doc = App.newDocument("WaxMoldFocusedSmoke")
 pattern = doc.addObject("Part::Feature", "Pattern")
@@ -31,6 +34,43 @@ runner = make_cylindrical_feed(
     App.Vector(0, 0, 1), "Runner")
 doc.recompute()
 assert runner.Shape.isValid() and len(runner.Shape.Solids) == 1
+
+
+# Connected branched feed network: sprue -> runner branches -> two gates.
+section_sprue = FeedCrossSection("circular", {"diameter": Quantity(8, "mm")})
+section_runner = FeedCrossSection("circular", {"diameter": Quantity(6, "mm")})
+section_gate = FeedCrossSection("circular", {"diameter": Quantity(3, "mm")})
+nodes = [
+    FeedNode("Sprue", (0,0,0), "s", "inlet"),
+    FeedNode("Junction", (0,0,30), "j", "junction"),
+    FeedNode("Gate L", (-20,0,30), "gl", "gate"),
+    FeedNode("Gate R", (20,0,30), "gr", "gate"),
+    FeedNode("Cavity L", (-30,0,30), "cl", "cavity"),
+    FeedNode("Cavity R", (30,0,30), "cr", "cavity"),
+]
+segments = [
+    FeedSegment("Sprue", "sprue", "s", "j", [(0,0,0),(0,0,30)], [section_sprue], "s1"),
+    FeedSegment("Runner L", "runner", "j", "gl", [(0,0,30),(-20,0,30)], [section_runner], "r1"),
+    FeedSegment("Runner R", "runner", "j", "gr", [(0,0,30),(20,0,30)], [section_runner], "r2"),
+    FeedSegment("Gate L", "gate", "gl", "cl", [(-20,0,30),(-30,0,30)], [section_gate], "g1"),
+    FeedSegment("Gate R", "gate", "gr", "cr", [(20,0,30),(30,0,30)], [section_gate], "g2"),
+]
+network = FeedNetwork("Smoke branched feed", nodes, segments)
+feed_shape = build_feed_network_shape(network)
+assert feed_shape.isValid() and len(feed_shape.Solids) == 1
+
+# Vent groove on the top face, exiting at the mold's outer B-rep edge.
+vent_target = doc.addObject("Part::Feature", "VentTarget")
+vent_target.Shape = Part.makeBox(20.0, 10.0, 5.0, App.Vector(0,0,0))
+doc.recompute()
+vented, vent_tool = create_vent_groove(
+    doc, vent_target, [(2,5,5),(10,5,5),(20,5,5)],
+    (0,0,1), 0.8, 0.15, outlet_reaches_exterior=True,
+    boundary_tolerance_mm=0.2)
+doc.recompute()
+assert vented.Shape.isValid() and len(vented.Shape.Solids) == 1
+assert float(vented.RemovedVolume.Value) > 0
+assert abs(float(vent_target.Shape.Volume)-1000.0) < 1e-6
 
 App.closeDocument(doc.Name)
 print("WaxMold focused mold/feed smoke test passed.")
