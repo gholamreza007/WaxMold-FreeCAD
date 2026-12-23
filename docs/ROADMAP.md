@@ -122,6 +122,13 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Directional undercut screening now classifies each sampled face using separate blocked/accessibility thresholds from both opening directions. It distinguishes one-sided side-action candidates from faces blocked in both directions, records accessible-face sets and area-weighted summary metrics, and persists the key thresholds and area totals on the review object. A separate purple review compound and GUI report distinguish faces blocked from both directions from conventional side-action candidates. These are sample-based visibility indicators, not exact visible-area calculations or a collision-free release proof.
 - Draft screening now retains signed normal orientation and per-face minimum/mean/percentile draft, threshold margin, low-draft sample ratio and full flagged-face area. The GUI creates a linked amber review compound with persistent face metrics. Flagged full-face area is a conservative review indicator, not the exact area below the draft threshold; this remains a screening tool rather than a release proof.
 
+## Synchronized multi-slider motion validation
+
+- Added pairwise synchronized-motion screening for multiple rigid slider components. Each component path is represented by incremental translation legs; the legs are assumed to occupy equal fractions of normalized motion time. The union of all component breakpoints partitions the motion into intervals where pairwise relative translation is linear.
+- Each relative-motion interval is checked with an OpenCascade swept envelope against the other component's stationary reference shape. Reports retain per-interval phase bounds, relative displacement, overlap volume, minimum separation and unavailable geometry checks.
+- Added FreeCAD smoke cases for two sliders that cross during synchronized motion and for equal-direction/equal-displacement motion that preserves their separation.
+- This is not a full multi-axis kinematic solver: path timing is an explicit equal-segment assumption, and rotation, acceleration, actuator lag, elastic deformation, contact dynamics and machine interlocks are not modeled. Runtime validation in FreeCAD remains required.
+
 ## Slider motion validation update
 
 - Full slider assembly motion analysis checks moving/fixed pairs against exact OpenCascade linear-translation swept solids and refines the first issue location by binary search. This is stronger than endpoint or sparse-position collision checks, but remains limited to rigid straight translation; rotation, elastic deformation, contact, dynamic loads and multi-axis motion are not represented.
