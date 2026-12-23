@@ -138,6 +138,14 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Directional undercut screening now classifies each sampled face using separate blocked/accessibility thresholds from both opening directions. It distinguishes one-sided side-action candidates from faces blocked in both directions, records accessible-face sets and area-weighted summary metrics, and persists the key thresholds and area totals on the review object. A separate purple review compound and GUI report distinguish faces blocked from both directions from conventional side-action candidates. These are sample-based visibility indicators, not exact visible-area calculations or a collision-free release proof.
 - Draft screening now retains signed normal orientation and per-face minimum/mean/percentile draft, threshold margin, low-draft sample ratio and full flagged-face area. The GUI creates a linked amber review compound with persistent face metrics. Flagged full-face area is a conservative review indicator, not the exact area below the draft threshold; this remains a screening tool rather than a release proof.
 
+## Dependency-staged whole-mold motion validation
+
+- Connected the dependency DAG planner to stage-by-stage synchronized rigid-body motion analysis across the complete mold component set. Components outside the active stage are held stationary; active paths that finish early hold their final pose.
+- Completed rigid poses are carried forward between stages so later stages are checked against the updated assembly rather than the original geometry.
+- Hardened plan integrity checks: every supplied component must occur exactly once across the ordered stages, stage indices must be consecutive, and malformed/empty stages are rejected.
+- A stage with collision, clearance violation, unavailable geometry checks, or unresolved continuous-clearance intervals now stops the sequence. Uncertain geometry is not propagated as though it were a known final pose.
+- Smoke coverage includes a certified two-stage sequence, an in-stage collision, missing stage definitions, and duplicated/omitted component membership. FreeCAD runtime smoke execution remains required; the analysis is geometric and does not validate actuator synchronization error, machine compliance, interlocks or physical safety.
+
 ## Synchronized multi-slider motion validation
 
 - Added pairwise synchronized-motion screening for multiple rigid slider components. Each component path is represented by incremental translation legs; the legs are assumed to occupy equal fractions of normalized motion time. The union of all component breakpoints partitions the motion into intervals where pairwise relative translation is linear.
