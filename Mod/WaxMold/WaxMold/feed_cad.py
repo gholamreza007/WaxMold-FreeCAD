@@ -228,7 +228,8 @@ class FeedNetworkViewProvider:
         return []
 
 
-def create_feed_network_feature(doc, network, label=None, target_mold_object=None,\n                               cavity_object=None, gate_contact_tolerance_mm=0.5):
+def create_feed_network_feature(doc, network, label=None, target_mold_object=None,
+                               cavity_object=None, gate_contact_tolerance_mm=0.5):
     shape = build_feed_network_shape(network)
     if cavity_object is not None:
         cavity_shape = cavity_object.Shape
