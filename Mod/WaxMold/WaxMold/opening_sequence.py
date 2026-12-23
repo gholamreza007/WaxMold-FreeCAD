@@ -368,3 +368,152 @@ def plan_mold_opening_sequence(components, motion_paths, required_clearance=0.0,
             "fixture motion, or unmodeled machine constraints."
         ),
     }
+
+
+def analyze_synchronized_motion_paths(components, motion_paths,
+                                      required_clearance=0.0,
+                                      volume_tolerance=1e-7):
+    """Check pairwise collisions between components moving simultaneously.
+
+    Each path is a sequence of incremental translations. Its segments are
+    assumed to occupy equal fractions of the normalized motion interval
+    [0, 1], independently for each component. The union of all segment
+    breakpoints partitions time so each pair's relative motion is linear
+    within every interval. Pair checks use exact OpenCascade linear sweep
+    envelopes in relative coordinates; timing, acceleration and rotation
+    are not inferred from the paths.
+    """
+    items = list(components or [])
+    if len(items) < 2:
+        raise ValueError("At least two moving components are required.")
+    clearance = float(required_clearance)
+    volume_tol = float(volume_tolerance)
+    if not math.isfinite(clearance) or clearance < 0.0:
+        raise ValueError("Required clearance must be finite and non-negative.")
+    if not math.isfinite(volume_tol) or volume_tol < 0.0:
+        raise ValueError("Volume tolerance must be finite and non-negative.")
+
+    prepared = []
+    seen = set()
+    for unique_id, label, shape in items:
+        if not unique_id or unique_id in seen:
+            raise ValueError("Every moving component needs a unique non-empty identifier.")
+        seen.add(unique_id)
+        _validate_component_shape(shape, label)
+        if unique_id not in motion_paths:
+            raise ValueError("No synchronized motion path was supplied for {}.".format(label))
+        vectors = [_as_vector(value, "{} path segment".format(label))
+                   for value in motion_paths[unique_id]]
+        if not vectors:
+            raise ValueError("{} must have at least one motion segment.".format(label))
+        offsets = [App.Vector(0, 0, 0)]
+        for vector in vectors:
+            offsets.append(offsets[-1] + vector)
+        prepared.append({"id": unique_id, "label": str(label),
+                         "shape": shape, "vectors": vectors,
+                         "offsets": offsets})
+
+    def position_at(item, phase):
+        count = len(item["vectors"])
+        scaled = min(float(count), max(0.0, phase * count))
+        index = min(count - 1, int(math.floor(scaled)))
+        fraction = scaled - index
+        if phase >= 1.0:
+            return item["offsets"][-1]
+        return item["offsets"][index] + item["vectors"][index] * fraction
+
+    pair_reports = []
+    for first_index, first in enumerate(prepared):
+        for second in prepared[first_index + 1:]:
+            breakpoints = sorted(set(
+                [float(index) / len(first["vectors"])
+                 for index in range(len(first["vectors"]) + 1)] +
+                [float(index) / len(second["vectors"])
+                 for index in range(len(second["vectors"]) + 1)]))
+            checks = []
+            minimum_distance = None
+            maximum_overlap = 0.0
+            pair_status = "clear"
+            for segment_index, (phase_start, phase_end) in enumerate(
+                    zip(breakpoints[:-1], breakpoints[1:]), 1):
+                relative_start = (position_at(first, phase_start) -
+                                  position_at(second, phase_start))
+                relative_end = (position_at(first, phase_end) -
+                                position_at(second, phase_end))
+                relative_delta = relative_end - relative_start
+                try:
+                    moving_shape = first["shape"].copy()
+                    moving_shape.translate(relative_start)
+                    if relative_delta.Length > 1e-12:
+                        swept = moving_shape.extrude(relative_delta)
+                    else:
+                        swept = moving_shape
+                    if swept.isNull() or not swept.isValid() or not swept.Solids:
+                        raise RuntimeError("Relative swept geometry is invalid.")
+                    common = swept.common(second["shape"])
+                    overlap = abs(float(common.Volume)) if not common.isNull() else 0.0
+                    distance = float(swept.distToShape(second["shape"])[0])
+                    if overlap > volume_tol:
+                        segment_status = "collision"
+                    elif distance + 1e-9 < clearance:
+                        segment_status = "clearance-violation"
+                    else:
+                        segment_status = "clear"
+                    maximum_overlap = max(maximum_overlap, overlap)
+                    minimum_distance = (distance if minimum_distance is None
+                                        else min(minimum_distance, distance))
+                except Exception as exc:
+                    overlap, distance = None, None
+                    segment_status = "unavailable"
+                    error = str(exc)
+                else:
+                    error = ""
+                checks.append({
+                    "segment_index": segment_index,
+                    "phase_start": phase_start,
+                    "phase_end": phase_end,
+                    "relative_displacement": (relative_delta.x,
+                                               relative_delta.y,
+                                               relative_delta.z),
+                    "status": segment_status,
+                    "overlap_volume": overlap,
+                    "minimum_distance": distance,
+                    "error": error,
+                })
+                if segment_status == "collision":
+                    pair_status = "collision"
+                elif segment_status == "clearance-violation" and pair_status == "clear":
+                    pair_status = "clearance-violation"
+                elif segment_status == "unavailable" and pair_status == "clear":
+                    pair_status = "incomplete"
+            pair_reports.append({
+                "first_id": first["id"], "first_label": first["label"],
+                "second_id": second["id"], "second_label": second["label"],
+                "status": pair_status, "segment_checks": checks,
+                "minimum_separation": minimum_distance,
+                "maximum_overlap_volume": maximum_overlap,
+            })
+
+    if any(item["status"] == "collision" for item in pair_reports):
+        overall = "collision"
+    elif any(item["status"] == "clearance-violation" for item in pair_reports):
+        overall = "clearance-violation"
+    elif any(item["status"] == "incomplete" for item in pair_reports):
+        overall = "incomplete-geometry-checks"
+    else:
+        overall = "clear-over-synchronized-linear-paths"
+    return {
+        "status": overall,
+        "component_count": len(prepared),
+        "pair_count": len(pair_reports),
+        "pairwise_checks": pair_reports,
+        "required_clearance": clearance,
+        "volume_tolerance": volume_tol,
+        "timing_assumption": "Each component path segment occupies an equal fraction of normalized motion time.",
+        "method": (
+            "The union of per-component normalized segment breakpoints is used. "
+            "Within each interval, pairwise relative translation is linear and "
+            "checked with an OpenCascade swept envelope. No rotation, acceleration, "
+            "flexibility, contact dynamics or actuator synchronization error is modeled."
+        ),
+    }
