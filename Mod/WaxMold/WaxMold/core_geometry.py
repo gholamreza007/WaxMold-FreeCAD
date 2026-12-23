@@ -1955,12 +1955,20 @@ def analyze_slider_assembly_motion(doc, moving_group, fixed_group,
         end_position = float(motion_setup.WorkingPosition.Value)
         lower = float(motion_setup.MechanicalMinimum.Value)
         upper = float(motion_setup.MechanicalMaximum.Value)
+        if not all(math.isfinite(value) for value in
+                   (lower, upper, start_position, end_position)):
+            raise ValueError("Motion setup positions and mechanical limits must be finite.")
+        if lower > upper:
+            raise ValueError("Motion setup mechanical minimum exceeds its maximum.")
         if not (lower <= start_position <= upper and lower <= end_position <= upper):
             raise ValueError("Motion setup positions exceed its mechanical limits.")
 
     refinement_iterations = int(sample_count)
     clearance = float(required_clearance)
     tolerance = float(volume_tolerance)
+    if not all(math.isfinite(value) for value in
+               (stroke, start_position, end_position, clearance, tolerance)):
+        raise ValueError("Stroke, motion positions and tolerances must be finite.")
     if (stroke <= 0 or refinement_iterations < 1 or clearance < 0 or
             tolerance < 0 or start_position == end_position):
         raise ValueError("Stroke must be positive, refinement iterations at least 1, and tolerances non-negative.")
