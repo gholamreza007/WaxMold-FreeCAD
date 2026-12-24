@@ -215,3 +215,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added `analyze_slider_guide_assembly_integrity` and run it automatically during assembly generation. It audits required links, solid B-rep validity, two-rod/two-bushing counts, source/layout relationships, moving/fixed group membership, and the alignment/fit/motion report states. Crucially, it does not treat grouping as fastening: it explicitly reports the missing core-to-carriage attachment, guide-rod frame supports, bushing axial retention and rear-retainer fastener pattern as unresolved mechanical interfaces. The GUI exposes the audit status and unresolved-interface count; smoke tests require zero geometry/link errors while expecting the mechanical design to remain incomplete.
 - Smoke macro coverage checks parent/component links, component counts, valid solid geometry and the automatic alignment report. This macro is compiled by CI; actual FreeCAD geometry execution remains a separate runtime validation requirement.
 - This remains a conceptual guide mechanism: structural capacity, fastener sizing, lubrication, material selection, tolerance stack, thermal effects, actuator integration, shutoff design and continuous full-stroke collision clearance are not certified by this generator.
+
+## Slider fastener strength screening
+
+- Added `assess_elastic_bolt_group_strength` to consume the per-bolt spring reactions from the existing six-DOF elastic bolt-group model.
+- The check uses explicitly supplied tensile stress area and shear-plane area, user-entered proof/yield strengths, preload and design factor. It reports per-bolt tensile force, vector shear, tensile/shear stress, von-Mises equivalent stress and utilization.
+- Added pure-Python tests for combined tension/shear, preload treatment, overload rejection and invalid input handling.
+- This is preliminary screening only: joint separation, prying, preload scatter/loss, thread stripping, bearing, fatigue, bolt bending, thermal derating and code-specific interaction rules remain outside the model. The assumed areas and material strengths must come from the actual fastener specification and joint geometry.
