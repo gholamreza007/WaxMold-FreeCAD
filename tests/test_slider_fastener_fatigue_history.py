@@ -36,6 +36,19 @@ class SliderFastenerFatigueHistoryTests(unittest.TestCase):
         self.assertAlmostEqual(sum(c["count"] for c in result["rainflow_cycles"]), 1.0)
         self.assertGreaterEqual(result["fatigue_assessment"]["total_miner_damage"], 0.0)
 
+    def test_sample_preload_variation_changes_stress_history(self):
+        samples = [
+            {"bolt_index": 1, "preload_n": 100.0, "axial_force_n": 0.0,
+             "shear_u_n": 0.0, "shear_v_n": 0.0},
+            {"bolt_index": 1, "preload_n": 200.0, "axial_force_n": 0.0,
+             "shear_u_n": 0.0, "shear_v_n": 0.0},
+        ]
+        result = assess_bolt_fatigue_history(
+            samples, 1, 10.0, 20.0, 100.0, 1.0, 1.0,
+            300.0, 1e6, 5.0, 900.0)
+        self.assertAlmostEqual(result["stress_history_mpa"][0], 10.0)
+        self.assertAlmostEqual(result["stress_history_mpa"][1], 20.0)
+
     def test_rejects_mismatched_bolt_and_invalid_factor(self):
         samples = [{"bolt_index": 1, "axial_force_n": 0, "shear_u_n": 0, "shear_v_n": 0},
                    {"bolt_index": 1, "axial_force_n": 10, "shear_u_n": 0, "shear_v_n": 0}]
