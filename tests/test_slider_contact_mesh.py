@@ -592,13 +592,15 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             maximum_gap_mm=2.0, maximum_lateral_offset_mm=2.0,
             gap_residual_tolerance_mm=0.001,
             lateral_residual_tolerance_mm=0.001,
-            maximum_refinement_passes=2)
+            maximum_refinement_passes=3)
         self.assertTrue(result["converged"])
         self.assertEqual(result["status"], "converged")
-        self.assertEqual(len(result["history"]), 2)
+        self.assertEqual(len(result["history"]), 3)
         self.assertAlmostEqual(result["history"][0]["tessellation_deflection_mm"], 0.2)
         self.assertAlmostEqual(result["history"][1]["tessellation_deflection_mm"], 0.1)
-        self.assertEqual(len(calls), 4)
+        self.assertAlmostEqual(result["history"][2]["tessellation_deflection_mm"], 0.05)
+        self.assertTrue(result["history"][2]["inter_pass_metrics_stable"])
+        self.assertEqual(len(calls), 6)
         self.assertEqual(result["method"],
                          "iterative_original_cad_face_retessellation_with_residual_screening")
 
@@ -634,6 +636,28 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             analyze_opposing_contact_meshes_adaptive(
                 lambda deflection: (_ for _ in ()).throw(RuntimeError("CAD failure")),
                 tessellator, 0.1, (0, 0, 1))
+
+
+    def test_adaptive_cad_retessellation_requires_interpass_comparison(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        triangles = [(0, 1, 2)]
+        tessellator = lambda deflection: (vertices, triangles)
+        result = analyze_opposing_contact_meshes_adaptive(
+            tessellator, lambda d: ([(0, 0, 1), (1, 0, 1), (0, 1, 1)], triangles),
+            0.1, (0, 0, 1), maximum_gap_mm=2.0, maximum_lateral_offset_mm=1.0,
+            maximum_refinement_passes=0)
+        self.assertFalse(result["converged"])
+        self.assertEqual(result["status"], "insufficient_passes_for_comparison")
+        self.assertIsNone(result["history"][0]["maximum_gap_metric_change_mm"])
+
+    def test_adaptive_cad_retessellation_validates_area_stability_tolerance(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        triangles = [(0, 1, 2)]
+        tessellator = lambda deflection: (vertices, triangles)
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes_adaptive(
+                tessellator, tessellator, 0.1, (0, 0, 1),
+                area_fraction_change_tolerance_percentage_points=-1.0)
 
 
 if __name__ == "__main__":
