@@ -701,14 +701,8 @@ def contact_gap_field_vtk(gap_samples):
         output.extend(["SCALARS {} double 1".format(name),
                        "LOOKUP_TABLE default"])
         output.extend(fmt(value) for value in values)
-    output.extend([
-        "FIELD WaxMoldMetadata 2",
-        "interpolation_method 1 1 string",
-        "piecewise_linear_vertex_values",
-        "field_limitation 1 1 string",
-        "not_exact_contact_or_continuous_solution"])
     return {
-        "vtk_text": "\\n".join(output)+"\\n",
+        "vtk_text": "\n".join(output)+"\n",
         "point_count": len(points),
         "triangle_count": len(cells),
         "maximum_gap_interpolation_residual_mm": max(gap_residuals),
