@@ -60,6 +60,20 @@ def _woodbury_solve(diagonal, basis, active_k, rhs):
     if not active:
         return base
     count = len(active)
+    mode_count = len(rhs)
+    if count > mode_count:
+        # For dense contact meshes, solve in modal space rather than building
+        # a much larger contact-space Woodbury system.
+        matrix = [[diagonal[i] if i == j else 0.0
+                   for j in range(mode_count)] for i in range(mode_count)]
+        for contact_index in active:
+            row = basis[contact_index]
+            stiffness = active_k[contact_index]
+            for i in range(mode_count):
+                weighted = stiffness * row[i]
+                for j in range(mode_count):
+                    matrix[i][j] += weighted * row[j]
+        return _solve_dense(matrix, rhs)
     reduced = [[0.0] * count for _ in range(count)]
     reduced_rhs = [0.0] * count
     for ai, i in enumerate(active):
