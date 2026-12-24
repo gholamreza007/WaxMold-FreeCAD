@@ -9,6 +9,7 @@ if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
 from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
+                                           validate_contact_mesh_face_membership,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -45,6 +46,29 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                             axis_v=(-1, 0, 0), normal=(0, 0, 1))
         self.assertAlmostEqual(result["contact_positions_mm"][0][0], 20.0/3.0)
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
+
+    def test_face_membership_checks_vertices_edges_and_centroids(self):
+        vertices = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]
+        checked = []
+        result = validate_contact_mesh_face_membership(
+            vertices, [(0, 1, 2)],
+            lambda point: checked.append(point) or True, tolerance_mm=0.001)
+        self.assertEqual(result["face_membership_sample_count"], 13)
+        self.assertEqual(len(checked), 13)
+        self.assertFalse(result["face_membership_is_exact_proof"])
+
+    def test_face_membership_rejects_triangle_outside_trimmed_face(self):
+        vertices = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]
+        def inside(point):
+            return point[0] + point[1] <= 8.0
+        with self.assertRaisesRegex(ValueError, "outside the selected trimmed CAD face"):
+            validate_contact_mesh_face_membership(vertices, [(0, 1, 2)], inside)
+
+    def test_face_membership_reports_callback_failures(self):
+        with self.assertRaisesRegex(ValueError, "classification failed"):
+            validate_contact_mesh_face_membership(
+                [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)],
+                lambda point: (_ for _ in ()).throw(RuntimeError("mock failure")))
 
     def test_rejects_nonplanar_contact_mesh(self):
         with self.assertRaises(ValueError):
