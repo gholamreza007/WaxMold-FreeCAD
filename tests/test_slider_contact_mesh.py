@@ -8,7 +8,7 @@ MODULE_DIR = os.path.abspath(os.path.join(
 if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
-from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,\n                                           analyze_flexible_joint_with_contact_mesh)
+from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,\n                                           analyze_flexible_joint_with_contact_mesh)\nfrom WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
 
 class ContactSurfaceMeshTests(unittest.TestCase):
@@ -63,6 +63,22 @@ class ContactSurfaceMeshTests(unittest.TestCase):
     def test_rejects_triangle_centroid_outside_plate(self):
         with self.assertRaises(ValueError):
             self.build([(-5, 1, 0), (-2, 1, 0), (-3, 4, 0)], [(0, 1, 2)])
+
+    def test_dense_mesh_tangent_uses_modal_space_and_matches_direct_solution(self):
+        diagonal = [2.0, 3.0]
+        basis = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0],
+                 [1.0, -1.0], [0.5, 0.3]]
+        stiffness = [1.0, 2.0, 3.0, 4.0, 5.0]
+        rhs = [3.0, 4.0]
+        matrix = [[2.0, 0.0], [0.0, 3.0]]
+        for row, k in zip(basis, stiffness):
+            for i in range(2):
+                for j in range(2):
+                    matrix[i][j] += k*row[i]*row[j]
+        expected = _solve_dense(matrix, rhs)
+        actual = _woodbury_solve(diagonal, basis, stiffness, rhs)
+        for a, b in zip(actual, expected):
+            self.assertAlmostEqual(a, b, places=12)
 
     def test_mesh_adapter_runs_flexible_joint_solver_and_records_mesh(self):
         solver = dict(
