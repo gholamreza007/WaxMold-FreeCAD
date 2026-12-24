@@ -42,6 +42,7 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
                                    create_preloaded_joint_assessment_object)
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
+from .slider_contact_mesh import build_contact_springs_from_triangles
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -5917,7 +5918,8 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 "Member contact representation:",
                 ["Legacy contact springs colocated with bolts",
                  "Discrete distributed compression-spring grid",
-                 "Area-weighted contact foundation grid"], 2, False)
+                 "Area-weighted contact foundation grid",
+                 "Triangulated CAD contact face"], 3, False)
             if not ok:
                 return
             contact_options = {}
@@ -6028,6 +6030,65 @@ class AnalyzeFlexiblePreloadedJointCommand:
                         contact_columns, contact_rows, footprint_x, footprint_y,
                         center_x, center_y, cell_area, contact_pressure,
                         foundation_stiffness))
+            elif contact_mode == "Triangulated CAD contact face":
+                face_matches = []
+                for selection_item in Gui.Selection.getSelectionEx():
+                    if selection_item.Object is plate:
+                        for subobject in selection_item.SubObjects:
+                            if hasattr(subobject, "tessellate") and hasattr(subobject, "Surface"):
+                                face_matches.append(subobject)
+                if len(face_matches) != 1:
+                    raise ValueError(
+                        "Select exactly one planar contact face on the support plate "
+                        "together with the guide layout and plate object.")
+                mesh_deflection, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Contact face mesh",
+                    "Surface tessellation deflection (mm):", 0.5, 0.001, 100.0, 3)
+                if not ok:
+                    return
+                contact_face = face_matches[0]
+                mesh_vertices, mesh_triangles = contact_face.tessellate(mesh_deflection)
+                face_points = [App.Vector(point.x, point.y, point.z)
+                               for point in mesh_vertices]
+                if not mesh_triangles:
+                    raise ValueError("Selected contact face produced no triangles.")
+                projected_n = [(point-center).dot(normal) for point in face_points]
+                face_plane = sum(projected_n)/float(len(projected_n))
+                origin = (center + axis_u*min(us) + axis_v*min(vs) +
+                          normal*face_plane)
+                mesh = build_contact_springs_from_triangles(
+                    [(point.x, point.y, point.z) for point in face_points],
+                    mesh_triangles,
+                    (origin.x, origin.y, origin.z),
+                    (axis_u.x, axis_u.y, axis_u.z),
+                    (axis_v.x, axis_v.y, axis_v.z),
+                    (normal.x, normal.y, normal.z),
+                    lx, ly, coplanarity_tolerance_mm=max(0.05, mesh_deflection*0.25))
+                contact_pressure, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — CAD contact foundation",
+                    "Initial contact preload pressure (MPa):",
+                    values[12]*len(bolt_positions)/mesh["total_contact_area_mm2"],
+                    0.000001, 1e9, 6)
+                if not ok:
+                    return
+                foundation_stiffness, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — CAD contact foundation",
+                    "Normal foundation stiffness (N/mm³):",
+                    values[14]*len(bolt_positions)/mesh["total_contact_area_mm2"],
+                    0.000000001, 1e12, 9)
+                if not ok:
+                    return
+                contact_options = {
+                    "contact_positions_mm": mesh["contact_positions_mm"],
+                    "contact_tributary_areas_mm2": mesh["contact_tributary_areas_mm2"],
+                    "contact_preload_pressure_mpa": contact_pressure,
+                    "contact_foundation_stiffness_n_mm3": foundation_stiffness
+                }
+                contact_description = (
+                    "CAD triangulated face: {} triangles; total area {:.3f} mm²; "
+                    "deflection {:.3f} mm; preload {:.6g} MPa; stiffness {:.6g} N/mm³".format(
+                        mesh["triangle_count"], mesh["total_contact_area_mm2"],
+                        mesh_deflection, contact_pressure, foundation_stiffness))
             result = analyze_flexible_preloaded_joint(
                 values[0], values[1], values[2], values[3], values[4],
                 values[5], values[6], values[7], bolt_positions,
