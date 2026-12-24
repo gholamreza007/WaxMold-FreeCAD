@@ -91,6 +91,38 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                 vertices, [(0, 1, 2)],
                 [(0, 0, 0.1), (1, 0, 0.1), (0, 1, 0.1)],
                 [(0, 1, 2)], (0, 0, 1), maximum_triangles_per_face=0)
+
+    def test_opposing_surface_bvh_matches_brute_force_and_returns_gap_map(self):
+        first = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)]
+        second = [(0, 0, 0.2), (10, 0, 0.2), (10, 10, 0.2), (0, 10, 0.2)]
+        triangles = [(0, 1, 2), (0, 2, 3)]
+        result = analyze_opposing_contact_meshes(
+            first, triangles, second, triangles, (0, 0, 1),
+            maximum_gap_mm=0.25, maximum_lateral_offset_mm=0.01)
+        self.assertEqual(result["nearest_search_method"], "median_split_aabb_bvh")
+        self.assertEqual(len(result["gap_samples"]), result["sample_count"])
+        self.assertGreater(result["bvh_node_visits"], 0)
+        self.assertGreater(result["bvh_triangle_tests"], 0)
+        for sample in result["gap_samples"]:
+            self.assertAlmostEqual(sample["signed_gap_mm"], 0.2)
+            self.assertEqual(len(sample["source_point_world_mm"]), 3)
+            self.assertEqual(len(sample["nearest_point_world_mm"]), 3)
+
+    def test_bvh_nearest_triangle_matches_brute_force_on_separated_triangles(self):
+        from WaxMold.slider_contact_mesh import _build_triangle_bvh, _nearest_triangle_bvh
+        triangles = [
+            ((0, 0, 0), (1, 0, 0), (0, 1, 0)),
+            ((5, 0, 0), (6, 0, 0), (5, 1, 0)),
+            ((0, 5, 0), (1, 5, 0), (0, 6, 0)),
+            ((5, 5, 0), (6, 5, 0), (5, 6, 0))]
+        point = (4.8, 4.9, 0.4)
+        tree = _build_triangle_bvh(triangles, leaf_size=1)
+        nearest, distance, _, _ = _nearest_triangle_bvh(point, tree)
+        brute = min((_closest_point_on_triangle(point, *tri) for tri in triangles),
+                    key=lambda candidate: _norm(_sub(point, candidate)))
+        self.assertAlmostEqual(distance, _norm(_sub(point, brute)))
+        for actual, expected in zip(nearest, brute):
+            self.assertAlmostEqual(actual, expected)
     def test_opposing_meshes_validate_inputs(self):
         with self.assertRaises(ValueError):
             analyze_opposing_contact_meshes(
