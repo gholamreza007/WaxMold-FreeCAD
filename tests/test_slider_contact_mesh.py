@@ -66,6 +66,32 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build([(-5, 1, 0), (-2, 1, 0), (-3, 4, 0)], [(0, 1, 2)])
 
+    def test_rejects_duplicate_facets_even_with_reversed_winding(self):
+        vertices = [(1, 1, 0), (9, 1, 0), (5, 9, 0)]
+        with self.assertRaises(ValueError):
+            self.build(vertices, [(0, 1, 2), (2, 1, 0)])
+
+    def test_rejects_nonmanifold_edge_shared_by_three_facets(self):
+        vertices = [(1, 1, 0), (9, 1, 0), (5, 9, 0),
+                    (5, 2, 0), (5, 8, 0)]
+        with self.assertRaises(ValueError):
+            self.build(vertices, [(0, 1, 2), (1, 0, 3), (0, 1, 4)])
+
+    def test_rejects_fractional_triangle_indices(self):
+        with self.assertRaises(ValueError):
+            self.build([(1, 1, 0), (9, 1, 0), (5, 9, 0)], [(0, 1.5, 2)])
+
+    def test_reports_boundary_components_and_triangle_quality(self):
+        vertices = [(1, 1, 0), (4, 1, 0), (2.5, 3.598076211, 0),
+                    (6, 6, 0), (9, 6, 0), (7.5, 8.598076211, 0)]
+        result = self.build(vertices, [(0, 1, 2), (3, 4, 5)])
+        self.assertEqual(result["boundary_edge_count"], 6)
+        self.assertEqual(result["boundary_status"], "open_boundary_edges_present")
+        self.assertEqual(result["connected_component_count"], 2)
+        self.assertAlmostEqual(result["maximum_triangle_aspect_ratio"], 1.0, places=6)
+        self.assertGreater(result["minimum_triangle_area_mm2"], 0.0)
+        self.assertAlmostEqual(result["maximum_triangle_area_mm2"], 3.897114317, places=6)
+
     def test_dense_mesh_tangent_uses_modal_space_and_matches_direct_solution(self):
         diagonal = [2.0, 3.0]
         basis = [[1.0, 0.0], [0.0, 1.0], [1.0, 1.0],
