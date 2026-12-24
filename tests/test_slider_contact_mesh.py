@@ -85,6 +85,18 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             self.build([(1, 1, 0), (9, 1, 0), (5, 9, 0)], [(0, 1, 2)],
                        area_relative_tolerance=-0.1)
 
+    def test_rejects_positive_area_overlap_between_distinct_facets(self):
+        vertices = [(0, 0, 0), (7, 0, 0), (0, 7, 0),
+                    (2, 2, 0), (9, 2, 0), (2, 9, 0)]
+        with self.assertRaisesRegex(ValueError, "overlap"):
+            self.build(vertices, [(0, 1, 2), (3, 4, 5)])
+
+    def test_allows_triangles_that_only_share_an_edge(self):
+        result = self.build(
+            [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+            [(0, 1, 2), (0, 2, 3)])
+        self.assertEqual(result["triangle_count"], 2)
+
     def test_rejects_duplicate_facets_even_with_reversed_winding(self):
         vertices = [(1, 1, 0), (9, 1, 0), (5, 9, 0)]
         with self.assertRaises(ValueError):
