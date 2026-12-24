@@ -338,6 +338,86 @@ def analyze_flexible_joint_with_contact_mesh(
     result["limitations"] += " Mesh adapter: " + mesh["limitations"]
     return result
 
+
+def _point_segment_distance(point, start, end):
+    direction = _sub(end, start)
+    length_sq = _dot(direction, direction)
+    if length_sq <= 1e-30:
+        return _norm(_sub(point, start))
+    fraction = max(0.0, min(1.0, _dot(_sub(point, start), direction) / length_sq))
+    closest = tuple(start[i] + fraction*direction[i] for i in range(3))
+    return _norm(_sub(point, closest))
+
+
+def _sample_segment(start, end):
+    return [tuple(start[i] + fraction*(end[i]-start[i]) for i in range(3))
+            for fraction in (0.0, 0.25, 0.5, 0.75, 1.0)]
+
+
+def validate_contact_mesh_boundary_correspondence(
+        mesh_boundary_segments_world_mm, cad_boundary_polylines_world_mm,
+        tolerance_mm=0.05):
+    """Perform a symmetric sampled distance check between mesh and CAD boundaries."""
+    tolerance = float(tolerance_mm)
+    if not math.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("Boundary correspondence tolerance must be finite and positive.")
+    if not mesh_boundary_segments_world_mm or not cad_boundary_polylines_world_mm:
+        raise ValueError("Both mesh and CAD boundary representations must be non-empty.")
+
+    def normalize_segments(raw_segments, label):
+        segments = []
+        for index, raw in enumerate(raw_segments):
+            if len(raw) != 2:
+                raise ValueError("{} segment {} must have two endpoints.".format(label, index))
+            start, end = (_vec3(raw[0], label + " start"), _vec3(raw[1], label + " end"))
+            if _norm(_sub(end, start)) <= 1e-12:
+                raise ValueError("{} segment {} is degenerate.".format(label, index))
+            segments.append((start, end))
+        return segments
+
+    mesh_segments = normalize_segments(mesh_boundary_segments_world_mm, "Mesh boundary")
+    cad_segments = []
+    for polyline_index, raw_points in enumerate(cad_boundary_polylines_world_mm):
+        points = [_vec3(point, "CAD boundary point") for point in raw_points]
+        if len(points) < 2:
+            raise ValueError("CAD boundary polyline {} needs at least two points.".format(polyline_index))
+        cad_segments.extend((points[i], points[i+1]) for i in range(len(points)-1)
+                            if _norm(_sub(points[i+1], points[i])) > 1e-12)
+    if not cad_segments:
+        raise ValueError("CAD boundary polylines contain no non-degenerate segments.")
+
+    def directed_max(source, target):
+        maximum = 0.0
+        for start, end in source:
+            for point in _sample_segment(start, end):
+                maximum = max(maximum, min(_point_segment_distance(point, a, b)
+                                           for a, b in target))
+        return maximum
+
+    mesh_to_cad = directed_max(mesh_segments, cad_segments)
+    cad_to_mesh = directed_max(cad_segments, mesh_segments)
+    mesh_length = sum(_norm(_sub(b, a)) for a, b in mesh_segments)
+    cad_length = sum(_norm(_sub(b, a)) for a, b in cad_segments)
+    perimeter_error = 100.0*(mesh_length-cad_length)/cad_length
+    maximum_deviation = max(mesh_to_cad, cad_to_mesh)
+    passed = maximum_deviation <= tolerance
+    return {
+        "boundary_correspondence_status": "within_tolerance" if passed else "mismatch",
+        "boundary_correspondence_passed": passed,
+        "boundary_tolerance_mm": tolerance,
+        "mesh_to_cad_max_sampled_deviation_mm": mesh_to_cad,
+        "cad_to_mesh_max_sampled_deviation_mm": cad_to_mesh,
+        "maximum_sampled_boundary_deviation_mm": maximum_deviation,
+        "mesh_boundary_segment_count": len(mesh_segments),
+        "cad_boundary_segment_count": len(cad_segments),
+        "mesh_boundary_length_mm": mesh_length,
+        "cad_boundary_length_mm": cad_length,
+        "boundary_length_error_percent": perimeter_error,
+        "boundary_method": "symmetric_quarter_point_to_segment_distance",
+        "boundary_correspondence_is_exact_proof": False,
+        "limitations": "Sampled check only; exact B-rep wire topology, loop nesting, orientation, and sub-tolerance defects are not proven."
+    }
+
 def validate_contact_mesh_face_membership(vertices_world_mm, triangles,
                                            contains_point, tolerance_mm=1e-6):
     """Sample mesh vertices, edge interiors and centroids against a trimmed CAD face.
