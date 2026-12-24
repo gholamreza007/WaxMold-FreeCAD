@@ -544,6 +544,175 @@ def summarize_contact_gap_area(gap_samples, maximum_absolute_gap_mm,
     }
 
 
+
+def _clip_scalar_polygon(polygon, threshold, keep_less):
+    """Clip a barycentric 2D polygon by a linearly interpolated scalar bound."""
+    if not polygon:
+        return []
+    result = []
+    previous = polygon[-1]
+    previous_inside = previous[2] <= threshold if keep_less else previous[2] >= threshold
+    for current in polygon:
+        current_inside = current[2] <= threshold if keep_less else current[2] >= threshold
+        if current_inside != previous_inside:
+            denominator = current[2]-previous[2]
+            if abs(denominator) > 1e-30:
+                fraction = (threshold-previous[2])/denominator
+                result.append((
+                    previous[0]+fraction*(current[0]-previous[0]),
+                    previous[1]+fraction*(current[1]-previous[1]),
+                    threshold))
+        if current_inside:
+            result.append(current)
+        previous = current
+        previous_inside = current_inside
+    return result
+
+
+def _barycentric_polygon_fraction(polygon):
+    if len(polygon) < 3:
+        return 0.0
+    area_twice = 0.0
+    for index, point in enumerate(polygon):
+        following = polygon[(index+1) % len(polygon)]
+        area_twice += point[0]*following[1]-following[0]*point[1]
+    return min(1.0, max(0.0, abs(area_twice)))
+
+
+def summarize_contact_gap_interpolated_area(
+        gap_samples, maximum_absolute_gap_mm, maximum_lateral_offset_mm):
+    """Estimate category areas by clipping a piecewise-linear field per triangle.
+
+    Three vertex samples define linear gap and lateral-offset fields on each
+    source triangle. Mid-edge and centroid samples are deliberately excluded
+    from fitting; callers should inspect contact_gap_field_vtk residual checks.
+    Category boundaries are clipped exactly for this chosen linear model, not
+    for the underlying CAD B-rep surfaces.
+    """
+    max_gap = float(maximum_absolute_gap_mm)
+    max_lateral = float(maximum_lateral_offset_mm)
+    if not math.isfinite(max_gap) or max_gap < 0.0:
+        raise ValueError("Maximum absolute gap must be finite and non-negative.")
+    if not math.isfinite(max_lateral) or max_lateral < 0.0:
+        raise ValueError("Maximum lateral offset must be finite and non-negative.")
+    grouped = {}
+    for row_index, sample in enumerate(gap_samples):
+        try:
+            key = (str(sample["source_face"]), int(sample["source_triangle_index"]))
+            local_index = int(sample["sample_index"])
+            gap = float(sample["signed_gap_mm"])
+            lateral = float(sample["lateral_offset_mm"])
+            area = float(sample["source_triangle_area_mm2"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Gap sample {} is invalid: {}".format(row_index, exc))
+        if local_index not in range(7):
+            raise ValueError("Gap sample {} has an invalid local sample index.".format(row_index))
+        if not all(math.isfinite(value) for value in (gap, lateral, area)):
+            raise ValueError("Gap sample {} contains non-finite values.".format(row_index))
+        if lateral < 0.0 or area <= 0.0:
+            raise ValueError("Gap sample {} has invalid lateral offset or area.".format(row_index))
+        records = grouped.setdefault(key, {})
+        if local_index in records:
+            raise ValueError("Duplicate sample index for triangle {}.".format(key))
+        records[local_index] = (gap, lateral, area)
+    if not grouped:
+        raise ValueError("At least one complete seven-sample triangle is required.")
+    categories = ("interference", "excessive_gap", "within_tolerance", "lateral_mismatch")
+    category_areas = dict((name, 0.0) for name in categories)
+    triangle_diagnostics = []
+    total_area = 0.0
+    for key in sorted(grouped):
+        records = grouped[key]
+        if set(records) != set(range(7)):
+            raise ValueError("Triangle {} is missing one or more of its seven samples.".format(key))
+        triangle_area = records[0][2]
+        if any(abs(row[2]-triangle_area) > max(1e-12, triangle_area*1e-9)
+               for row in records.values()):
+            raise ValueError("Triangle {} has inconsistent source areas.".format(key))
+        # Barycentric reference triangle has vertices (0,0), (1,0), (0,1).
+        base = [
+            (0.0, 0.0, records[0][0], records[0][1]),
+            (1.0, 0.0, records[1][0], records[1][1]),
+            (0.0, 1.0, records[2][0], records[2][1])]
+        lateral_polygon = [(row[0], row[1], row[3]) for row in base]
+        non_lateral = _clip_scalar_polygon(lateral_polygon, max_lateral, True)
+        lateral_fraction = 1.0-_barycentric_polygon_fraction(non_lateral)
+        gap_polygon = [(row[0], row[1], row[2]) for row in base]
+        interference_polygon = _clip_scalar_polygon(gap_polygon, -max_gap, True)
+        interference_polygon = _clip_scalar_polygon(
+            [(p[0], p[1], p[2]) for p in interference_polygon],
+            max_gap, True) if False else interference_polygon
+        # Apply lateral acceptance to the gap-classified regions. Both fields
+        # are affine, so each category is a convex polygon after half-plane cuts.
+        interference_polygon = _clip_scalar_polygon(interference_polygon, max_gap, True) if False else interference_polygon
+        # Clip interference to the non-lateral region using the lateral field.
+        def clipped_category(gap_lower=None, gap_upper=None):
+            polygon = [(row[0], row[1], row[2]) for row in base]
+            if gap_lower is not None:
+                polygon = _clip_scalar_polygon(polygon, gap_lower, False)
+            if gap_upper is not None:
+                polygon = _clip_scalar_polygon(polygon, gap_upper, True)
+            # Carry lateral values through clipping by evaluating the affine
+            # lateral field at each resulting barycentric coordinate.
+            lateral_vertices = [row[3] for row in base]
+            def lateral_at(point):
+                return (lateral_vertices[0]*(1.0-point[0]-point[1])+
+                        lateral_vertices[1]*point[0]+lateral_vertices[2]*point[1])
+            tagged = [(p[0], p[1], lateral_at(p)) for p in polygon]
+            tagged = _clip_scalar_polygon(tagged, max_lateral, True)
+            return _barycentric_polygon_fraction(tagged)
+        fractions = {
+            "interference": clipped_category(gap_upper=-max_gap),
+            "excessive_gap": clipped_category(gap_lower=max_gap),
+            "within_tolerance": clipped_category(gap_lower=-max_gap, gap_upper=max_gap),
+            "lateral_mismatch": lateral_fraction
+        }
+        fraction_sum = sum(fractions.values())
+        if abs(fraction_sum-1.0) > 1e-7:
+            raise ValueError(
+                "Interpolated category partition failed for triangle {} (area fraction {}).".format(
+                    key, fraction_sum))
+        for name, fraction in fractions.items():
+            category_areas[name] += triangle_area*fraction
+        total_area += triangle_area
+        # Residual checks at edge midpoints and centroid against the linear field.
+        expected_gap = (
+            0.5*(records[0][0]+records[1][0]),
+            0.5*(records[1][0]+records[2][0]),
+            0.5*(records[2][0]+records[0][0]),
+            (records[0][0]+records[1][0]+records[2][0])/3.0)
+        expected_lateral = (
+            0.5*(records[0][1]+records[1][1]),
+            0.5*(records[1][1]+records[2][1]),
+            0.5*(records[2][1]+records[0][1]),
+            (records[0][1]+records[1][1]+records[2][1])/3.0)
+        gap_residual = max(abs(records[index+3][0]-expected_gap[index])
+                           for index in range(4))
+        lateral_residual = max(abs(records[index+3][1]-expected_lateral[index])
+                               for index in range(4))
+        triangle_diagnostics.append({
+            "source_face": key[0], "source_triangle_index": key[1],
+            "source_triangle_area_mm2": triangle_area,
+            "category_area_fractions": fractions,
+            "maximum_gap_interpolation_residual_mm": gap_residual,
+            "maximum_lateral_interpolation_residual_mm": lateral_residual})
+    return {
+        "classification_interpolated_area_mm2": category_areas,
+        "classification_interpolated_area_percent": {
+            name: 100.0*area/total_area for name, area in category_areas.items()},
+        "total_interpolated_face_area_mm2": total_area,
+        "triangle_count": len(grouped),
+        "triangle_diagnostics": triangle_diagnostics,
+        "area_partition_method": "piecewise_linear_barycentric_half_plane_clipping",
+        "lateral_mismatch_precedence": True,
+        "uses_vertex_samples_only_for_field_fit": True,
+        "midpoint_centroid_samples_used_for_fit": False,
+        "classification_is_exact_for_piecewise_linear_model": True,
+        "classification_is_exact_for_underlying_cad_surfaces": False,
+        "scope": "sum_of_both_directional_face_areas_not_unique_interface_area"
+    }
+
+
 def contact_gap_samples_csv(gap_samples, maximum_absolute_gap_mm,
                             maximum_lateral_offset_mm):
     """Serialize sampled opposing-face gap data as portable UTF-8 CSV text."""
