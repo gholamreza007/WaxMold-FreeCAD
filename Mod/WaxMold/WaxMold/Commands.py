@@ -6776,9 +6776,11 @@ class AnalyzeOpposingContactFacesCommand:
             def tessellate_face(face, placement, current_deflection):
                 vertices, triangles = face.tessellate(current_deflection)
                 local_vertices = [(point.x, point.y, point.z) for point in vertices]
+                def map_local_point(xyz):
+                    mapped = placement.multVec(App.Vector(*xyz))
+                    return (mapped.x, mapped.y, mapped.z)
                 transformed = transform_contact_mesh_vertices(
-                    local_vertices, triangles,
-                    lambda xyz: tuple(placement.multVec(App.Vector(*xyz))))
+                    local_vertices, triangles, map_local_point)
                 return transformed["vertices_world_mm"], transformed["triangles"]
             adaptive_analysis = analyze_opposing_contact_meshes_adaptive(
                 lambda current_deflection: tessellate_face(first_face, first_placement, current_deflection),
