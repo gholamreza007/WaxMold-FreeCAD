@@ -43,7 +43,8 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
 from .slider_contact_mesh import (build_contact_springs_from_triangles,
-                                  validate_contact_mesh_face_membership)
+                                  validate_contact_mesh_face_membership,
+                                  validate_contact_mesh_boundary_correspondence)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6074,6 +6075,23 @@ class AnalyzeFlexiblePreloadedJointCommand:
                     lx, ly, coplanarity_tolerance_mm=max(0.05, mesh_deflection*0.25),
                     reference_surface_area_mm2=float(contact_face.Area),
                     area_relative_tolerance=0.02)
+                cad_boundary_polylines = []
+                for edge in contact_face.Edges:
+                    edge_points = edge.discretize(Deflection=mesh_deflection)
+                    if len(edge_points) >= 2:
+                        cad_boundary_polylines.append(
+                            [(point.x, point.y, point.z) for point in edge_points])
+                boundary_check = validate_contact_mesh_boundary_correspondence(
+                    mesh["boundary_segments_world_mm"], cad_boundary_polylines,
+                    tolerance_mm=max(0.02, mesh_deflection*1.25))
+                if not boundary_check["boundary_correspondence_passed"]:
+                    raise ValueError(
+                        "Triangulated mesh boundary does not match the selected CAD face "
+                        "boundary within tolerance ({:.4f} mm). Maximum sampled deviation: "
+                        "{:.4f} mm.".format(
+                            boundary_check["boundary_tolerance_mm"],
+                            boundary_check["maximum_sampled_boundary_deviation_mm"]))
+
                 contact_pressure, ok = QtGui.QInputDialog.getDouble(
                     None, "WaxMold — CAD contact foundation",
                     "Initial contact preload pressure (MPa):",
@@ -6125,6 +6143,7 @@ class AnalyzeFlexiblePreloadedJointCommand:
                         "triangle_winding_consistent", "area_method")
                 }
                 result["contact_mesh"].update(face_membership)
+                result["contact_mesh"].update(boundary_check)
                 result["contact_mesh"]["tessellation_deflection_mm"] = mesh_deflection
                 result["contact_mesh"]["preload_pressure_mpa"] = contact_pressure
                 result["contact_mesh"]["foundation_stiffness_n_mm3"] = foundation_stiffness
