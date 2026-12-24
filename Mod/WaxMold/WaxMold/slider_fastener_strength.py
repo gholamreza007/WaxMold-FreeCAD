@@ -218,3 +218,24 @@ def assess_bolt_fatigue_miner(cycle_bins, fatigue_strength_ref_mpa,
             "use test data and the governing fastener fatigue design standard for final design."
         ),
     }
+
+
+def create_slider_fastener_fatigue_object(doc, source_obj, result):
+    """Persist a fatigue screening result and retain its fastener-strength source."""
+    import json
+    if doc is None or source_obj is None:
+        raise ValueError("Document and source fastener assessment are required.")
+    obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldFastenerFatigueAssessment")
+    obj.Label = "Slider fastener fatigue assessment"
+    obj.addProperty("App::PropertyLink", "FastenerStrengthAssessment", "WaxMold Fastener Fatigue")
+    obj.FastenerStrengthAssessment = source_obj
+    for name, typ, value in (
+            ("OverallStatus", "App::PropertyString", result["status"]),
+            ("TotalMinerDamage", "App::PropertyFloat", result["total_miner_damage"]),
+            ("CycleBinCount", "App::PropertyInteger", result["cycle_bin_count"]),
+            ("AssessmentJSON", "App::PropertyString", json.dumps(result, sort_keys=True)),
+            ("AssessmentLimitations", "App::PropertyString", result["limitations"])):
+        obj.addProperty(typ, name, "WaxMold Fastener Fatigue")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj
