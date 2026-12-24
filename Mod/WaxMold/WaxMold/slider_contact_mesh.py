@@ -456,6 +456,37 @@ def _nearest_triangle_bvh(point, tree):
             stack.extend(children)
     return best_point, math.sqrt(best_distance_sq), visited_nodes, tested_triangles
 
+def classify_contact_gap_samples(gap_samples, maximum_absolute_gap_mm,
+                                 maximum_lateral_offset_mm):
+    """Group sampled gap records using the analysis tolerances."""
+    max_gap = float(maximum_absolute_gap_mm)
+    max_lateral = float(maximum_lateral_offset_mm)
+    if not math.isfinite(max_gap) or max_gap < 0.0:
+        raise ValueError("Maximum absolute gap must be finite and non-negative.")
+    if not math.isfinite(max_lateral) or max_lateral < 0.0:
+        raise ValueError("Maximum lateral offset must be finite and non-negative.")
+    groups = {"interference": [], "within_tolerance": [],
+              "excessive_gap": [], "lateral_mismatch": []}
+    for index, sample in enumerate(gap_samples):
+        try:
+            gap = float(sample["signed_gap_mm"])
+            lateral = float(sample["lateral_offset_mm"])
+            point = _vec3(sample["source_point_world_mm"], "Gap sample point")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Gap sample {} is malformed: {}".format(index, exc))
+        if not math.isfinite(gap) or not math.isfinite(lateral) or lateral < 0.0:
+            raise ValueError("Gap sample {} contains invalid distances.".format(index))
+        if lateral > max_lateral:
+            category = "lateral_mismatch"
+        elif gap < -max_gap:
+            category = "interference"
+        elif gap > max_gap:
+            category = "excessive_gap"
+        else:
+            category = "within_tolerance"
+        groups[category].append(point)
+    return groups
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
