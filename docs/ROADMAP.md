@@ -320,3 +320,8 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Reports signed normal gap range/mean, gap spread, maximum nearest-surface distance, lateral offset, sample count, and tolerance pass/fail. Negative signed gaps flag sampled interference relative to the supplied reference normal.
 - Input meshes and reference normal are validated; the analyzer explicitly labels its result as a sampled screen, not exact intersection detection or continuous contact mechanics.
 - Current implementation is a callable analysis API; selection/UI integration for choosing and mapping both opposing CAD faces remains pending. Mesh density and nearest-triangle search cost also need practical benchmarking.
+### GUI: opposing CAD contact-face pair
+- Added `WaxMold_AnalyzeOpposingContactFaces`: select exactly two CAD faces, specify/confirm the first-to-second reference normal, tessellation deflection, maximum absolute gap, and maximum lateral offset.
+- The command tessellates both faces, runs the symmetric mesh-pair screen, and reports signed gap min/mean/max, spread, nearest-surface distance, lateral offset, sample count, and pass/review status.
+- A default cap of 2,000 triangles per face bounds the current exhaustive nearest-triangle search. Increase tessellation deflection for larger faces; changing the API limit should be deliberate because work grows approximately with the product of the two triangle counts.
+- The command currently assumes selected subface tessellation coordinates are already in a common world coordinate frame. FreeCAD subobject placement/transform behavior must be confirmed in a live document before using results for engineering release.
