@@ -1299,11 +1299,11 @@ def analyze_opposing_contact_meshes_adaptive(
         if residuals_within_limits and no_flagged_triangles and inter_pass_stable:
             status = "converged"
             break
-        previous_metrics = current_metrics
         if pass_index >= int(maximum_refinement_passes):
             status = ("insufficient_passes_for_comparison" if previous_metrics is None
                       else "maximum_refinement_passes_reached")
             break
+        previous_metrics = current_metrics
         deflection *= factor
 
     return {
