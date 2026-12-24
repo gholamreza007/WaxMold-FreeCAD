@@ -19,6 +19,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            summarize_contact_gap_interpolated_area,
                                            plan_contact_gap_mesh_refinement,
                                            contact_gap_refinement_plan_csv,
+                                           analyze_opposing_contact_meshes_adaptive,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -572,6 +573,67 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                  "maximum_gap_residual_mm": float("nan"),
                  "maximum_lateral_residual_mm": 0.0, "priority_score": 1.0,
                  "recommended_refinement_levels": 1, "reasons": ["bad"]}]})
+
+
+    def test_adaptive_cad_retessellation_converges_after_refinement(self):
+        source_vertices = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]
+        source_triangles = [(0, 1, 2)]
+        calls = []
+        def source_tessellator(deflection):
+            calls.append(("source", deflection))
+            return source_vertices, source_triangles
+        def opposing_tessellator(deflection):
+            calls.append(("opposing", deflection))
+            if deflection > 0.15:
+                return ([(2, 2, 1), (3, 2, 1), (2, 3, 1)], [(0, 1, 2)])
+            return ([(0, 0, 1), (10, 0, 1), (0, 10, 1)], [(0, 1, 2)])
+        result = analyze_opposing_contact_meshes_adaptive(
+            source_tessellator, opposing_tessellator, 0.2, (0, 0, 1),
+            maximum_gap_mm=2.0, maximum_lateral_offset_mm=2.0,
+            gap_residual_tolerance_mm=0.001,
+            lateral_residual_tolerance_mm=0.001,
+            maximum_refinement_passes=2)
+        self.assertTrue(result["converged"])
+        self.assertEqual(result["status"], "converged")
+        self.assertEqual(len(result["history"]), 2)
+        self.assertAlmostEqual(result["history"][0]["tessellation_deflection_mm"], 0.2)
+        self.assertAlmostEqual(result["history"][1]["tessellation_deflection_mm"], 0.1)
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(result["method"],
+                         "iterative_original_cad_face_retessellation_with_residual_screening")
+
+    def test_adaptive_cad_retessellation_reports_iteration_limit(self):
+        vertices = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]
+        triangles = [(0, 1, 2)]
+        source = lambda deflection: (vertices, triangles)
+        target = lambda deflection: ([(2, 2, 1), (3, 2, 1), (2, 3, 1)], triangles)
+        result = analyze_opposing_contact_meshes_adaptive(
+            source, target, 0.2, (0, 0, 1), maximum_gap_mm=2.0,
+            maximum_lateral_offset_mm=2.0, gap_residual_tolerance_mm=0.0,
+            lateral_residual_tolerance_mm=0.0, maximum_refinement_passes=1)
+        self.assertFalse(result["converged"])
+        self.assertEqual(result["status"], "maximum_refinement_passes_reached")
+        self.assertEqual(len(result["history"]), 2)
+
+    def test_adaptive_cad_retessellation_validates_controls_and_callbacks(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        triangles = [(0, 1, 2)]
+        tessellator = lambda deflection: (vertices, triangles)
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes_adaptive(
+                tessellator, tessellator, 0.1, (0, 0, 1),
+                deflection_reduction_factor=1.0)
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes_adaptive(
+                tessellator, tessellator, 0.1, (0, 0, 1),
+                maximum_refinement_passes=9)
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes_adaptive(
+                tessellator, None, 0.1, (0, 0, 1))
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes_adaptive(
+                lambda deflection: (_ for _ in ()).throw(RuntimeError("CAD failure")),
+                tessellator, 0.1, (0, 0, 1))
 
 
 if __name__ == "__main__":
