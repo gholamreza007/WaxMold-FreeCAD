@@ -91,9 +91,9 @@ def assess_bolt_fatigue_history(samples, bolt_index, tensile_stress_area_mm2,
     """Build and assess one bolt fatigue history from ordered force samples.
 
     Each sample is a dict containing bolt_index, axial_force_n, shear_u_n and
-    shear_v_n. Factors are user-supplied fatigue stress concentration factors
-    (Kf axial and Kfs shear); they must come from validated thread/geometry
-    data or an accepted design method, never from these defaults.
+    shear_v_n. An optional per-sample preload_n overrides the base preload.
+    Factors are user-supplied fatigue stress concentration factors (Kf axial
+    and Kfs shear) validated for the actual fastener geometry/material.
     """
     if not isinstance(samples, list) or len(samples) < 2:
         raise ValueError("At least two ordered force-history samples are required.")
@@ -165,3 +165,97 @@ def create_slider_fastener_fatigue_history_object(doc, source_obj, result):
         setattr(obj, name, value)
     doc.recompute()
     return obj
+
+
+def build_bolt_force_histories_from_joint_path(
+        bolt_positions_mm, preload_each_n, bolt_stiffness_each_n_mm,
+        member_stiffness_each_n_mm, load_steps,
+        shear_force_history_n=None, reference_point_mm=(0.0, 0.0),
+        equilibrium_tolerance=1e-9):
+    """Solve each load step with nonlinear contact and return per-bolt histories.
+
+    Each load step is a dict with separating_force_n and optional
+    separating_moment_n_mm=[Mx, My]. Optional shear_force_history_n is a
+    sequence aligned with load_steps; each entry is None (zero shear) or a
+    list of per-bolt [shear_u_n, shear_v_n] pairs. Returned axial_force_n is
+    bolt tension minus original preload, so fatigue assessment adds preload once.
+    Load steps are chronological and must include all extrema; no interpolation.
+    """
+    from .slider_joint_contact import analyze_nonlinear_preloaded_bolt_joint
+
+    if not isinstance(load_steps, list) or len(load_steps) < 2:
+        raise ValueError("At least two chronological joint load steps are required.")
+    count = len(bolt_positions_mm)
+    if count < 3:
+        raise ValueError("At least three bolt positions are required.")
+    if isinstance(preload_each_n, (list, tuple)):
+        if len(preload_each_n) != count:
+            raise ValueError("Preload must contain one value per bolt.")
+        base_preload = [_nonnegative(v, "Bolt preload") for v in preload_each_n]
+    else:
+        base_preload = [_nonnegative(preload_each_n, "Bolt preload")] * count
+    if shear_force_history_n is not None and len(shear_force_history_n) != len(load_steps):
+        raise ValueError("Shear history must have one entry per joint load step.")
+    histories = [[] for _ in range(count)]
+    joint_states = []
+    for step_index, step in enumerate(load_steps):
+        if not isinstance(step, dict):
+            raise ValueError("Load step {} must be a dictionary.".format(step_index + 1))
+        force = _finite(step.get("separating_force_n"), "Separating force")
+        moment = step.get("separating_moment_n_mm", (0.0, 0.0))
+        if len(moment) != 2:
+            raise ValueError("Each separating moment must contain Mx and My.")
+        shear_step = None if shear_force_history_n is None else shear_force_history_n[step_index]
+        if shear_step is None:
+            shear_step = [[0.0, 0.0] for _ in range(count)]
+        if len(shear_step) != count:
+            raise ValueError("Shear step {} must contain one pair per bolt.".format(step_index + 1))
+        result = analyze_nonlinear_preloaded_bolt_joint(
+            bolt_positions_mm, base_preload, bolt_stiffness_each_n_mm,
+            member_stiffness_each_n_mm, force, moment, reference_point_mm,
+            equilibrium_tolerance)
+        records = result["bolt_results"]
+        if len(records) != count:
+            raise ValueError("Joint solver returned an unexpected bolt count.")
+        step_label = str(step.get("label", step_index + 1))
+        for i, record in enumerate(records):
+            shear_pair = shear_step[i]
+            if len(shear_pair) != 2:
+                raise ValueError("Each bolt shear entry must contain [u, v].")
+            shear_u = _finite(shear_pair[0], "Bolt shear U")
+            shear_v = _finite(shear_pair[1], "Bolt shear V")
+            histories[i].append({
+                "bolt_index": i + 1,
+                "axial_force_n": record["bolt_tension_n"] - base_preload[i],
+                "preload_n": base_preload[i],
+                "shear_u_n": shear_u,
+                "shear_v_n": shear_v,
+                "load_step": step_index + 1,
+                "load_step_label": step_label,
+                "member_clamp_n": record["member_clamp_n"],
+                "contact_separated": record["member_clamp_n"] <=
+                    equilibrium_tolerance * max(1.0, base_preload[i])
+            })
+        joint_states.append({
+            "load_step": step_index + 1,
+            "load_step_label": step_label,
+            "status": result["status"],
+            "separated_bolt_indices": list(result["separated_bolt_indices"]),
+            "first_separation_load_factor": result["first_separation_load_factor"],
+            "equilibrium_residual_max": result["equilibrium_residual_max"],
+            "loads": result["loads"]
+        })
+    return {
+        "model": "Sequential nonlinear rigid-plate unilateral-contact joint solver",
+        "bolt_histories": histories,
+        "joint_states": joint_states,
+        "bolt_count": count,
+        "load_step_count": len(load_steps),
+        "limitations": (
+            "The nonlinear solver is rigid-plate normal contact only; no plate bending, prying, "
+            "frictional shear redistribution, bolt bending, local thread stress or time interpolation. "
+            "Shear histories are supplied by the caller and are not generated by this normal-contact "
+            "solver. Chronological load steps must capture all extrema; omitted peaks cause non-conservative "
+            "fatigue estimates. Use flexible/contact FEA and measured load histories for final validation."
+        )
+    }
