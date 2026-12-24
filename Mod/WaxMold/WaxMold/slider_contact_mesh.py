@@ -1190,7 +1190,8 @@ def analyze_opposing_contact_meshes(
 
 def refine_contact_gap_samples_locally(
         gap_samples, refinement_plan, maximum_generated_triangles=20000,
-        maximum_level=4):
+        maximum_level=4, maximum_absolute_gap_mm=0.1,
+        maximum_lateral_offset_mm=0.1):
     """Subdivide flagged source facets and resample against the opposite mesh.
 
     This is local *mesh diagnostic sampling* only. It refines the piecewise
@@ -1201,6 +1202,12 @@ def refine_contact_gap_samples_locally(
         raise ValueError("A refinement-plan dictionary is required.")
     budget = int(maximum_generated_triangles)
     levels = int(maximum_level)
+    gap_limit = float(maximum_absolute_gap_mm)
+    lateral_limit = float(maximum_lateral_offset_mm)
+    if not math.isfinite(gap_limit) or gap_limit < 0.0:
+        raise ValueError("Local refinement gap limit must be finite and non-negative.")
+    if not math.isfinite(lateral_limit) or lateral_limit < 0.0:
+        raise ValueError("Local refinement lateral limit must be finite and non-negative.")
     if (isinstance(maximum_generated_triangles, bool) or
             budget != maximum_generated_triangles or budget < 1):
         raise ValueError("Generated triangle budget must be a positive integer.")
@@ -1304,6 +1311,14 @@ def refine_contact_gap_samples_locally(
                 signed = raw_projection if face == "first" else -raw_projection
                 lateral = _norm(_sub(delta, tuple(raw_projection*normal[i]
                                                   for i in range(3))))
+                if lateral > lateral_limit:
+                    classification = "lateral_mismatch"
+                elif signed < -gap_limit:
+                    classification = "interference"
+                elif signed > gap_limit:
+                    classification = "excessive_gap"
+                else:
+                    classification = "within_tolerance"
                 output.append({
                     "source_face": face,
                     "source_triangle_index": original_index,
@@ -1318,6 +1333,7 @@ def refine_contact_gap_samples_locally(
                     "signed_gap_mm": signed,
                     "nearest_distance_mm": distance,
                     "lateral_offset_mm": lateral,
+                    "classification": classification,
                     "nearest_search_method": "original_opposing_mesh_bvh"
                 })
     return {
@@ -1326,6 +1342,13 @@ def refine_contact_gap_samples_locally(
         "generated_triangle_count": generated_count,
         "maximum_generated_triangles": budget,
         "maximum_level": levels,
+        "classification_counts": {
+            category: sum(1 for row in output if row["classification"] == category)
+            for category in ("interference", "within_tolerance",
+                             "excessive_gap", "lateral_mismatch")
+        },
+        "maximum_absolute_gap_mm": gap_limit,
+        "maximum_lateral_offset_mm": lateral_limit,
         "refined_samples": output,
         "method": "recursive_four_way_subdivision_and_opposing_mesh_bvh",
         "cad_curvature_recovered": False,
@@ -1371,7 +1394,7 @@ def local_contact_gap_refinement_csv(local_refinement):
                 sample["source_face"], int(sample["source_triangle_index"]),
                 int(sample["refined_triangle_index"]), str(sample["refinement_path"]),
                 int(sample["refinement_level"]), int(sample["sample_index"])
-            ] + numeric[:2] + list(source) + list(nearest) + numeric[2:]
+            ] + numeric[:2] + list(source) + list(nearest) + numeric[2:] + [sample["classification"]]
             writer.writerow(["{:.12g}".format(value) if isinstance(value, float)
                              else value for value in row])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
