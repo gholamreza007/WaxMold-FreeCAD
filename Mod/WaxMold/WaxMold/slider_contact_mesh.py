@@ -487,6 +487,61 @@ def classify_contact_gap_samples(gap_samples, maximum_absolute_gap_mm,
         groups[category].append(point)
     return groups
 
+def summarize_contact_gap_area(gap_samples, maximum_absolute_gap_mm,
+                               maximum_lateral_offset_mm):
+    """Return sample-count and triangle-area-weighted gap classifications.
+
+    Each of the seven samples on a source triangle represents one seventh of
+    that triangle's area. Both directions are included, so the reported area
+    is the sum of the two sampled face areas, not a unique interface area.
+    """
+    groups = classify_contact_gap_samples(
+        gap_samples, maximum_absolute_gap_mm, maximum_lateral_offset_mm)
+    category_names = tuple(groups)
+    areas = {name: 0.0 for name in category_names}
+    counts = {name: 0 for name in category_names}
+    weighted_signed_gap = 0.0
+    weighted_absolute_gap = 0.0
+    total_area = 0.0
+    for index, sample in enumerate(gap_samples):
+        try:
+            area = float(sample["source_triangle_area_mm2"])
+            gap = float(sample["signed_gap_mm"])
+            lateral = float(sample["lateral_offset_mm"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Gap sample {} lacks valid area data: {}".format(index, exc))
+        if not math.isfinite(area) or area <= 0.0:
+            raise ValueError("Gap sample {} has a non-positive triangle area.".format(index))
+        weight = area / 7.0
+        if lateral > float(maximum_lateral_offset_mm):
+            category = "lateral_mismatch"
+        elif gap < -float(maximum_absolute_gap_mm):
+            category = "interference"
+        elif gap > float(maximum_absolute_gap_mm):
+            category = "excessive_gap"
+        else:
+            category = "within_tolerance"
+        areas[category] += weight
+        counts[category] += 1
+        total_area += weight
+        weighted_signed_gap += gap * weight
+        weighted_absolute_gap += abs(gap) * weight
+    if total_area <= 0.0:
+        raise ValueError("At least one valid gap sample is required for area statistics.")
+    return {
+        "classification_sample_counts": counts,
+        "classification_sampled_area_mm2": areas,
+        "classification_sampled_area_percent": {
+            key: 100.0 * value / total_area for key, value in areas.items()},
+        "total_sampled_face_area_mm2": total_area,
+        "area_weighted_mean_signed_gap_mm": weighted_signed_gap / total_area,
+        "area_weighted_mean_absolute_gap_mm": weighted_absolute_gap / total_area,
+        "area_weighting_method": "source_triangle_area_divided_equally_among_seven_samples",
+        "area_statistics_are_continuous_surface_proof": False,
+        "area_statistics_scope": "sum_of_both_face_areas_not_unique_interface_area"
+    }
+
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
@@ -533,6 +588,9 @@ def analyze_opposing_contact_meshes(
         visited_total = 0
         tested_total = 0
         for triangle_index, triangle in enumerate(source):
+            triangle_area = 0.5 * _norm(_cross(
+                _sub(triangle[1], triangle[0]),
+                _sub(triangle[2], triangle[0])))
             for sample_index, point in enumerate(triangle_samples(triangle)):
                 closest, distance, visited, tested = _nearest_triangle_bvh(point, tree)
                 visited_total += visited
@@ -544,7 +602,7 @@ def analyze_opposing_contact_meshes(
                 signed_gaps.append(signed)
                 distances.append(distance)
                 lateral_offsets.append(lateral)
-                samples.append({"source_triangle_index": triangle_index, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral})
+                samples.append({"source_triangle_index": triangle_index, "source_triangle_area_mm2": triangle_area, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral})
         return signed_gaps, distances, lateral_offsets, samples, visited_total, tested_total
 
     first_to_second = directed(first, second, True)
@@ -567,12 +625,15 @@ def analyze_opposing_contact_meshes(
     signed_consistent = minimum_gap >= -max_gap
     gap_ok = minimum_gap >= -max_gap and maximum_gap <= max_gap
     lateral_ok = max_lateral_found <= max_lateral
+    area_statistics = summarize_contact_gap_area(
+        sample_records, max_gap, max_lateral)
     return {
         "surface_pair_status": "within_tolerance" if gap_ok and lateral_ok else "mismatch_or_interference",
         "surface_pair_passed": gap_ok and lateral_ok,
         "sample_count": len(gaps),
         "samples_per_triangle": samples_per_triangle,
         "gap_samples": sample_records,
+        "area_statistics": area_statistics,
         "bvh_node_visits": first_to_second[4]+second_to_first[4],
         "bvh_triangle_tests": first_to_second[5]+second_to_first[5],
         "nearest_search_method": "median_split_aabb_bvh",
