@@ -42,7 +42,8 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
                                    create_preloaded_joint_assessment_object)
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
-from .slider_contact_mesh import build_contact_springs_from_triangles
+from .slider_contact_mesh import (build_contact_springs_from_triangles,
+                                  validate_contact_mesh_face_membership)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6052,6 +6053,13 @@ class AnalyzeFlexiblePreloadedJointCommand:
                                for point in mesh_vertices]
                 if not mesh_triangles:
                     raise ValueError("Selected contact face produced no triangles.")
+                face_membership = validate_contact_mesh_face_membership(
+                    [(point.x, point.y, point.z) for point in face_points],
+                    mesh_triangles,
+                    lambda xyz: contact_face.isInside(
+                        App.Vector(xyz[0], xyz[1], xyz[2]),
+                        max(1e-6, mesh_deflection*0.1), True),
+                    tolerance_mm=max(1e-6, mesh_deflection*0.1))
                 projected_n = [(point-center).dot(normal) for point in face_points]
                 face_plane = sum(projected_n)/float(len(projected_n))
                 origin = (center + axis_u*min(us) + axis_v*min(vs) +
@@ -6116,14 +6124,15 @@ class AnalyzeFlexiblePreloadedJointCommand:
                         "maximum_triangle_aspect_ratio", "triangle_winding",
                         "triangle_winding_consistent", "area_method")
                 }
+                result["contact_mesh"].update(face_membership)
                 result["contact_mesh"]["tessellation_deflection_mm"] = mesh_deflection
                 result["contact_mesh"]["preload_pressure_mpa"] = contact_pressure
                 result["contact_mesh"]["foundation_stiffness_n_mm3"] = foundation_stiffness
                 result["contact_mesh"]["selected_face_area_mm2"] = float(contact_face.Area)
                 result["limitations"] += (
                     " CAD contact face mesh is a lumped spring approximation; "
-                    "face transform/mating-surface correspondence requires independent "
-                    "FreeCAD geometry verification.")
+                    "sampled trimmed-face membership is not an exact coverage proof; "
+                    "mating-surface correspondence still requires independent verification.")
             obj = create_flexible_joint_assessment_object(
                 App.ActiveDocument, guide, plate, result)
             report = [
