@@ -44,7 +44,8 @@ from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
 from .slider_contact_mesh import (build_contact_springs_from_triangles,
                                   validate_contact_mesh_face_membership,
-                                  validate_contact_mesh_boundary_correspondence)
+                                  validate_contact_mesh_boundary_correspondence,
+                                  analyze_opposing_contact_meshes)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6707,3 +6708,84 @@ class AssessSliderFastenerFatigueHistoryCommand:
 
 
 Gui.addCommand("WaxMold_AssessSliderFastenerFatigueHistory", AssessSliderFastenerFatigueHistoryCommand())
+
+class AnalyzeOpposingContactFacesCommand:
+    def GetResources(self):
+        return {
+            "MenuText": "Analyze Opposing Contact Faces",
+            "ToolTip": "Compare two selected triangulated CAD faces for sampled gap, interference and lateral mismatch",
+            "Pixmap": os.path.join(_TOOL_ICON_DIR, "shape-validation.svg")
+        }
+
+    def IsActive(self):
+        return App.ActiveDocument is not None
+
+    def Activated(self):
+        try:
+            selected_faces = []
+            for selection_item in Gui.Selection.getSelectionEx():
+                for subobject in selection_item.SubObjects:
+                    if hasattr(subobject, "tessellate") and hasattr(subobject, "Surface"):
+                        selected_faces.append(subobject)
+            if len(selected_faces) != 2:
+                raise ValueError("Select exactly two CAD faces (Ctrl-click both faces).")
+            first_face, second_face = selected_faces
+            def ask(label, default, minimum, maximum, decimals=4):
+                value, accepted = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Opposing contact faces", label,
+                    default, minimum, maximum, decimals)
+                if not accepted:
+                    raise RuntimeError("cancelled")
+                return value
+            default_normal = (0.0, 0.0, 1.0)
+            surface = first_face.Surface
+            if hasattr(surface, "Axis"):
+                axis = surface.Axis
+                if axis.Length > 1e-9:
+                    default_normal = (axis.x/axis.Length, axis.y/axis.Length, axis.z/axis.Length)
+            nx = ask("Reference normal X (first face toward second):", default_normal[0], -1e6, 1e6, 6)
+            ny = ask("Reference normal Y:", default_normal[1], -1e6, 1e6, 6)
+            nz = ask("Reference normal Z:", default_normal[2], -1e6, 1e6, 6)
+            normal_length = math.sqrt(nx*nx+ny*ny+nz*nz)
+            if normal_length <= 1e-9:
+                raise ValueError("Reference normal cannot be zero.")
+            normal = (nx/normal_length, ny/normal_length, nz/normal_length)
+            deflection = ask("Mesh tessellation deflection (mm):", 0.25, 0.001, 100.0, 3)
+            maximum_gap = ask("Maximum absolute normal gap (mm):", 0.1, 0.0, 1e6, 4)
+            maximum_lateral = ask("Maximum lateral nearest-point offset (mm):", 0.1, 0.0, 1e6, 4)
+            first_vertices, first_triangles = first_face.tessellate(deflection)
+            second_vertices, second_triangles = second_face.tessellate(deflection)
+            result = analyze_opposing_contact_meshes(
+                [(p.x, p.y, p.z) for p in first_vertices], first_triangles,
+                [(p.x, p.y, p.z) for p in second_vertices], second_triangles,
+                normal, maximum_gap, maximum_lateral)
+            lines = [
+                "Status: {}".format(result["surface_pair_status"]),
+                "Samples: {} ({} per triangle)".format(
+                    result["sample_count"], result["samples_per_triangle"]),
+                "Signed gap min / mean / max: {:.6f} / {:.6f} / {:.6f} mm".format(
+                    result["minimum_signed_gap_mm"], result["mean_signed_gap_mm"],
+                    result["maximum_signed_gap_mm"]),
+                "Gap spread: {:.6f} mm".format(result["signed_gap_spread_mm"]),
+                "Maximum nearest-surface distance: {:.6f} mm".format(
+                    result["maximum_nearest_surface_distance_mm"]),
+                "Maximum lateral offset: {:.6f} mm".format(
+                    result["maximum_lateral_offset_mm"]),
+                "Tessellation deflection: {:.4f} mm".format(deflection),
+                "Reference normal: ({:.5f}, {:.5f}, {:.5f})".format(*normal),
+                "Sampled screening only — not exact intersection or contact FEA.",
+                result["limitations"]
+            ]
+            message = "\n".join(lines)
+            if result["surface_pair_passed"]:
+                QtGui.QMessageBox.information(None, "WaxMold — Contact surface pair", message)
+            else:
+                QtGui.QMessageBox.warning(None, "WaxMold — Contact surface pair", message)
+        except RuntimeError as exc:
+            if str(exc) != "cancelled":
+                QtGui.QMessageBox.warning(None, "WaxMold — Contact surface pair", str(exc))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Contact surface pair", str(exc))
+
+
+Gui.addCommand("WaxMold_AnalyzeOpposingContactFaces", AnalyzeOpposingContactFacesCommand())
