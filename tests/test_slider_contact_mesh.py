@@ -8,7 +8,9 @@ MODULE_DIR = os.path.abspath(os.path.join(
 if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
-from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,\n                                           analyze_flexible_joint_with_contact_mesh)\nfrom WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
+from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
+                                           analyze_flexible_joint_with_contact_mesh)
+from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
 
 class ContactSurfaceMeshTests(unittest.TestCase):
