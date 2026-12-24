@@ -547,12 +547,6 @@ def summarize_contact_gap_area(gap_samples, maximum_absolute_gap_mm,
 def contact_gap_samples_csv(gap_samples, maximum_absolute_gap_mm,
                             maximum_lateral_offset_mm):
     """Serialize sampled opposing-face gap data as portable UTF-8 CSV text."""
-    categories = classify_contact_gap_samples(
-        gap_samples, maximum_absolute_gap_mm, maximum_lateral_offset_mm)
-    category_by_point = {}
-    # Classification is recomputed by sample identity below to avoid relying
-    # on coordinates as unique keys (coincident samples are legitimate).
-    del categories
     output = io.StringIO(newline="")
     writer = csv.writer(output, lineterminator="\\n")
     writer.writerow([
