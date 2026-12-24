@@ -41,7 +41,7 @@ from WaxMold.compensation import compensation_factors, required_tool_dimension
 from WaxMold.cores import validate_core_spec, add_core_plan_object
 from WaxMold.core_geometry import (create_planar_face_core, analyze_swept_envelope,
                                    create_slider_guide_rods, create_slider_rear_retainer_plate, create_slider_carriage_plate,
-                                   create_slider_guide_bushings, create_slider_guide_assembly, create_slider_stop_collars,
+                                   create_slider_guide_bushings, create_slider_guide_assembly, analyze_slider_guide_assembly_integrity, create_slider_stop_collars,
                                    create_split_slider_stop_collars,
                                    create_core_mount_carriage,
                                    create_core_mount_flange,
@@ -446,6 +446,12 @@ try:
           slider_assembly.FixedFrame == slider_assembly_parts["fixed_group"] and
           slider_assembly.MotionAnalysisReport == slider_assembly_parts["motion_report"] and
           slider_assembly.MotionAnalysisStatus == slider_assembly_parts["motion_report"].AnalysisStatus and
+          slider_assembly.IntegrityReport == slider_assembly_parts["integrity_report"] and
+          slider_assembly.IntegrityStatus == "geometry-links-valid-mechanical-design-incomplete" and
+          slider_assembly_parts["integrity_report"].GeometryErrorCount == 0 and
+          slider_assembly_parts["integrity_report"].UnresolvedInterfaceCount >= 3 and
+          "Core insert-to-carriage attachment is not designed or modeled" in
+              slider_assembly_parts["integrity_report"].UnresolvedInterfaces and
           slider_assembly_parts["motion_report"].MovingShapeCount >= 3 and
           slider_assembly_parts["motion_report"].FixedShapeCount >= 3 and
           slider_assembly_parts["motion_report"].StrokeLength.Value > 0 and
