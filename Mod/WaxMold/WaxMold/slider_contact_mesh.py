@@ -1209,6 +1209,7 @@ def refine_contact_gap_samples_locally(
         raise ValueError("Maximum local refinement level must be from 1 to 8.")
 
     grouped = {}
+    normals = {}
     for sample in gap_samples:
         face = sample.get("source_face")
         index = sample.get("source_triangle_index")
@@ -1226,6 +1227,13 @@ def refine_contact_gap_samples_locally(
             raise ValueError("Local refinement contains duplicate source samples.")
         grouped[key][int(local)] = _vec3(
             sample["source_point_world_mm"], "Local refinement source point")
+        normal = _vec3(sample.get("reference_normal_world_mm"),
+                       "Local refinement reference normal")
+        if abs(_norm(normal)-1.0) > 1e-6:
+            raise ValueError("Local refinement reference normal must be a unit vector.")
+        if key in normals and _norm(_sub(normal, normals[key])) > 1e-9:
+            raise ValueError("Reference normal changes within a source triangle.")
+        normals[key] = normal
 
     source_triangles = {"first": {}, "second": {}}
     for (face, index), values in grouped.items():
@@ -1279,11 +1287,8 @@ def refine_contact_gap_samples_locally(
     output = []
     for face, original_index, level in requested:
         opposite_face = "second" if face == "first" else "first"
-        target_triangles = [triangle for _, triangle in sorted(
-            source_triangles[opposite_face].items())]
-        target_indices = [index for index, _ in sorted(
-            source_triangles[opposite_face].items())]
         tree = target_meshes[face]
+        normal = normals[(face, original_index)]
         frontier = [(source_triangles[face][original_index], "")]
         for _ in range(level):
             frontier = [(child, path + str(child_index))
@@ -1295,11 +1300,6 @@ def refine_contact_gap_samples_locally(
             for sample_index, point in enumerate(sample_points(triangle)):
                 closest, distance, _, _ = _nearest_triangle_bvh(point, tree)
                 delta = _sub(closest, point)
-                original = next(sample for sample in gap_samples
-                                if sample.get("source_face") == face and
-                                sample.get("source_triangle_index") == original_index)
-                normal = _vec3(original.get("reference_normal_world_mm"),
-                               "reference normal")
                 raw_projection = _dot(delta, normal)
                 signed = raw_projection if face == "first" else -raw_projection
                 lateral = _norm(_sub(delta, tuple(raw_projection*normal[i]
