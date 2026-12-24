@@ -230,3 +230,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added `assess_bolt_fatigue_miner` for user-supplied stress-cycle bins. It applies a tensile-mean Goodman correction, a Basquin S-N relation and linear Miner cumulative damage; optional endurance-limit handling is explicit and only used when the user supplies a justified value.
 - Added a persistent linked FreeCAD fatigue report and GUI command `WaxMold_AssessSliderFastenerFatigue`, registered in Slider Engineering. The command accepts cycle bins as JSON and requests the material S-N inputs and design factor.
 - The cycle history must already represent valid local bolt stress ranges and means. The tool does not generate the history, perform rainflow counting, calculate thread-root stress concentration, or certify fatigue life. Material S-N data and design rules must be validated for the selected fastener, environment and temperature.
+
+## Force-history-based slider fastener fatigue screening
+
+- Added `rainflow_count` with turning-point extraction and full/half-cycle accounting for ordered scalar stress histories.
+- Added `assess_bolt_fatigue_history`: converts ordered per-bolt axial and two-axis shear force samples into a local scalar von-Mises stress history using explicit user-supplied axial `Kf` and shear `Kfs` factors, rainflow-counts the resulting history, then applies the existing Goodman/Basquin/Miner screening.
+- Added a persistent linked report and GUI command `WaxMold_AssessSliderFastenerFatigueHistory` under Slider Engineering. The command accepts ordered sample JSON and requests actual fastener areas, preload, concentration factors and material S-N inputs.
+- Pure-Python tests cover reversal half cycles, flat/repeated samples, force-to-stress conversion, damage handoff, bolt identity and invalid concentration factors.
+- Important limitation: this scalar von-Mises reduction discards tensor direction/phase and is not a multiaxial critical-plane fatigue solution. Sampling must capture the true peaks; `Kf`/`Kfs` and S-N data must be independently validated for the exact thread, material, finish, environment and temperature. No transient FEA, local thread-root field, fretting, corrosion fatigue, preload relaxation or fatigue scatter is certified.
