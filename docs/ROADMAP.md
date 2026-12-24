@@ -351,3 +351,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Opposing-face screening records now identify the source face, source triangle, sample location, nearest opposing point, signed normal projection, Euclidean nearest distance, lateral offset, classification and one-seventh triangle-area attribution.
 - The analysis command offers an optional CSV export after generating the point map. Canceling the file dialog leaves the CAD analysis intact.
 - CSV values use invariant decimal formatting and explicit millimetre column names. Export is a record of the discrete samples, not a continuous field or exact contact solution.
+
+
+### Piecewise-linear VTK contact gap field
+- Added VTK legacy POLYDATA export from the two directional opposing-face meshes. Each source triangle is reconstructed from its three sampled vertex values; signed gap, lateral offset and Euclidean nearest distance are point scalars.
+- Edge-midpoint and centroid samples are not fitted into a higher-order surface. They independently estimate the maximum interpolation residual per triangle, exported as cell data with source triangle area and source-face/triangle identifiers.
+- The GUI export dialog supports VTK surface field or the original detailed CSV sample table.
+- The residual is a finite set of checks, not a mathematical error bound; piecewise-linear values are approximate and nearest-point correspondence may be discontinuous. No exact B-rep contact, continuous pressure solution or FEA is claimed.
