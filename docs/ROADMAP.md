@@ -295,3 +295,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - The result records how many bounding-box candidate pairs were checked. This is a mesh-integrity check, not a proof of exact face-boundary coverage: the CAD face area comparison remains a separate scalar check, and matching area plus no triangle overlap still does not establish exact geometric coincidence with the intended mating face.
 - Added regression tests for overlapping facets with distinct vertex IDs and legitimate adjacent triangles sharing an edge. The pairwise stage can still be expensive for pathological meshes with heavily overlapping bounding boxes; very large production meshes should be benchmarked.
 - The FreeCAD flexible-joint assessment object now persists a compact `contact_mesh` provenance block for CAD-face mode: exact face area, tessellated area/error, deflection, triangle/topology/quality metrics, overlap-candidate count, preload pressure and foundation stiffness. Per-triangle arrays are deliberately not duplicated in the document JSON; the solver's actual contact result arrays remain in the assessment output.
+
+
+### CAD contact mesh winding consistency
+
+- The planar contact mapper now checks the signed projected area of every facet and rejects meshes whose triangles mix clockwise and counter-clockwise winding. A globally reversed but internally consistent tessellation remains valid; winding is reported as provenance.
+- This catches malformed/inconsistently oriented triangle sets before they are converted to contact springs. It does not establish outward-face identity or mating-surface orientation, because the spring formulation uses unsigned area and normal-only compression.
+- Added regression coverage for mixed winding rejection and globally reversed consistent winding.
