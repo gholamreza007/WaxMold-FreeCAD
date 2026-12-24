@@ -1026,6 +1026,50 @@ def plan_contact_gap_mesh_refinement(
         "limitations": "Recommendations only. Re-tessellate original CAD faces at smaller deflection and rerun opposing-face checks. Existing-mesh subdivision cannot recover curvature absent from the input tessellation; residuals are indicators, not guaranteed error bounds."
     }
 
+
+def contact_gap_refinement_plan_csv(refinement_plan):
+    """Serialize a validated refinement plan for CAD re-tessellation tracking."""
+    if not isinstance(refinement_plan, dict):
+        raise ValueError("A refinement plan dictionary is required.")
+    recommendations = refinement_plan.get("recommendations")
+    if not isinstance(recommendations, list):
+        raise ValueError("Refinement plan recommendations must be a list.")
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow([
+        "source_face", "source_triangle_index",
+        "maximum_gap_residual_mm", "maximum_lateral_residual_mm",
+        "priority_score", "recommended_refinement_levels", "reasons"
+    ])
+    seen = set()
+    for item in recommendations:
+        if not isinstance(item, dict) or item.get("source_face") not in ("first", "second"):
+            raise ValueError("Refinement recommendation has an invalid source face.")
+        index = item.get("source_triangle_index")
+        if isinstance(index, bool) or int(index) != index or int(index) < 0:
+            raise ValueError("Refinement recommendation has an invalid triangle index.")
+        key = (item["source_face"], int(index))
+        if key in seen:
+            raise ValueError("Refinement plan contains duplicate triangle recommendations.")
+        seen.add(key)
+        gap = float(item.get("maximum_gap_residual_mm"))
+        lateral = float(item.get("maximum_lateral_residual_mm"))
+        score = float(item.get("priority_score"))
+        levels = item.get("recommended_refinement_levels")
+        reasons = item.get("reasons")
+        if (not all(math.isfinite(value) and value >= 0.0
+                    for value in (gap, lateral, score)) or
+                isinstance(levels, bool) or int(levels) != levels or int(levels) < 1 or
+                not isinstance(reasons, list) or not reasons or
+                any(not isinstance(reason, str) or not reason for reason in reasons)):
+            raise ValueError("Refinement recommendation contains invalid metrics or reasons.")
+        writer.writerow([
+            item["source_face"], int(index), format(gap, ".12g"),
+            format(lateral, ".12g"), format(score, ".12g"),
+            int(levels), ";".join(reasons)
+        ])
+    return output.getvalue()
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
