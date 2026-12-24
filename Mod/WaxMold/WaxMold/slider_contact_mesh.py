@@ -1186,6 +1186,104 @@ def analyze_opposing_contact_meshes(
         "limitations": "Nearest-triangle samples only; no exact surface intersection, continuous gap field, pressure, friction, or contact mechanics. Results depend on mesh density and can miss unsampled local defects."
     }
 
+
+def analyze_opposing_contact_meshes_adaptive(
+        first_face_tessellator, second_face_tessellator, initial_deflection_mm,
+        reference_normal, maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.1,
+        gap_residual_tolerance_mm=0.01, lateral_residual_tolerance_mm=0.01,
+        maximum_refinement_passes=3, deflection_reduction_factor=0.5,
+        maximum_triangles_per_face=2000, maximum_flagged_triangles=10000):
+    """Re-tessellate both CAD faces at progressively finer deflections.
+
+    Tessellator callbacks receive a linear deflection in mm and return
+    (vertices, triangles). This refines the original CAD faces, unlike
+    subdividing an existing planar mesh. The returned residuals remain
+    sampled indicators, not rigorous geometric error bounds.
+    """
+    if not callable(first_face_tessellator) or not callable(second_face_tessellator):
+        raise ValueError("Both CAD face tessellator callbacks are required.")
+    deflection = float(initial_deflection_mm)
+    if not math.isfinite(deflection) or deflection <= 0.0:
+        raise ValueError("Initial tessellation deflection must be finite and positive.")
+    gap_tolerance = float(gap_residual_tolerance_mm)
+    lateral_tolerance = float(lateral_residual_tolerance_mm)
+    if (not math.isfinite(gap_tolerance) or gap_tolerance < 0.0 or
+            not math.isfinite(lateral_tolerance) or lateral_tolerance < 0.0):
+        raise ValueError("Interpolation residual tolerances must be finite and non-negative.")
+    factor = float(deflection_reduction_factor)
+    if not math.isfinite(factor) or not 0.0 < factor < 1.0:
+        raise ValueError("Deflection reduction factor must be strictly between zero and one.")
+    if (isinstance(maximum_refinement_passes, bool) or
+            int(maximum_refinement_passes) != maximum_refinement_passes or
+            int(maximum_refinement_passes) < 0 or int(maximum_refinement_passes) > 8):
+        raise ValueError("Maximum refinement passes must be an integer from zero to eight.")
+    if (isinstance(maximum_flagged_triangles, bool) or
+            int(maximum_flagged_triangles) != maximum_flagged_triangles or
+            int(maximum_flagged_triangles) < 1):
+        raise ValueError("Maximum flagged triangles must be a positive integer.")
+
+    history = []
+    final_result = None
+    final_plan = None
+    for pass_index in range(int(maximum_refinement_passes) + 1):
+        try:
+            first_vertices, first_triangles = first_face_tessellator(deflection)
+            second_vertices, second_triangles = second_face_tessellator(deflection)
+        except Exception as exc:
+            raise ValueError("CAD face tessellation failed at deflection {:.9g} mm: {}".format(
+                deflection, exc))
+        result = analyze_opposing_contact_meshes(
+            first_vertices, first_triangles, second_vertices, second_triangles,
+            reference_normal, maximum_gap_mm, maximum_lateral_offset_mm,
+            maximum_triangles_per_face)
+        stats = result["interpolated_area_statistics"]
+        plan = plan_contact_gap_mesh_refinement(
+            result["gap_samples"], maximum_gap_mm, maximum_lateral_offset_mm,
+            gap_tolerance, lateral_tolerance,
+            maximum_flagged_triangles=maximum_flagged_triangles)
+        gap_residual = float(stats["maximum_gap_interpolation_residual_mm"])
+        lateral_residual = float(stats["maximum_lateral_interpolation_residual_mm"])
+        residuals_within_limits = (gap_residual <= gap_tolerance and
+                                   lateral_residual <= lateral_tolerance)
+        no_flagged_triangles = plan["flagged_triangle_count"] == 0
+        history.append({
+            "pass_index": pass_index,
+            "tessellation_deflection_mm": deflection,
+            "first_triangle_count": len(first_triangles),
+            "second_triangle_count": len(second_triangles),
+            "sample_count": result["sample_count"],
+            "maximum_gap_interpolation_residual_mm": gap_residual,
+            "maximum_lateral_interpolation_residual_mm": lateral_residual,
+            "flagged_triangle_count": plan["flagged_triangle_count"],
+            "residuals_within_limits": residuals_within_limits,
+            "no_flagged_triangles": no_flagged_triangles
+        })
+        final_result, final_plan = result, plan
+        if residuals_within_limits and no_flagged_triangles:
+            status = "converged"
+            break
+        if pass_index >= int(maximum_refinement_passes):
+            status = "maximum_refinement_passes_reached"
+            break
+        deflection *= factor
+
+    return {
+        "status": status,
+        "converged": status == "converged",
+        "initial_deflection_mm": float(initial_deflection_mm),
+        "final_deflection_mm": history[-1]["tessellation_deflection_mm"],
+        "deflection_reduction_factor": factor,
+        "maximum_refinement_passes": int(maximum_refinement_passes),
+        "gap_residual_tolerance_mm": gap_tolerance,
+        "lateral_residual_tolerance_mm": lateral_tolerance,
+        "history": history,
+        "refinement_plan": final_plan,
+        "result": final_result,
+        "method": "iterative_original_cad_face_retessellation_with_residual_screening",
+        "is_exact_geometry_convergence_proof": False,
+        "limitations": "Convergence means only that sampled interpolation residuals and the sampled classification-crossing planner meet configured criteria. Tessellation deflection is not a guaranteed global distance bound; nearest-point correspondence can change discontinuously. CAD placement and face tessellation behavior must be verified in the target FreeCAD runtime."
+    }
+
 def _point_segment_distance(point, start, end):
     direction = _sub(end, start)
     length_sq = _dot(direction, direction)
