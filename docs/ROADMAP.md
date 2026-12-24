@@ -239,3 +239,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added a persistent linked report and GUI command `WaxMold_AssessSliderFastenerFatigueHistory` under Slider Engineering. The command accepts ordered sample JSON and requests actual fastener areas, preload, concentration factors and material S-N inputs.
 - Pure-Python tests cover reversal half cycles, flat/repeated samples, force-to-stress conversion, damage handoff, bolt identity and invalid concentration factors.
 - Important limitation: this scalar von-Mises reduction discards tensor direction/phase and is not a multiaxial critical-plane fatigue solution. Sampling must capture the true peaks; `Kf`/`Kfs` and S-N data must be independently validated for the exact thread, material, finish, environment and temperature. No transient FEA, local thread-root field, fretting, corrosion fatigue, preload relaxation or fatigue scatter is certified.
+
+## Nonlinear joint load-path to bolt fatigue bridge
+
+- Added `build_bolt_force_histories_from_joint_path` in `slider_fastener_fatigue.py`. It evaluates each chronological separating-force/overturning-moment step with the existing unilateral-contact nonlinear preloaded-joint solver.
+- Per-bolt axial fatigue samples are derived from the nonlinear solver's actual bolt tension relative to the initial preload; per-step member clamp and local separation state are retained as metadata.
+- Optional per-step/per-bolt in-plane shear histories can be supplied and are passed through to the fatigue history assessment. The normal-contact solver does not synthesize shear or frictional redistribution.
+- Added tests for per-bolt history generation, fatigue handoff, contact-separation metadata and malformed shear histories.
+- The bridge does not interpolate between load steps. Histories must be chronological and include all extrema; the underlying normal-contact solver remains a rigid-plate model without plate bending, prying, thread-root stress, bolt bending or frictional coupling.
