@@ -375,3 +375,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added a separate CSV export for the ranked triangle list so the plan can be used to target CAD re-tessellation and inspection.
 - Important limitation: this is a refinement recommendation, not a mesh edit. The original CAD faces must be re-tessellated at a smaller deflection and the full opposing-face analysis rerun. Subdividing existing planar facets cannot recover CAD curvature omitted by the original tessellation. Residuals are indicators, not guaranteed error bounds.
 - Regression tests cover uniform fields, nonlinear residuals, classification crossings, priority ranking, incomplete samples, limits, CSV output and malformed/duplicate recommendations.
+
+### Iterative original-CAD contact-face re-tessellation
+- Added an adaptive opposing-face analysis coordinator that calls both original CAD-face tessellators at progressively smaller linear deflections, reruns the symmetric BVH proximity analysis, and reevaluates gap/lateral interpolation residuals and classification-crossing flags after each pass.
+- The run records every deflection, per-face triangle counts, sample count, residual maxima and flagged-triangle count. It stops when both residual limits are met and no sampled triangle remains flagged, or reports that the configured refinement-pass limit was reached.
+- The opposing-contact GUI now exposes this loop and stores its iteration history and final deflection in the persistent contact-map provenance. VTK/CSV exports use the final re-tessellated analysis result.
+- This is genuine re-tessellation of the selected CAD faces, not subdivision of the previous planar mesh. It is still globally uniform per pass rather than locally adaptive: the per-triangle plan ranks where refinement is needed, but the current FreeCAD face tessellation API is rerun for each whole selected face.
+- The convergence status is limited to the configured finite sample/residual criteria. Tessellation deflection is not a guaranteed global distance bound; nearest-point correspondence can change discontinuously. Triangle budgets, FreeCAD face placement, and the live tessellation API still require runtime verification.
+- Regression tests cover convergence after a finer CAD tessellation, exhausted refinement passes, invalid controls, and callback failures.
