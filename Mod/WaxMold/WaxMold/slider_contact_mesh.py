@@ -707,6 +707,10 @@ def summarize_contact_gap_interpolated_area(
         "total_interpolated_face_area_mm2": total_area,
         "triangle_count": len(grouped),
         "triangle_diagnostics": triangle_diagnostics,
+        "maximum_gap_interpolation_residual_mm": max(
+            row["maximum_gap_interpolation_residual_mm"] for row in triangle_diagnostics),
+        "maximum_lateral_interpolation_residual_mm": max(
+            row["maximum_lateral_interpolation_residual_mm"] for row in triangle_diagnostics),
         "area_partition_method": "piecewise_linear_barycentric_half_plane_clipping",
         "lateral_mismatch_precedence": True,
         "uses_vertex_samples_only_for_field_fit": True,
