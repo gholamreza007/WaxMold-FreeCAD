@@ -170,6 +170,7 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(rows[0][0], "source_face")
         self.assertEqual(rows[1][0], "first")
         self.assertAlmostEqual(float(rows[1][14]), 0.2)
+        self.assertEqual(rows[1][17], "excessive_gap")
         with self.assertRaises(ValueError):
             local_contact_gap_refinement_csv({"refined_samples": [{"source_face": "first"}]})
 
