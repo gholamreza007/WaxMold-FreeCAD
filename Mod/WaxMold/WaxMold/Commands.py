@@ -42,7 +42,7 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
                                    create_preloaded_joint_assessment_object)
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
-from .slider_contact_mesh import (build_contact_springs_from_triangles,
+from .slider_contact_mesh import (classify_contact_gap_samples, build_contact_springs_from_triangles,
                                   validate_contact_mesh_face_membership,
                                   validate_contact_mesh_boundary_correspondence,
                                   analyze_opposing_contact_meshes)
@@ -6759,6 +6759,46 @@ class AnalyzeOpposingContactFacesCommand:
                 [(p.x, p.y, p.z) for p in first_vertices], first_triangles,
                 [(p.x, p.y, p.z) for p in second_vertices], second_triangles,
                 normal, maximum_gap, maximum_lateral)
+            sample_groups = classify_contact_gap_samples(
+                result["gap_samples"], maximum_gap, maximum_lateral)
+            doc = App.ActiveDocument
+            review_group = doc.addObject("App::DocumentObjectGroup", "ContactGapMap")
+            review_group.Label = "WaxMold — Contact Gap Map"
+            review_group.addProperty("App::PropertyString", "AnalysisStatus", "WaxMold")
+            review_group.AnalysisStatus = result["surface_pair_status"]
+            review_group.addProperty("App::PropertyString", "AnalysisMetadataJSON", "WaxMold")
+            review_group.AnalysisMetadataJSON = json.dumps({
+                "maximum_absolute_gap_mm": maximum_gap,
+                "maximum_lateral_offset_mm": maximum_lateral,
+                "reference_normal": list(normal),
+                "tessellation_deflection_mm": deflection,
+                "sample_count": result["sample_count"],
+                "classification_counts": {key: len(value) for key, value in sample_groups.items()},
+                "nearest_search_method": result["nearest_search_method"],
+                "surface_pair_is_exact_proof": False
+            }, sort_keys=True)
+            try:
+                import Points
+                styles = {
+                    "interference": ("Interference — red", (0.9, 0.08, 0.08)),
+                    "within_tolerance": ("Within tolerance — green", (0.1, 0.75, 0.2)),
+                    "excessive_gap": ("Excessive gap — amber", (1.0, 0.55, 0.05)),
+                    "lateral_mismatch": ("Lateral mismatch — magenta", (0.75, 0.15, 0.8))
+                }
+                for category, points in sample_groups.items():
+                    if not points:
+                        continue
+                    feature = doc.addObject("Points::Feature", "GapMap_" + category)
+                    feature.Label = "Gap map — {} ({} samples)".format(styles[category][0], len(points))
+                    feature.Points = Points.Points([App.Vector(*point) for point in points])
+                    feature.ViewObject.PointColor = styles[category][1]
+                    feature.ViewObject.PointSize = 7.0
+                    review_group.addObject(feature)
+            except Exception:
+                doc.removeObject(review_group.Name)
+                raise
+            doc.recompute()
+            Gui.activeDocument().activeView().fitAll()
             lines = [
                 "Status: {}".format(result["surface_pair_status"]),
                 "Samples: {} ({} per triangle)".format(
