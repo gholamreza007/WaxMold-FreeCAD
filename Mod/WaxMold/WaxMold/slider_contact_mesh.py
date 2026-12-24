@@ -339,6 +339,148 @@ def analyze_flexible_joint_with_contact_mesh(
     return result
 
 
+
+def _closest_point_on_triangle(point, a, b, c):
+    """Return the closest point on a non-degenerate 3D triangle."""
+    ab, ac, ap = _sub(b, a), _sub(c, a), _sub(point, a)
+    d1, d2 = _dot(ab, ap), _dot(ac, ap)
+    if d1 <= 0.0 and d2 <= 0.0:
+        return a
+    bp = _sub(point, b)
+    d3, d4 = _dot(ab, bp), _dot(ac, bp)
+    if d3 >= 0.0 and d4 <= d3:
+        return b
+    vc = d1*d4-d3*d2
+    if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+        fraction = d1/(d1-d3)
+        return tuple(a[i]+fraction*ab[i] for i in range(3))
+    cp = _sub(point, c)
+    d5, d6 = _dot(ab, cp), _dot(ac, cp)
+    if d6 >= 0.0 and d5 <= d6:
+        return c
+    vb = d5*d2-d1*d6
+    if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+        fraction = d2/(d2-d6)
+        return tuple(a[i]+fraction*ac[i] for i in range(3))
+    va = d3*d6-d5*d4
+    if va <= 0.0 and (d4-d3) >= 0.0 and (d5-d6) >= 0.0:
+        fraction = (d4-d3)/((d4-d3)+(d5-d6))
+        return tuple(b[i]+fraction*(c[i]-b[i]) for i in range(3))
+    denominator = va+vb+vc
+    if abs(denominator) <= 1e-30:
+        raise ValueError("Cannot compute distance to a degenerate triangle.")
+    inverse = 1.0/denominator
+    v_fraction, w_fraction = vb*inverse, vc*inverse
+    return tuple(a[i]+ab[i]*v_fraction+ac[i]*w_fraction for i in range(3))
+
+
+def _validated_mesh_triangles(vertices_world_mm, triangles, label):
+    vertices = [_vec3(point, label + " vertex") for point in vertices_world_mm]
+    if not vertices or not triangles:
+        raise ValueError(label + " mesh must contain vertices and triangles.")
+    result = []
+    for index, triangle in enumerate(triangles):
+        if len(triangle) != 3:
+            raise ValueError("{} triangle {} must have three indices.".format(label, index))
+        ids = []
+        for raw in triangle:
+            if isinstance(raw, bool):
+                raise ValueError("{} triangle {} has an invalid index.".format(label, index))
+            try:
+                converted = int(raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("{} triangle {} has an invalid index.".format(label, index))
+            if converted != raw or converted < 0 or converted >= len(vertices):
+                raise ValueError("{} triangle {} has an invalid index.".format(label, index))
+            ids.append(converted)
+        if len(set(ids)) != 3:
+            raise ValueError("{} triangle {} repeats a vertex.".format(label, index))
+        points = tuple(vertices[item] for item in ids)
+        if _norm(_cross(_sub(points[1], points[0]), _sub(points[2], points[0]))) <= 1e-12:
+            raise ValueError("{} triangle {} is degenerate.".format(label, index))
+        result.append(points)
+    return result
+
+
+def analyze_opposing_contact_meshes(
+        first_vertices_world_mm, first_triangles, second_vertices_world_mm,
+        second_triangles, reference_normal, maximum_gap_mm=0.1,
+        maximum_lateral_offset_mm=0.1):
+    """Screen two triangulated contact faces using symmetric nearest-triangle samples.
+
+    Reports signed normal gap and tangential nearest-point offset in both
+    directions. This is a sampled proximity screen, not continuous contact FEA
+    or proof that the surfaces are globally paired without unsampled defects.
+    """
+    normal = _vec3(reference_normal, "Reference normal")
+    normal_length = _norm(normal)
+    if abs(normal_length-1.0) > 1e-6:
+        raise ValueError("Reference normal must be a unit vector.")
+    max_gap = float(maximum_gap_mm)
+    max_lateral = float(maximum_lateral_offset_mm)
+    if not math.isfinite(max_gap) or max_gap < 0.0:
+        raise ValueError("Maximum gap must be finite and non-negative.")
+    if not math.isfinite(max_lateral) or max_lateral < 0.0:
+        raise ValueError("Maximum lateral offset must be finite and non-negative.")
+    first = _validated_mesh_triangles(first_vertices_world_mm, first_triangles, "First")
+    second = _validated_mesh_triangles(second_vertices_world_mm, second_triangles, "Second")
+    samples_per_triangle = 7
+
+    def triangle_samples(triangle):
+        a, b, c = triangle
+        return [a, b, c,
+                tuple((a[i]+b[i])*0.5 for i in range(3)),
+                tuple((b[i]+c[i])*0.5 for i in range(3)),
+                tuple((c[i]+a[i])*0.5 for i in range(3)),
+                tuple((a[i]+b[i]+c[i])/3.0 for i in range(3))]
+
+    def directed(source, target, source_is_first):
+        signed_gaps, distances, lateral_offsets = [], [], []
+        for triangle in source:
+            for point in triangle_samples(triangle):
+                closest = min((_closest_point_on_triangle(point, *candidate)
+                               for candidate in target),
+                              key=lambda candidate: _norm(_sub(point, candidate)))
+                delta = _sub(closest, point)
+                signed = _dot(delta, normal)
+                if not source_is_first:
+                    signed = -signed
+                lateral = _norm(_sub(delta, tuple(signed*normal[i] for i in range(3))))
+                signed_gaps.append(signed)
+                distances.append(_norm(delta))
+                lateral_offsets.append(lateral)
+        return signed_gaps, distances, lateral_offsets
+
+    first_to_second = directed(first, second, True)
+    second_to_first = directed(second, first, False)
+    gaps = first_to_second[0] + second_to_first[0]
+    distances = first_to_second[1] + second_to_first[1]
+    lateral = first_to_second[2] + second_to_first[2]
+    minimum_gap, maximum_gap = min(gaps), max(gaps)
+    max_distance, max_lateral_found = max(distances), max(lateral)
+    gap_spread = maximum_gap-minimum_gap
+    signed_consistent = minimum_gap >= -max_gap
+    gap_ok = minimum_gap >= -max_gap and maximum_gap <= max_gap
+    lateral_ok = max_lateral_found <= max_lateral
+    return {
+        "surface_pair_status": "within_tolerance" if gap_ok and lateral_ok else "mismatch_or_interference",
+        "surface_pair_passed": gap_ok and lateral_ok,
+        "sample_count": len(gaps),
+        "samples_per_triangle": samples_per_triangle,
+        "minimum_signed_gap_mm": minimum_gap,
+        "maximum_signed_gap_mm": maximum_gap,
+        "mean_signed_gap_mm": sum(gaps)/len(gaps),
+        "signed_gap_spread_mm": gap_spread,
+        "maximum_nearest_surface_distance_mm": max_distance,
+        "maximum_lateral_offset_mm": max_lateral_found,
+        "maximum_allowed_absolute_gap_mm": max_gap,
+        "maximum_allowed_lateral_offset_mm": max_lateral,
+        "signed_gap_consistent_with_reference_normal": signed_consistent,
+        "surface_pair_method": "symmetric_vertex_edge_midpoint_centroid_nearest_triangle_sampling",
+        "surface_pair_is_exact_proof": False,
+        "limitations": "Nearest-triangle samples only; no exact surface intersection, continuous gap field, pressure, friction, or contact mechanics. Results depend on mesh density and can miss unsampled local defects."
+    }
+
 def _point_segment_distance(point, start, end):
     direction = _sub(end, start)
     length_sq = _dot(direction, direction)
