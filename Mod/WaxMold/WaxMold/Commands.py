@@ -6865,7 +6865,11 @@ class AnalyzeOpposingContactFacesCommand:
                 "classification_counts": {key: len(value) for key, value in sample_groups.items()},
                 "area_statistics": area_statistics,
                 "refinement_plan": refinement_plan,
-                "local_mesh_diagnostic_refinement": local_refinement,
+                "local_mesh_diagnostic_refinement": (
+                    None if local_refinement is None else {
+                        key: value for key, value in local_refinement.items()
+                        if key != "refined_samples"
+                    }),
                 "adaptive_retessellation": {key: value for key, value in adaptive_analysis.items() if key not in ("result", "refinement_plan")},
                 "nearest_search_method": result["nearest_search_method"],
                 "surface_pair_is_exact_proof": False
