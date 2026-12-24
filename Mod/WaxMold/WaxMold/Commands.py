@@ -45,7 +45,8 @@ from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
 from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contact_gap_area, contact_gap_samples_csv, contact_gap_field_vtk, build_contact_springs_from_triangles,
                                   validate_contact_mesh_face_membership,
                                   validate_contact_mesh_boundary_correspondence,
-                                  analyze_opposing_contact_meshes)
+                                  analyze_opposing_contact_meshes,
+                                  plan_contact_gap_mesh_refinement)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6759,6 +6760,17 @@ class AnalyzeOpposingContactFacesCommand:
                 [(p.x, p.y, p.z) for p in first_vertices], first_triangles,
                 [(p.x, p.y, p.z) for p in second_vertices], second_triangles,
                 normal, maximum_gap, maximum_lateral)
+            default_gap_residual = max(0.001, maximum_gap*0.1)
+            default_lateral_residual = max(0.001, maximum_lateral*0.1)
+            gap_residual_tolerance = ask(
+                "Maximum gap interpolation residual for refinement flags (mm):",
+                default_gap_residual, 0.0, 1e6, 5)
+            lateral_residual_tolerance = ask(
+                "Maximum lateral interpolation residual for refinement flags (mm):",
+                default_lateral_residual, 0.0, 1e6, 5)
+            refinement_plan = plan_contact_gap_mesh_refinement(
+                result["gap_samples"], maximum_gap, maximum_lateral,
+                gap_residual_tolerance, lateral_residual_tolerance)
             sample_groups = classify_contact_gap_samples(
                 result["gap_samples"], maximum_gap, maximum_lateral)
             area_statistics = summarize_contact_gap_area(
@@ -6777,6 +6789,7 @@ class AnalyzeOpposingContactFacesCommand:
                 "sample_count": result["sample_count"],
                 "classification_counts": {key: len(value) for key, value in sample_groups.items()},
                 "area_statistics": area_statistics,
+                "refinement_plan": refinement_plan,
                 "nearest_search_method": result["nearest_search_method"],
                 "surface_pair_is_exact_proof": False
             }, sort_keys=True)
@@ -6816,6 +6829,11 @@ class AnalyzeOpposingContactFacesCommand:
                     {key: round(value, 3) for key, value in
                      result["interpolated_area_statistics"]["classification_interpolated_area_percent"].items()}),
                 "Area method: piecewise-linear barycentric clipping (not exact CAD surface classification)",
+                "Refinement plan: {} ({} flagged triangles of {})".format(
+                    refinement_plan["status"], refinement_plan["flagged_triangle_count"],
+                    refinement_plan["triangle_count_analyzed"]),
+                "Refinement residual limits — gap / lateral: {:.6g} / {:.6g} mm".format(
+                    gap_residual_tolerance, lateral_residual_tolerance),
                 "Maximum interpolation residuals — gap / lateral: {:.6g} / {:.6g} mm".format(
                     result["interpolated_area_statistics"]["maximum_gap_interpolation_residual_mm"],
                     result["interpolated_area_statistics"]["maximum_lateral_interpolation_residual_mm"]),
@@ -6834,6 +6852,7 @@ class AnalyzeOpposingContactFacesCommand:
                     result["maximum_lateral_offset_mm"]),
                 "Tessellation deflection: {:.4f} mm".format(deflection),
                 "Reference normal: ({:.5f}, {:.5f}, {:.5f})".format(*normal),
+                "Refinement flags require re-tessellation of original CAD faces; existing mesh is not modified.",
                 "Sampled screening only — not exact intersection or contact FEA.",
                 result["limitations"]
             ]
