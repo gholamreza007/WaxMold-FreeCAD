@@ -142,3 +142,24 @@ def assess_bolt_fatigue_history(samples, bolt_index, tensile_stress_area_mm2,
             "or material scatter is modeled. Kf/Kfs and S-N inputs must be validated for the actual fastener."
         ),
     }
+
+def create_slider_fastener_fatigue_history_object(doc, source_obj, result):
+    """Persist a history-derived fatigue report linked to its strength assessment."""
+    import json
+    if doc is None or source_obj is None:
+        raise ValueError("Document and source fastener assessment are required.")
+    obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldFastenerFatigueHistory")
+    obj.Label = "Slider fastener rainflow fatigue history"
+    obj.addProperty("App::PropertyLink", "FastenerStrengthAssessment", "WaxMold Fastener Fatigue")
+    obj.FastenerStrengthAssessment = source_obj
+    for name, typ, value in (
+            ("OverallStatus", "App::PropertyString", result["status"]),
+            ("BoltIndex", "App::PropertyInteger", result["bolt_index"]),
+            ("CycleCount", "App::PropertyInteger", len(result["rainflow_cycles"])),
+            ("TotalMinerDamage", "App::PropertyFloat", result["fatigue_assessment"]["total_miner_damage"]),
+            ("AssessmentJSON", "App::PropertyString", json.dumps(result, sort_keys=True)),
+            ("AssessmentLimitations", "App::PropertyString", result["limitations"])):
+        obj.addProperty(typ, name, "WaxMold Fastener Fatigue")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj
