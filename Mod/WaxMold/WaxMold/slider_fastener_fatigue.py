@@ -18,6 +18,12 @@ def _positive(value, name):
     return value
 
 
+def _finite(value, name):
+    value = float(value)
+    if not math.isfinite(value):
+        raise ValueError("{} must be finite.".format(name))
+    return value
+
 def _nonnegative(value, name):
     value = float(value)
     if not math.isfinite(value) or value < 0.0:
