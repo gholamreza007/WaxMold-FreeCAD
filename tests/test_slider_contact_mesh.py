@@ -243,6 +243,17 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertLess(percentages["interference"], 100.0)
         self.assertAlmostEqual(sum(percentages.values()), 100.0, places=7)
 
+
+    def test_interpolated_area_rejects_invalid_sample_identity(self):
+        samples = self._synthetic_gap_samples([0.0]*7, [0.0]*7)
+        samples[0]["source_face"] = "unknown"
+        with self.assertRaises(ValueError):
+            summarize_contact_gap_interpolated_area(samples, 0.2, 0.2)
+        samples = self._synthetic_gap_samples([0.0]*7, [0.0]*7)
+        samples[0]["source_triangle_index"] = 1.5
+        with self.assertRaises(ValueError):
+            summarize_contact_gap_interpolated_area(samples, 0.2, 0.2)
+
     def test_interpolated_area_rejects_incomplete_and_invalid_samples(self):
         samples = self._synthetic_gap_samples([0.0]*7, [0.0]*7)
         with self.assertRaises(ValueError):
