@@ -109,3 +109,24 @@ def assess_elastic_bolt_group_strength(
             "thread engagement, shear-plane location, supplier proof data and governing design code."
         ),
     }
+
+
+def create_slider_fastener_strength_object(doc, source_obj, result):
+    """Persist the per-fastener strength screening linked to its bolt-group source."""
+    import json
+    if doc is None or source_obj is None:
+        raise ValueError("Document and source bolt-group assessment are required.")
+    obj = doc.addObject("App::DocumentObjectGroup", "WaxMoldFastenerStrengthAssessment")
+    obj.Label = "Slider fastener strength assessment"
+    obj.addProperty("App::PropertyLink", "BoltGroupAssessment", "WaxMold Fastener Strength")
+    obj.BoltGroupAssessment = source_obj
+    for name, typ, value in (
+            ("OverallStatus", "App::PropertyString", result["status"]),
+            ("BoltCount", "App::PropertyInteger", result["bolt_count"]),
+            ("MaximumProofUtilization", "App::PropertyFloat", result["maximum_proof_utilization"]),
+            ("AssessmentJSON", "App::PropertyString", json.dumps(result, sort_keys=True)),
+            ("AssessmentLimitations", "App::PropertyString", result["limitations"])):
+        obj.addProperty(typ, name, "WaxMold Fastener Strength")
+        setattr(obj, name, value)
+    doc.recompute()
+    return obj
