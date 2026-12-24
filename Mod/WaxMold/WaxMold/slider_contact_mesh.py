@@ -1325,6 +1325,40 @@ def analyze_opposing_contact_meshes_adaptive(
     }
 
 
+def transform_contact_mesh_vertices(vertices, triangles, transform_point):
+    """Apply an explicit CAD object-placement transform to mesh vertices.
+
+    Triangle connectivity is preserved. The caller is responsible for ensuring
+    the input vertices are in object-local coordinates and the transform maps
+    them to the common world coordinate system used by the opposing face.
+    """
+    if not callable(transform_point):
+        raise ValueError("A callable point transform is required.")
+    transformed = []
+    for index, vertex in enumerate(vertices):
+        if len(vertex) != 3:
+            raise ValueError("Mesh vertex {} must contain three coordinates.".format(index))
+        point = tuple(float(value) for value in vertex)
+        if not all(math.isfinite(value) for value in point):
+            raise ValueError("Mesh vertex coordinates must be finite.")
+        try:
+            mapped = transform_point(point)
+            mapped = tuple(float(value) for value in mapped)
+        except Exception as exc:
+            raise ValueError("Mesh vertex transform failed at index {}: {}".format(index, exc))
+        if len(mapped) != 3 or not all(math.isfinite(value) for value in mapped):
+            raise ValueError("Transformed mesh vertices must contain three finite coordinates.")
+        transformed.append(mapped)
+    validated = _validated_mesh_triangles(triangles, len(transformed), "transformed contact mesh")
+    return {
+        "vertices_world_mm": transformed,
+        "triangles": validated,
+        "coordinate_space": "world",
+        "placement_transform_applied": True,
+        "limitations": "Correctness depends on the caller supplying object-local input vertices and applying the object placement exactly once."
+    }
+
+
 def _point_segment_distance(point, start, end):
     direction = _sub(end, start)
     length_sq = _dot(direction, direction)
