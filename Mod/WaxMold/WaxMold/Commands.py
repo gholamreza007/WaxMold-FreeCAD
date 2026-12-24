@@ -42,7 +42,7 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
                                    create_preloaded_joint_assessment_object)
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
-from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contact_gap_area, contact_gap_samples_csv, build_contact_springs_from_triangles,
+from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contact_gap_area, contact_gap_samples_csv, contact_gap_field_vtk, build_contact_springs_from_triangles,
                                   validate_contact_mesh_face_membership,
                                   validate_contact_mesh_boundary_correspondence,
                                   analyze_opposing_contact_meshes)
@@ -6831,20 +6831,38 @@ class AnalyzeOpposingContactFacesCommand:
                 result["limitations"]
             ]
             message = "\n".join(lines)
-            csv_filename, selected_filter = QtGui.QFileDialog.getSaveFileName(
-                None, "WaxMold — Export contact gap samples",
-                "ContactGapSamples.csv", "CSV files (*.csv)")
-            if isinstance(csv_filename, (tuple, list)):
-                csv_filename = csv_filename[0]
-            if csv_filename:
-                if not csv_filename.lower().endswith(".csv"):
-                    csv_filename += ".csv"
-                csv_content = contact_gap_samples_csv(
-                    result["gap_samples"], maximum_gap, maximum_lateral)
-                with open(csv_filename, "w", encoding="utf-8", newline="") as csv_file:
-                    csv_file.write(csv_content)
-                lines.append("CSV sample data exported: {}".format(csv_filename))
-                message = "\n".join(lines)
+            export_filename, selected_filter = QtGui.QFileDialog.getSaveFileName(
+                None, "WaxMold — Export contact gap field or samples",
+                "ContactGapField.vtk",
+                "VTK surface field (*.vtk);;CSV samples (*.csv)")
+            if isinstance(export_filename, (tuple, list)):
+                export_filename = export_filename[0]
+            if export_filename:
+                if export_filename.lower().endswith(".vtk") or "VTK" in str(selected_filter):
+                    if not export_filename.lower().endswith(".vtk"):
+                        export_filename += ".vtk"
+                    field = contact_gap_field_vtk(result["gap_samples"])
+                    with open(export_filename, "w", encoding="utf-8", newline="") as field_file:
+                        field_file.write(field["vtk_text"])
+                    lines.extend([
+                        "VTK field exported: {}".format(export_filename),
+                        "Field triangles / points: {} / {}".format(
+                            field["triangle_count"], field["point_count"]),
+                        "Maximum gap interpolation residual: {:.6g} mm".format(
+                            field["maximum_gap_interpolation_residual_mm"]),
+                        "Maximum lateral interpolation residual: {:.6g} mm".format(
+                            field["maximum_lateral_interpolation_residual_mm"]),
+                        "Piecewise-linear approximation; residual checks are not guaranteed error bounds."
+                    ])
+                else:
+                    if not export_filename.lower().endswith(".csv"):
+                        export_filename += ".csv"
+                    csv_content = contact_gap_samples_csv(
+                        result["gap_samples"], maximum_gap, maximum_lateral)
+                    with open(export_filename, "w", encoding="utf-8", newline="") as csv_file:
+                        csv_file.write(csv_content)
+                    lines.append("CSV sample data exported: {}".format(export_filename))
+                message = "\\n".join(lines)
             if result["surface_pair_passed"]:
                 QtGui.QMessageBox.information(None, "WaxMold — Contact surface pair", message)
             else:
