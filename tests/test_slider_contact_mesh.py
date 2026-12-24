@@ -14,6 +14,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            analyze_opposing_contact_meshes,
                                            classify_contact_gap_samples,
                                            summarize_contact_gap_area,
+                                           contact_gap_samples_csv,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -164,12 +165,31 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(
             result["area_statistics"]["total_sampled_face_area_mm2"], 200.0)
         self.assertAlmostEqual(
-            result["area_statistics"]["classification_sampled_area_percent"]["excessive_gap"], 100.0)
+            result["area_statistics"]["classification_sampled_area_percent"]["within_tolerance"], 100.0)
         self.assertIn("source_point_world_mm", result["minimum_gap_sample"])
         for sample in result["gap_samples"]:
             self.assertAlmostEqual(sample["signed_gap_mm"], 0.2)
             self.assertEqual(len(sample["source_point_world_mm"]), 3)
             self.assertEqual(len(sample["nearest_point_world_mm"]), 3)
+
+    def test_gap_samples_csv_contains_reproducible_numeric_rows_and_categories(self):
+        import csv
+        import io
+        result = analyze_opposing_contact_meshes(
+            [(0, 0, 0), (2, 0, 0), (0, 2, 0)], [(0, 1, 2)],
+            [(0, 0, 0.2), (2, 0, 0.2), (0, 2, 0.2)], [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.01)
+        content = contact_gap_samples_csv(result["gap_samples"], 0.1, 0.01)
+        rows = list(csv.DictReader(io.StringIO(content)))
+        self.assertEqual(len(rows), result["sample_count"])
+        self.assertEqual({row["source_face"] for row in rows}, {"first", "second"})
+        self.assertTrue(all(row["classification"] == "excessive_gap" for row in rows))
+        self.assertAlmostEqual(float(rows[0]["sample_area_attribution_mm2"]), 2.0/7.0)
+        self.assertEqual(rows[0]["source_x_mm"], "0")
+
+    def test_gap_samples_csv_rejects_malformed_records(self):
+        with self.assertRaises(ValueError):
+            contact_gap_samples_csv([{"source_triangle_area_mm2": -1}], 0.1, 0.1)
 
     def test_bvh_nearest_triangle_matches_brute_force_on_separated_triangles(self):
         from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _nearest_triangle_bvh, _closest_point_on_triangle, _norm, _sub)
