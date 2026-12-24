@@ -6086,9 +6086,14 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 }
                 contact_description = (
                     "CAD triangulated face: {} triangles; total area {:.3f} mm²; "
-                    "deflection {:.3f} mm; preload {:.6g} MPa; stiffness {:.6g} N/mm³".format(
+                    "boundary edges {}; components {}; max aspect ratio {:.3f}; "
+                    "deflection {:.3f} mm; preload {:.6g} MPa; stiffness {:.6g} N/mm³{}".format(
                         mesh["triangle_count"], mesh["total_contact_area_mm2"],
-                        mesh_deflection, contact_pressure, foundation_stiffness))
+                        mesh["boundary_edge_count"], mesh["connected_component_count"],
+                        mesh["maximum_triangle_aspect_ratio"], mesh_deflection,
+                        contact_pressure, foundation_stiffness,
+                        " — WARNING: disconnected contact islands" 
+                        if mesh["connected_component_count"] > 1 else ""))
             result = analyze_flexible_preloaded_joint(
                 values[0], values[1], values[2], values[3], values[4],
                 values[5], values[6], values[7], bolt_positions,
