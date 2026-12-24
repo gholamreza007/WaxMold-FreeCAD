@@ -6103,6 +6103,26 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 values[5], values[6], values[7], bolt_positions,
                 values[12], values[13], values[14], values[8], values[9],
                 terms_x, terms_y, grid, **contact_options)
+            if contact_mode == "Triangulated CAD contact face":
+                # Persist mesh provenance/quality without duplicating the full
+                # per-triangle solver arrays in the document's JSON report.
+                result["contact_mesh"] = {
+                    key: mesh[key] for key in (
+                        "triangle_count", "total_contact_area_mm2",
+                        "reference_surface_area_mm2", "area_error_percent",
+                        "boundary_edge_count", "overlap_candidate_pairs_checked",
+                        "boundary_status", "connected_component_count",
+                        "minimum_triangle_area_mm2", "maximum_triangle_area_mm2",
+                        "maximum_triangle_aspect_ratio", "area_method")
+                }
+                result["contact_mesh"]["tessellation_deflection_mm"] = mesh_deflection
+                result["contact_mesh"]["preload_pressure_mpa"] = contact_pressure
+                result["contact_mesh"]["foundation_stiffness_n_mm3"] = foundation_stiffness
+                result["contact_mesh"]["selected_face_area_mm2"] = float(contact_face.Area)
+                result["limitations"] += (
+                    " CAD contact face mesh is a lumped spring approximation; "
+                    "face transform/mating-surface correspondence requires independent "
+                    "FreeCAD geometry verification.")
             obj = create_flexible_joint_assessment_object(
                 App.ActiveDocument, guide, plate, result)
             report = [
