@@ -578,6 +578,8 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
         retainer = create_slider_rear_retainer_plate(
             doc, guide_group, values[11], values[12], values[13])
         alignment_report = analyze_slider_guide_alignment(doc, guide_group)
+        bushing_fit_report = analyze_slider_guide_bushing_fit(
+            doc, carriage, bushing_group)
         assembly = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderGuideAssembly")
         assembly.Label = "Slider guide assembly — {}".format(core_obj.Label)
         for prop, typ, value in (
@@ -587,6 +589,8 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
             ("BushingSet", "App::PropertyLink", bushing_group),
             ("RearRetainer", "App::PropertyLink", retainer),
             ("GuideAlignmentReport", "App::PropertyLink", alignment_report),
+            ("BushingFitReport", "App::PropertyLink", bushing_fit_report),
+            ("BushingFitStatus", "App::PropertyString", bushing_fit_report.AnalysisStatus),
             ("GuideAlignmentStatus", "App::PropertyString", alignment_report.AnalysisStatus),
             ("GuideRodCount", "App::PropertyInteger", len(rods)),
             ("BushingCount", "App::PropertyInteger", len(bushings)),
@@ -595,13 +599,15 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
         ):
             assembly.addProperty(typ, prop, "WaxMold")
             setattr(assembly, prop, value)
-        for child in (guide_group, carriage, bushing_group, retainer, alignment_report):
+        for child in (guide_group, carriage, bushing_group, retainer,
+                      alignment_report, bushing_fit_report):
             assembly.addObject(child)
         doc.recompute()
         return assembly, {"guide_layout": guide_group, "guide_rods": rods,
                           "carriage": carriage, "bushing_set": bushing_group,
                           "bushings": bushings, "rear_retainer": retainer,
-                          "alignment_report": alignment_report}
+                          "alignment_report": alignment_report,
+                          "bushing_fit_report": bushing_fit_report}
     except Exception:
         for obj in list(doc.Objects):
             if obj.Name not in before:
@@ -1773,6 +1779,145 @@ def analyze_slider_guide_alignment(doc, guide_group,
     return result
 
 
+
+
+
+def analyze_slider_guide_bushing_fit(doc, carriage_obj, bushing_group,
+                                     angular_tolerance_degrees=0.1,
+                                     concentricity_tolerance=0.05,
+                                     dimension_tolerance=1e-4):
+    """Measure bushing-to-rod and bushing-to-carriage fits from B-rep cylinders.
+
+    This is a geometric fit-consistency check, not a tribology, load, thermal
+    or operating-clearance qualification.
+    """
+    if carriage_obj is None or not hasattr(carriage_obj, "GuideLayout"):
+        raise ValueError("A generated slider carriage plate is required.")
+    if bushing_group is None or getattr(bushing_group, "CarriagePlate", None) != carriage_obj:
+        raise ValueError("Select the bushing set linked to the supplied carriage plate.")
+    layout = carriage_obj.GuideLayout
+    if layout is None or getattr(bushing_group, "GuideLayout", None) != layout:
+        raise ValueError("Carriage and bushing set must share one guide layout.")
+    rods = [obj for obj in getattr(layout, "Group", [])
+            if getattr(obj, "ComponentRole", "") == "guide-rod"]
+    bushings = [obj for obj in getattr(bushing_group, "Group", [])
+                if getattr(obj, "ComponentRole", "") == "guide-bushing"]
+    if len(rods) != 2 or len(bushings) != 2:
+        raise ValueError("Exactly two guide rods and two guide bushings are required.")
+    angular_tol, concentricity_tol, dimension_tol = map(float,
+        (angular_tolerance_degrees, concentricity_tolerance, dimension_tolerance))
+    if not all(math.isfinite(value) and value >= 0.0 for value in
+               (angular_tol, concentricity_tol, dimension_tol)):
+        raise ValueError("Fit-analysis tolerances must be finite and non-negative.")
+    def cylinders(shape, expected_radius=None, radius_tolerance=None):
+        found = []
+        for face in shape.Faces:
+            surface = face.Surface
+            if not (hasattr(surface, "Radius") and hasattr(surface, "Axis") and
+                    hasattr(surface, "Center")):
+                continue
+            radius = float(surface.Radius)
+            if expected_radius is not None and abs(radius - expected_radius) > radius_tolerance:
+                continue
+            found.append({"radius": radius, "axis": normalized(surface.Axis),
+                          "point": surface.Center, "area": float(face.Area)})
+        return found
+    def line_distance(first, second):
+        cross = first["axis"].cross(second["axis"])
+        delta = second["point"] - first["point"]
+        if cross.Length <= 1e-9:
+            return delta.cross(first["axis"]).Length
+        return abs(delta.dot(cross)) / cross.Length
+    def angle(first, second):
+        dot = max(-1.0, min(1.0, abs(first["axis"].dot(second["axis"]))))
+        return math.degrees(math.acos(dot))
+    rod_cylinders = []
+    for rod in rods:
+        expected = 0.5 * float(rod.GuideDiameter.Value)
+        found = cylinders(rod.Shape, expected, max(dimension_tol, 1e-6))
+        if not found:
+            raise ValueError("{} has no measurable cylindrical guide surface.".format(rod.Label))
+        rod_cylinders.append(max(found, key=lambda item: item["area"]))
+    bore_radius = 0.5 * float(carriage_obj.BoreDiameter.Value)
+    bore_cylinders = cylinders(carriage_obj.Shape, bore_radius, max(dimension_tol, 1e-6))
+    if len(bore_cylinders) < 2:
+        raise ValueError("Carriage B-rep does not expose both nominal cylindrical guide bores.")
+    bore_cylinders = sorted(bore_cylinders, key=lambda item: item["area"], reverse=True)[:2]
+    report, errors = [], []
+    used_rods, used_bores = set(), set()
+    max_angle = 0.0
+    max_concentricity = 0.0
+    measured_inner, measured_outer = [], []
+    for index, bushing in enumerate(bushings, 1):
+        surfaces = cylinders(bushing.Shape)
+        if len(surfaces) < 2:
+            errors.append("{}: inner/outer cylindrical surfaces could not both be measured".format(bushing.Label))
+            continue
+        inner = min(surfaces, key=lambda item: item["radius"])
+        outer = max(surfaces, key=lambda item: item["radius"])
+        rod_options = [(line_distance(inner, rod), i, rod)
+                       for i, rod in enumerate(rod_cylinders) if i not in used_rods]
+        bore_options = [(line_distance(outer, bore), i, bore)
+                        for i, bore in enumerate(bore_cylinders) if i not in used_bores]
+        if not rod_options or not bore_options:
+            errors.append("{}: no unique matching rod/bore remains".format(bushing.Label))
+            continue
+        rod_error, rod_index, rod = min(rod_options, key=lambda item: item[0])
+        bore_error, bore_index, bore = min(bore_options, key=lambda item: item[0])
+        used_rods.add(rod_index)
+        used_bores.add(bore_index)
+        rod_angle = angle(inner, rod)
+        bore_angle = angle(outer, bore)
+        inner_clearance = inner["radius"] - rod["radius"]
+        outer_clearance = bore["radius"] - outer["radius"]
+        max_angle = max(max_angle, rod_angle, bore_angle)
+        max_concentricity = max(max_concentricity, rod_error, bore_error)
+        measured_inner.append(inner_clearance)
+        measured_outer.append(outer_clearance)
+        if rod_angle > angular_tol or bore_angle > angular_tol:
+            errors.append("{}: axis angular mismatch (rod {:.6f} deg, bore {:.6f} deg)".format(
+                bushing.Label, rod_angle, bore_angle))
+        if rod_error > concentricity_tol or bore_error > concentricity_tol:
+            errors.append("{}: concentricity mismatch (rod {:.6f} mm, bore {:.6f} mm)".format(
+                bushing.Label, rod_error, bore_error))
+        if abs(inner_clearance - float(bushing_group.InnerRadialClearance.Value)) > dimension_tol:
+            errors.append("{}: measured inner radial clearance differs from stored design value".format(bushing.Label))
+        if abs(outer_clearance - float(bushing_group.OuterRadialClearance.Value)) > dimension_tol:
+            errors.append("{}: measured outer radial clearance differs from stored design value".format(bushing.Label))
+        if inner_clearance < -dimension_tol or outer_clearance < -dimension_tol:
+            errors.append("{}: negative radial clearance indicates geometric interference".format(bushing.Label))
+        report.append(
+            "{}: rod axis error={:.6f} deg, rod concentricity={:.6f} mm, "
+            "inner clearance={:.6f} mm; bore axis error={:.6f} deg, "
+            "bore concentricity={:.6f} mm, outer clearance={:.6f} mm".format(
+                bushing.Label, rod_angle, rod_error, inner_clearance,
+                bore_angle, bore_error, outer_clearance))
+    if len(used_rods) != 2 or len(used_bores) != 2:
+        errors.append("Not all rods and carriage bores were uniquely paired with bushings.")
+    status = "fit-within-configured-tolerances" if not errors else "fit-geometry-mismatch"
+    result = doc.addObject("App::DocumentObjectGroup", "WaxMoldBushingFitReport")
+    result.Label = "Slider guide bushing fit report"
+    report.extend(errors)
+    for prop, typ, value in (
+        ("CarriagePlate", "App::PropertyLink", carriage_obj),
+        ("BushingSet", "App::PropertyLink", bushing_group),
+        ("GuideLayout", "App::PropertyLink", layout),
+        ("AngularToleranceDegrees", "App::PropertyFloat", angular_tol),
+        ("ConcentricityTolerance", "App::PropertyLength", concentricity_tol),
+        ("DimensionTolerance", "App::PropertyLength", dimension_tol),
+        ("MaximumAxisErrorDegrees", "App::PropertyFloat", max_angle),
+        ("MaximumConcentricityError", "App::PropertyLength", max_concentricity),
+        ("MinimumMeasuredInnerClearance", "App::PropertyLength", min(measured_inner) if measured_inner else -1.0),
+        ("MinimumMeasuredOuterClearance", "App::PropertyLength", min(measured_outer) if measured_outer else -1.0),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("Report", "App::PropertyStringList", report),
+        ("AnalysisLimitation", "App::PropertyString",
+         "B-rep cylinder fit check only; no tolerance stack, thermal growth, lubrication film, surface finish, wear, load, elastic deflection or running-condition validation."),
+    ):
+        result.addProperty(typ, prop, "WaxMold")
+        setattr(result, prop, value)
+    doc.recompute()
+    return result
 
 
 def analyze_slider_hardware_interference(doc, component_groups,
