@@ -1334,6 +1334,51 @@ def refine_contact_gap_samples_locally(
     }
 
 
+
+def local_contact_gap_refinement_csv(local_refinement):
+    """Export locally resampled contact-gap points as a portable CSV file."""
+    if not isinstance(local_refinement, dict):
+        raise ValueError("Local refinement result must be a dictionary.")
+    samples = local_refinement.get("refined_samples")
+    if not isinstance(samples, list):
+        raise ValueError("Local refinement result has no sample list.")
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\\n")
+    writer.writerow([
+        "source_face", "source_triangle_index", "refined_triangle_index",
+        "refinement_path", "refinement_level", "sample_index",
+        "source_triangle_area_mm2", "sample_area_attribution_mm2",
+        "source_x_mm", "source_y_mm", "source_z_mm",
+        "nearest_x_mm", "nearest_y_mm", "nearest_z_mm",
+        "signed_gap_mm", "nearest_distance_mm", "lateral_offset_mm"
+    ])
+    for index, sample in enumerate(samples):
+        try:
+            source = _vec3(sample["source_point_world_mm"], "CSV source point")
+            nearest = _vec3(sample["nearest_point_world_mm"], "CSV nearest point")
+            numeric = [
+                float(sample["source_triangle_area_mm2"]),
+                float(sample["sample_area_attribution_mm2"]),
+                float(sample["signed_gap_mm"]),
+                float(sample["nearest_distance_mm"]),
+                float(sample["lateral_offset_mm"])
+            ]
+            if not all(math.isfinite(value) for value in numeric):
+                raise ValueError("non-finite numeric value")
+            if sample["source_face"] not in ("first", "second"):
+                raise ValueError("invalid source face")
+            row = [
+                sample["source_face"], int(sample["source_triangle_index"]),
+                int(sample["refined_triangle_index"]), str(sample["refinement_path"]),
+                int(sample["refinement_level"]), int(sample["sample_index"])
+            ] + numeric[:2] + list(source) + list(nearest) + numeric[2:]
+            writer.writerow(["{:.12g}".format(value) if isinstance(value, float)
+                             else value for value in row])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Local refinement CSV row {} is malformed: {}".format(index, exc))
+    return output.getvalue()
+
+
 def analyze_opposing_contact_meshes_adaptive(
         first_face_tessellator, second_face_tessellator, initial_deflection_mm,
         reference_normal, maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.1,
