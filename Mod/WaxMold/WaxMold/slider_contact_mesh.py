@@ -1192,13 +1192,13 @@ def analyze_opposing_contact_meshes_adaptive(
         reference_normal, maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.1,
         gap_residual_tolerance_mm=0.01, lateral_residual_tolerance_mm=0.01,
         maximum_refinement_passes=3, deflection_reduction_factor=0.5,
-        maximum_triangles_per_face=2000, maximum_flagged_triangles=10000):
+        maximum_triangles_per_face=2000, maximum_flagged_triangles=10000,
+        area_fraction_change_tolerance_percentage_points=1.0):
     """Re-tessellate both CAD faces at progressively finer deflections.
 
-    Tessellator callbacks receive a linear deflection in mm and return
-    (vertices, triangles). This refines the original CAD faces, unlike
-    subdividing an existing planar mesh. The returned residuals remain
-    sampled indicators, not rigorous geometric error bounds.
+    Convergence requires both within-mesh interpolation checks and stable
+    summary metrics between consecutive tessellations. Tessellator callbacks
+    receive a linear deflection in mm and return (vertices, triangles).
     """
     if not callable(first_face_tessellator) or not callable(second_face_tessellator):
         raise ValueError("Both CAD face tessellator callbacks are required.")
@@ -1207,9 +1207,11 @@ def analyze_opposing_contact_meshes_adaptive(
         raise ValueError("Initial tessellation deflection must be finite and positive.")
     gap_tolerance = float(gap_residual_tolerance_mm)
     lateral_tolerance = float(lateral_residual_tolerance_mm)
+    area_tolerance = float(area_fraction_change_tolerance_percentage_points)
     if (not math.isfinite(gap_tolerance) or gap_tolerance < 0.0 or
-            not math.isfinite(lateral_tolerance) or lateral_tolerance < 0.0):
-        raise ValueError("Interpolation residual tolerances must be finite and non-negative.")
+            not math.isfinite(lateral_tolerance) or lateral_tolerance < 0.0 or
+            not math.isfinite(area_tolerance) or area_tolerance < 0.0):
+        raise ValueError("Residual and area-change tolerances must be finite and non-negative.")
     factor = float(deflection_reduction_factor)
     if not math.isfinite(factor) or not 0.0 < factor < 1.0:
         raise ValueError("Deflection reduction factor must be strictly between zero and one.")
@@ -1225,6 +1227,7 @@ def analyze_opposing_contact_meshes_adaptive(
     history = []
     final_result = None
     final_plan = None
+    previous_metrics = None
     for pass_index in range(int(maximum_refinement_passes) + 1):
         try:
             first_vertices, first_triangles = first_face_tessellator(deflection)
@@ -1246,6 +1249,36 @@ def analyze_opposing_contact_meshes_adaptive(
         residuals_within_limits = (gap_residual <= gap_tolerance and
                                    lateral_residual <= lateral_tolerance)
         no_flagged_triangles = plan["flagged_triangle_count"] == 0
+        area_percentages = stats["classification_interpolated_area_percent"]
+        current_metrics = {
+            "minimum_signed_gap_mm": result["minimum_signed_gap_mm"],
+            "maximum_signed_gap_mm": result["maximum_signed_gap_mm"],
+            "mean_signed_gap_mm": result["mean_signed_gap_mm"],
+            "maximum_lateral_offset_mm": result["maximum_lateral_offset_mm"],
+            "classification_area_percent": dict(area_percentages)
+        }
+        if previous_metrics is None:
+            gap_metric_change = None
+            lateral_metric_change = None
+            area_metric_change = None
+            inter_pass_stable = False
+        else:
+            gap_metric_change = max(
+                abs(current_metrics[key]-previous_metrics[key])
+                for key in ("minimum_signed_gap_mm", "maximum_signed_gap_mm",
+                            "mean_signed_gap_mm"))
+            lateral_metric_change = abs(
+                current_metrics["maximum_lateral_offset_mm"] -
+                previous_metrics["maximum_lateral_offset_mm"])
+            area_metric_change = max(
+                abs(current_metrics["classification_area_percent"][key] -
+                    previous_metrics["classification_area_percent"][key])
+                for key in ("interference", "within_tolerance",
+                            "excessive_gap", "lateral_mismatch"))
+            inter_pass_stable = (
+                gap_metric_change <= gap_tolerance and
+                lateral_metric_change <= lateral_tolerance and
+                area_metric_change <= area_tolerance)
         history.append({
             "pass_index": pass_index,
             "tessellation_deflection_mm": deflection,
@@ -1256,14 +1289,20 @@ def analyze_opposing_contact_meshes_adaptive(
             "maximum_lateral_interpolation_residual_mm": lateral_residual,
             "flagged_triangle_count": plan["flagged_triangle_count"],
             "residuals_within_limits": residuals_within_limits,
-            "no_flagged_triangles": no_flagged_triangles
+            "no_flagged_triangles": no_flagged_triangles,
+            "maximum_gap_metric_change_mm": gap_metric_change,
+            "maximum_lateral_metric_change_mm": lateral_metric_change,
+            "maximum_classification_area_change_percentage_points": area_metric_change,
+            "inter_pass_metrics_stable": inter_pass_stable
         })
         final_result, final_plan = result, plan
-        if residuals_within_limits and no_flagged_triangles:
+        if residuals_within_limits and no_flagged_triangles and inter_pass_stable:
             status = "converged"
             break
+        previous_metrics = current_metrics
         if pass_index >= int(maximum_refinement_passes):
-            status = "maximum_refinement_passes_reached"
+            status = ("insufficient_passes_for_comparison" if previous_metrics is None
+                      else "maximum_refinement_passes_reached")
             break
         deflection *= factor
 
@@ -1276,13 +1315,15 @@ def analyze_opposing_contact_meshes_adaptive(
         "maximum_refinement_passes": int(maximum_refinement_passes),
         "gap_residual_tolerance_mm": gap_tolerance,
         "lateral_residual_tolerance_mm": lateral_tolerance,
+        "area_fraction_change_tolerance_percentage_points": area_tolerance,
         "history": history,
         "refinement_plan": final_plan,
         "result": final_result,
-        "method": "iterative_original_cad_face_retessellation_with_residual_screening",
+        "method": "iterative_original_cad_face_retessellation_with_residual_and_interpass_checks",
         "is_exact_geometry_convergence_proof": False,
-        "limitations": "Convergence means only that sampled interpolation residuals and the sampled classification-crossing planner meet configured criteria. Tessellation deflection is not a guaranteed global distance bound; nearest-point correspondence can change discontinuously. CAD placement and face tessellation behavior must be verified in the target FreeCAD runtime."
+        "limitations": "Convergence means only that finite sampled interpolation residuals, sampled classification checks and successive summary metrics meet configured criteria. Tessellation deflection is not a guaranteed global distance bound; nearest-point correspondence can change discontinuously. CAD placement and face tessellation behavior must be verified in the target FreeCAD runtime."
     }
+
 
 def _point_segment_distance(point, start, end):
     direction = _sub(end, start)
