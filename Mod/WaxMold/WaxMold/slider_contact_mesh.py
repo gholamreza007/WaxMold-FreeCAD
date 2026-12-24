@@ -548,7 +548,7 @@ def contact_gap_samples_csv(gap_samples, maximum_absolute_gap_mm,
                             maximum_lateral_offset_mm):
     """Serialize sampled opposing-face gap data as portable UTF-8 CSV text."""
     output = io.StringIO(newline="")
-    writer = csv.writer(output, lineterminator="\\n")
+    writer = csv.writer(output, lineterminator="\n")
     writer.writerow([
         "source_face", "source_triangle_index", "sample_index",
         "source_triangle_area_mm2", "sample_area_attribution_mm2",
