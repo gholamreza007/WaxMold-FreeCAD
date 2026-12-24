@@ -42,7 +42,7 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
                                    create_preloaded_joint_assessment_object)
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
-from .slider_contact_mesh import (classify_contact_gap_samples, build_contact_springs_from_triangles,
+from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contact_gap_area, build_contact_springs_from_triangles,
                                   validate_contact_mesh_face_membership,
                                   validate_contact_mesh_boundary_correspondence,
                                   analyze_opposing_contact_meshes)
@@ -6761,6 +6761,8 @@ class AnalyzeOpposingContactFacesCommand:
                 normal, maximum_gap, maximum_lateral)
             sample_groups = classify_contact_gap_samples(
                 result["gap_samples"], maximum_gap, maximum_lateral)
+            area_statistics = summarize_contact_gap_area(
+                result["gap_samples"], maximum_gap, maximum_lateral)
             doc = App.ActiveDocument
             review_group = doc.addObject("App::DocumentObjectGroup", "ContactGapMap")
             review_group.Label = "WaxMold — Contact Gap Map"
@@ -6774,6 +6776,7 @@ class AnalyzeOpposingContactFacesCommand:
                 "tessellation_deflection_mm": deflection,
                 "sample_count": result["sample_count"],
                 "classification_counts": {key: len(value) for key, value in sample_groups.items()},
+                "area_statistics": area_statistics,
                 "nearest_search_method": result["nearest_search_method"],
                 "surface_pair_is_exact_proof": False
             }, sort_keys=True)
