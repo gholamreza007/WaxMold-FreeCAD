@@ -91,6 +91,7 @@ class WaxMoldWorkbench(Gui.Workbench):
                 "WaxMold_AnalyzeCombinedSliderJoint",
                 "WaxMold_AssessSliderFastenerStrength",
                 "WaxMold_AssessSliderFastenerFatigue",
+                "WaxMold_AssessSliderFastenerFatigueHistory",
                 "WaxMold_AssessBoltedPlateLimitStates",
                 "WaxMold_AssessSliderThermalExpansion",
                 "WaxMold_AssessSliderClearanceTolerances",
