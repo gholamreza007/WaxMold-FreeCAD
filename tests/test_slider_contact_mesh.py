@@ -12,6 +12,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
                                            analyze_opposing_contact_meshes,
+                                           classify_contact_gap_samples,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -23,6 +24,32 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                        plate_length_x_mm=10, plate_length_y_mm=10)
         options.update(kwargs)
         return build_contact_springs_from_triangles(vertices, triangles, **options)
+
+    def test_gap_samples_are_classified_by_configured_tolerances(self):
+        samples = [
+            {"signed_gap_mm": -0.2, "lateral_offset_mm": 0.0, "source_point_world_mm": (0, 0, 0)},
+            {"signed_gap_mm": 0.05, "lateral_offset_mm": 0.0, "source_point_world_mm": (1, 0, 0)},
+            {"signed_gap_mm": 0.3, "lateral_offset_mm": 0.0, "source_point_world_mm": (2, 0, 0)},
+            {"signed_gap_mm": 0.0, "lateral_offset_mm": 0.2, "source_point_world_mm": (3, 0, 0)}]
+        groups = classify_contact_gap_samples(samples, 0.1, 0.1)
+        self.assertEqual(len(groups["interference"]), 1)
+        self.assertEqual(len(groups["within_tolerance"]), 1)
+        self.assertEqual(len(groups["excessive_gap"]), 1)
+        self.assertEqual(len(groups["lateral_mismatch"]), 1)
+
+    def test_gap_sample_lateral_mismatch_takes_precedence(self):
+        samples = [{"signed_gap_mm": -1.0, "lateral_offset_mm": 0.5,
+                    "source_point_world_mm": (0, 0, 0)}]
+        groups = classify_contact_gap_samples(samples, 0.1, 0.1)
+        self.assertEqual(len(groups["lateral_mismatch"]), 1)
+        self.assertEqual(len(groups["interference"]), 0)
+
+    def test_gap_sample_classifier_rejects_invalid_records_and_tolerances(self):
+        with self.assertRaises(ValueError):
+            classify_contact_gap_samples([{"signed_gap_mm": float("nan"),
+                "lateral_offset_mm": 0.0, "source_point_world_mm": (0, 0, 0)}], 0.1, 0.1)
+        with self.assertRaises(ValueError):
+            classify_contact_gap_samples([], -0.1, 0.1)
 
     def test_two_triangles_recover_square_area_and_centroids(self):
         result = self.build([(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
