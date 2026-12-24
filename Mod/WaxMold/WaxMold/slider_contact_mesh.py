@@ -333,3 +333,70 @@ def analyze_flexible_joint_with_contact_mesh(
     }
     result["limitations"] += " Mesh adapter: " + mesh["limitations"]
     return result
+
+def validate_contact_mesh_face_membership(vertices_world_mm, triangles,
+                                           contains_point, tolerance_mm=1e-6):
+    """Sample mesh vertices, edge interiors and centroids against a trimmed CAD face.
+
+    The callback classifies a 3D point against the original CAD face. This is
+    a defensive sampling check, not an exact proof of triangle containment.
+    """
+    if not callable(contains_point):
+        raise ValueError("A CAD face point-classification callback is required.")
+    tolerance = float(tolerance_mm)
+    if not math.isfinite(tolerance) or tolerance <= 0.0:
+        raise ValueError("Face membership tolerance must be finite and positive.")
+    vertices = [_vec3(point, "Contact mesh vertex") for point in vertices_world_mm]
+    if not vertices or not triangles:
+        raise ValueError("A non-empty contact mesh is required for face membership checks.")
+    checked = 0
+
+    def check(point, triangle_index, location):
+        nonlocal checked
+        checked += 1
+        try:
+            inside = bool(contains_point(point))
+        except Exception as exc:
+            raise ValueError(
+                "CAD face point classification failed at triangle {} {}: {}".format(
+                    triangle_index, location, exc))
+        if not inside:
+            raise ValueError(
+                "Contact mesh triangle {} has a {} sample outside the selected trimmed CAD face.".format(
+                    triangle_index, location))
+
+    for index, triangle in enumerate(triangles):
+        if len(triangle) != 3:
+            raise ValueError("Triangle {} must contain exactly three vertex indices.".format(index))
+        ids = []
+        for raw in triangle:
+            if isinstance(raw, bool):
+                raise ValueError("Triangle {} contains a non-integer vertex index.".format(index))
+            try:
+                vertex_id = int(raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Triangle {} contains a non-integer vertex index.".format(index))
+            if vertex_id != raw or vertex_id < 0 or vertex_id >= len(vertices):
+                raise ValueError("Triangle {} contains an invalid vertex index.".format(index))
+            ids.append(vertex_id)
+        if len(set(ids)) != 3:
+            raise ValueError("Triangle {} repeats a vertex index.".format(index))
+        points = [vertices[vertex_id] for vertex_id in ids]
+        for local_index, point in enumerate(points):
+            check(point, index, "vertex {}".format(local_index))
+        for edge_index in range(3):
+            start, end = points[edge_index], points[(edge_index+1) % 3]
+            for fraction in (0.25, 0.5, 0.75):
+                sample = tuple(start[axis] + fraction*(end[axis]-start[axis])
+                               for axis in range(3))
+                check(sample, index, "edge {} at {:.2f}".format(edge_index, fraction))
+        centroid = tuple(sum(point[axis] for point in points)/3.0
+                         for axis in range(3))
+        check(centroid, index, "centroid")
+    return {
+        "face_membership_sample_count": checked,
+        "face_membership_method": "vertices_edge_quarter_midpoints_and_centroids",
+        "face_membership_tolerance_mm": tolerance,
+        "face_membership_sampled": True,
+        "face_membership_is_exact_proof": False
+    }
