@@ -6063,7 +6063,9 @@ class AnalyzeFlexiblePreloadedJointCommand:
                     (axis_u.x, axis_u.y, axis_u.z),
                     (axis_v.x, axis_v.y, axis_v.z),
                     (normal.x, normal.y, normal.z),
-                    lx, ly, coplanarity_tolerance_mm=max(0.05, mesh_deflection*0.25))
+                    lx, ly, coplanarity_tolerance_mm=max(0.05, mesh_deflection*0.25),
+                    reference_surface_area_mm2=float(contact_face.Area),
+                    area_relative_tolerance=0.02)
                 contact_pressure, ok = QtGui.QInputDialog.getDouble(
                     None, "WaxMold — CAD contact foundation",
                     "Initial contact preload pressure (MPa):",
@@ -6086,13 +6088,15 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 }
                 contact_description = (
                     "CAD triangulated face: {} triangles; total area {:.3f} mm²; "
-                    "boundary edges {}; components {}; max aspect ratio {:.3f}; "
-                    "deflection {:.3f} mm; preload {:.6g} MPa; stiffness {:.6g} N/mm³{}".format(
+                    "CAD area error {:+.4f}%; boundary edges {}; components {}; "
+                    "max aspect ratio {:.3f}; deflection {:.3f} mm; "
+                    "preload {:.6g} MPa; stiffness {:.6g} N/mm³{}".format(
                         mesh["triangle_count"], mesh["total_contact_area_mm2"],
-                        mesh["boundary_edge_count"], mesh["connected_component_count"],
+                        mesh["area_error_percent"], mesh["boundary_edge_count"],
+                        mesh["connected_component_count"],
                         mesh["maximum_triangle_aspect_ratio"], mesh_deflection,
                         contact_pressure, foundation_stiffness,
-                        " — WARNING: disconnected contact islands" 
+                        " — WARNING: disconnected contact islands"
                         if mesh["connected_component_count"] > 1 else ""))
             result = analyze_flexible_preloaded_joint(
                 values[0], values[1], values[2], values[3], values[4],
