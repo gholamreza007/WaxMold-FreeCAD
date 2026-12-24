@@ -6827,7 +6827,9 @@ class AnalyzeOpposingContactFacesCommand:
                     local_refinement = refine_contact_gap_samples_locally(
                         result["gap_samples"], selected_plan,
                         maximum_generated_triangles=local_budget,
-                        maximum_level=local_level)
+                        maximum_level=local_level,
+                        maximum_absolute_gap_mm=maximum_gap,
+                        maximum_lateral_offset_mm=maximum_lateral)
                     local_refinement["flagged_triangles_not_sampled"] = (
                         refinement_plan["flagged_triangle_count"] -
                         len(selected_recommendations))
