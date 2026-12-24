@@ -46,7 +46,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   validate_contact_mesh_face_membership,
                                   validate_contact_mesh_boundary_correspondence,
                                   analyze_opposing_contact_meshes,
-                                  plan_contact_gap_mesh_refinement)
+                                  plan_contact_gap_mesh_refinement,
+                                  contact_gap_refinement_plan_csv)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6860,7 +6861,7 @@ class AnalyzeOpposingContactFacesCommand:
             export_filename, selected_filter = QtGui.QFileDialog.getSaveFileName(
                 None, "WaxMold — Export contact gap field or samples",
                 "ContactGapField.vtk",
-                "VTK surface field (*.vtk);;CSV samples (*.csv)")
+                "VTK surface field (*.vtk);;CSV samples (*.csv);;Refinement plan CSV (*.csv)")
             if isinstance(export_filename, (tuple, list)):
                 export_filename = export_filename[0]
             if export_filename:
@@ -6880,6 +6881,13 @@ class AnalyzeOpposingContactFacesCommand:
                             field["maximum_lateral_interpolation_residual_mm"]),
                         "Piecewise-linear approximation; residual checks are not guaranteed error bounds."
                     ])
+                elif "Refinement plan CSV" in str(selected_filter):
+                    if not export_filename.lower().endswith(".csv"):
+                        export_filename += ".csv"
+                    plan_csv = contact_gap_refinement_plan_csv(refinement_plan)
+                    with open(export_filename, "w", encoding="utf-8", newline="") as plan_file:
+                        plan_file.write(plan_csv)
+                    lines.append("Refinement plan CSV exported: {}".format(export_filename))
                 else:
                     if not export_filename.lower().endswith(".csv"):
                         export_filename += ".csv"
