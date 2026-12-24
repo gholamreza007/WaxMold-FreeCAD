@@ -598,8 +598,19 @@ def summarize_contact_gap_interpolated_area(
     grouped = {}
     for row_index, sample in enumerate(gap_samples):
         try:
-            key = (str(sample["source_face"]), int(sample["source_triangle_index"]))
-            local_index = int(sample["sample_index"])
+            face = str(sample["source_face"])
+            raw_triangle_index = sample["source_triangle_index"]
+            raw_local_index = sample["sample_index"]
+            triangle_index = int(raw_triangle_index)
+            local_index = int(raw_local_index)
+            if face not in ("first", "second"):
+                raise ValueError("Source face must be 'first' or 'second'.")
+            if (isinstance(raw_triangle_index, bool) or
+                    triangle_index != raw_triangle_index or triangle_index < 0):
+                raise ValueError("Source triangle index must be a non-negative integer.")
+            if isinstance(raw_local_index, bool) or local_index != raw_local_index:
+                raise ValueError("Local sample index must be an integer.")
+            key = (face, triangle_index)
             gap = float(sample["signed_gap_mm"])
             lateral = float(sample["lateral_offset_mm"])
             area = float(sample["source_triangle_area_mm2"])
@@ -771,8 +782,17 @@ def contact_gap_field_vtk(gap_samples):
     for row_index, sample in enumerate(gap_samples):
         try:
             face = str(sample["source_face"])
-            triangle_index = int(sample["source_triangle_index"])
-            sample_index = int(sample["sample_index"])
+            raw_triangle_index = sample["source_triangle_index"]
+            raw_sample_index = sample["sample_index"]
+            triangle_index = int(raw_triangle_index)
+            sample_index = int(raw_sample_index)
+            if face not in ("first", "second"):
+                raise ValueError("Source face must be 'first' or 'second'.")
+            if (isinstance(raw_triangle_index, bool) or
+                    triangle_index != raw_triangle_index or triangle_index < 0):
+                raise ValueError("Source triangle index must be a non-negative integer.")
+            if isinstance(raw_sample_index, bool) or sample_index != raw_sample_index:
+                raise ValueError("Local sample index must be an integer.")
             point = _vec3(sample["source_point_world_mm"], "Source sample point")
             gap = float(sample["signed_gap_mm"])
             lateral = float(sample["lateral_offset_mm"])
