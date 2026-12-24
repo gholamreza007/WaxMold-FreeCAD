@@ -17,6 +17,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            contact_gap_samples_csv,
                                            contact_gap_field_vtk,
                                            summarize_contact_gap_interpolated_area,
+                                           plan_contact_gap_mesh_refinement,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -497,6 +498,45 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(result["contact_mesh"]["triangle_count"], 2)
         self.assertAlmostEqual(result["contact_mesh"]["total_contact_area_mm2"], 100.0)
         self.assertEqual(result["contact_spring_count"], 2)
+
+
+    def test_refinement_planner_leaves_uniform_linear_triangle_unchanged(self):
+        samples = self._synthetic_gap_samples([0.05]*7, [0.02]*7)
+        result = plan_contact_gap_mesh_refinement(samples, 0.2, 0.1, 0.001, 0.001)
+        self.assertEqual(result["status"], "no_refinement_flagged")
+        self.assertEqual(result["flagged_triangle_count"], 0)
+        self.assertFalse(result["is_geometry_refined"])
+
+    def test_refinement_planner_flags_gap_nonlinearity_and_boundary_crossing(self):
+        gaps = [0.0, 0.0, 0.0, 0.4, 0.0, 0.0, 0.2]
+        samples = self._synthetic_gap_samples(gaps, [0.0]*7)
+        result = plan_contact_gap_mesh_refinement(
+            samples, 0.1, 0.1, 0.05, 0.05)
+        self.assertEqual(result["flagged_triangle_count"], 1)
+        reasons = result["recommendations"][0]["reasons"]
+        self.assertIn("gap_nonlinearity", reasons)
+        self.assertIn("classification_boundary_crossing", reasons)
+        self.assertGreaterEqual(
+            result["recommendations"][0]["recommended_refinement_levels"], 1)
+
+    def test_refinement_planner_ranks_faces_and_rejects_incomplete_samples(self):
+        first = self._synthetic_gap_samples([0.0, 0.0, 0.0, 0.3, 0.0, 0.0, 0.1], [0.0]*7)
+        second = [dict(row, source_face="second", source_triangle_index=2)
+                  for row in self._synthetic_gap_samples(
+                      [0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.2], [0.0]*7)]
+        result = plan_contact_gap_mesh_refinement(
+            first+second, 0.1, 0.1, 0.02, 0.02)
+        self.assertEqual(result["recommendations"][0]["source_face"], "second")
+        with self.assertRaises(ValueError):
+            plan_contact_gap_mesh_refinement(first[:-1], 0.1, 0.1, 0.02, 0.02)
+
+    def test_refinement_planner_validates_limits_and_budget(self):
+        samples = self._synthetic_gap_samples([0.0, 0.0, 0.0, 0.4, 0.0, 0.0, 0.2], [0.0]*7)
+        with self.assertRaises(ValueError):
+            plan_contact_gap_mesh_refinement(samples, -0.1, 0.1, 0.01, 0.01)
+        with self.assertRaises(ValueError):
+            plan_contact_gap_mesh_refinement(samples, 0.1, 0.1, 0.01, 0.01,
+                                             maximum_flagged_triangles=0)
 
 
 if __name__ == "__main__":
