@@ -6767,8 +6767,13 @@ class AnalyzeOpposingContactFacesCommand:
                     result["minimum_signed_gap_mm"], result["mean_signed_gap_mm"],
                     result["maximum_signed_gap_mm"]),
                 "Gap spread: {:.6f} mm".format(result["signed_gap_spread_mm"]),
+                "95th percentile absolute gap: {:.6f} mm".format(result["p95_absolute_gap_mm"]),
+                "Minimum-gap sample location: {}".format(result["minimum_gap_sample"]["source_point_world_mm"]),
+                "Maximum-gap sample location: {}".format(result["maximum_gap_sample"]["source_point_world_mm"]),
                 "Maximum nearest-surface distance: {:.6f} mm".format(
                     result["maximum_nearest_surface_distance_mm"]),
+                "BVH triangle tests: {} (node visits: {})".format(
+                    result["bvh_triangle_tests"], result["bvh_node_visits"]),
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Tessellation deflection: {:.4f} mm".format(deflection),
