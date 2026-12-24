@@ -15,6 +15,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            classify_contact_gap_samples,
                                            summarize_contact_gap_area,
                                            contact_gap_samples_csv,
+                                           contact_gap_field_vtk,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -190,6 +191,44 @@ class ContactSurfaceMeshTests(unittest.TestCase):
     def test_gap_samples_csv_rejects_malformed_records(self):
         with self.assertRaises(ValueError):
             contact_gap_samples_csv([{"source_triangle_area_mm2": -1}], 0.1, 0.1)
+
+
+    def test_piecewise_linear_vtk_field_exports_triangles_and_interpolation_residuals(self):
+        result = analyze_opposing_contact_meshes(
+            [(0, 0, 0), (2, 0, 0), (0, 2, 0)], [(0, 1, 2)],
+            [(0, 0, 0.2), (2, 0, 0.2), (0, 2, 0.2)], [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.01)
+        field = contact_gap_field_vtk(result["gap_samples"])
+        vtk = field["vtk_text"]
+        self.assertEqual(field["point_count"], 6)
+        self.assertEqual(field["triangle_count"], 2)
+        self.assertIn("DATASET POLYDATA", vtk)
+        self.assertIn("SCALARS signed_gap_mm double 1", vtk)
+        self.assertIn("SCALARS gap_midpoint_centroid_max_abs_residual_mm double 1", vtk)
+        self.assertAlmostEqual(field["maximum_gap_interpolation_residual_mm"], 0.0)
+        self.assertAlmostEqual(field["maximum_lateral_interpolation_residual_mm"], 0.0)
+        self.assertFalse(field["field_is_exact_contact_solution"])
+
+    def test_piecewise_linear_vtk_field_reports_nonlinear_sample_residual(self):
+        result = analyze_opposing_contact_meshes(
+            [(0, 0, 0), (2, 0, 0), (0, 2, 0)], [(0, 1, 2)],
+            [(0, 0, 0.2), (2, 0, 0.2), (0, 2, 0.2)], [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.01)
+        samples = result["gap_samples"]
+        samples[3]["signed_gap_mm"] += 0.05
+        field = contact_gap_field_vtk(samples)
+        self.assertAlmostEqual(field["maximum_gap_interpolation_residual_mm"], 0.05)
+
+    def test_piecewise_linear_vtk_field_rejects_incomplete_or_duplicate_samples(self):
+        result = analyze_opposing_contact_meshes(
+            [(0, 0, 0), (2, 0, 0), (0, 2, 0)], [(0, 1, 2)],
+            [(0, 0, 0.2), (2, 0, 0.2), (0, 2, 0.2)], [(0, 1, 2)],
+            (0, 0, 1))
+        samples = result["gap_samples"]
+        with self.assertRaises(ValueError):
+            contact_gap_field_vtk(samples[:-1])
+        with self.assertRaises(ValueError):
+            contact_gap_field_vtk(samples + [dict(samples[0])])
 
     def test_bvh_nearest_triangle_matches_brute_force_on_separated_triangles(self):
         from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _nearest_triangle_bvh, _closest_point_on_triangle, _norm, _sub)
