@@ -690,8 +690,8 @@ def analyze_slider_guide_assembly_integrity(doc, assembly_obj):
             errors.append("Guide rod {} has inconsistent source/layout links".format(index))
     for index, obj in enumerate(bushings, 1):
         geometry_check("guide bushing {}".format(index), obj)
-        if getattr(obj, "BushingSet", None) != bushing_set:
-            errors.append("Guide bushing {} has inconsistent set link".format(index))
+        if getattr(obj, "CarriagePlate", None) != carriage or getattr(obj, "GuideLayout", None) != guide:
+            errors.append("Guide bushing {} has inconsistent carriage/layout links".format(index))
     if getattr(guide, "CoreInsert", None) != core: errors.append("Guide layout does not reference assembly core")
     if getattr(carriage, "CoreInsert", None) != core or getattr(carriage, "GuideLayout", None) != guide:
         errors.append("Carriage source/layout links are inconsistent")
