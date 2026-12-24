@@ -134,6 +134,7 @@ def build_contact_springs_from_triangles(
     edge_uses = {}
     facet_edges = []
     facet_aspect_ratios = []
+    winding_sign = None
     for index, tri in enumerate(triangles):
         if len(tri) != 3:
             raise ValueError("Triangle {} must contain exactly three vertex indices.".format(index))
@@ -170,6 +171,17 @@ def build_contact_springs_from_triangles(
         result_positions.append((min(lx, max(0.0, x)), min(ly, max(0.0, y))))
         result_areas.append(area)
         projected_triangle = tuple(projected[i] for i in ids)
+        signed_projected_area = _cross2(*projected_triangle)
+        if abs(signed_projected_area) <= 2.0*min_area:
+            raise ValueError(
+                "Triangle {} is degenerate in the plate contact plane.".format(index))
+        current_winding = 1 if signed_projected_area > 0.0 else -1
+        if winding_sign is None:
+            winding_sign = current_winding
+        elif current_winding != winding_sign:
+            raise ValueError(
+                "Contact mesh has inconsistent triangle winding; "
+                "all facets must use one orientation.")
         projected_triangles.append(projected_triangle)
         triangle_bounds.append((
             min(point[0] for point in projected_triangle),
@@ -259,6 +271,8 @@ def build_contact_springs_from_triangles(
         "minimum_triangle_area_mm2": min(result_areas),
         "maximum_triangle_area_mm2": max(result_areas),
         "maximum_triangle_aspect_ratio": max(facet_aspect_ratios),
+        "triangle_winding": "positive" if winding_sign > 0 else "negative",
+        "triangle_winding_consistent": True,
         "area_method": "3d_triangle_area_lumped_at_projected_triangle_centroid",
         "limitations": (
             "One discrete spring per surface triangle. Triangle areas are true 3D areas, "
