@@ -6113,7 +6113,8 @@ class AnalyzeFlexiblePreloadedJointCommand:
                         "boundary_edge_count", "overlap_candidate_pairs_checked",
                         "boundary_status", "connected_component_count",
                         "minimum_triangle_area_mm2", "maximum_triangle_area_mm2",
-                        "maximum_triangle_aspect_ratio", "area_method")
+                        "maximum_triangle_aspect_ratio", "triangle_winding",
+                        "triangle_winding_consistent", "area_method")
                 }
                 result["contact_mesh"]["tessellation_deflection_mm"] = mesh_deflection
                 result["contact_mesh"]["preload_pressure_mpa"] = contact_pressure
