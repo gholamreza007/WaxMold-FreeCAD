@@ -331,3 +331,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added 95th-percentile absolute gap and the source locations of minimum/maximum signed gap; the GUI summary now exposes these values and BVH work counts.
 - Added regression tests comparing BVH nearest points against brute-force search on a separated multi-triangle case and verifying gap-map sample records on parallel faces.
 - Limitations: still a sampled mesh-to-mesh proximity field, not exact B-rep distance, continuous surface integration, collision proof, or contact pressure solution. Memory grows with the number of samples because the spatial field is retained. Benchmarking with representative FreeCAD meshes and live placement verification remain necessary.
+
+### 3D contact gap map visualization
+- Added a pure tolerance-driven classifier for opposing-face gap samples: interference, within-tolerance gap, excessive gap, and lateral mismatch. Lateral mismatch takes precedence so tangential misalignment is not hidden by a normal-gap classification.
+- The opposing-face GUI command now creates a persistent FreeCAD document group with four independently colored point-cloud layers, sample counts, analysis status, and JSON provenance containing the exact thresholds, reference normal, tessellation deflection, BVH method, and classification counts.
+- Point-cloud creation is transactional: if a Points workbench feature fails to create, all objects created by the command are rolled back.
+- Added tests for each classification, precedence, and malformed input.
+- Limitations: this is a sampled point map, not a continuous scalar field or interpolated surface heat map. It displays source-side sample locations only; the second face is not painted, and no exact B-rep contact/intersection or pressure solution is implied. FreeCAD Points workbench availability, point-cloud rendering, object persistence and face coordinate transforms still require runtime verification in FreeCAD.
