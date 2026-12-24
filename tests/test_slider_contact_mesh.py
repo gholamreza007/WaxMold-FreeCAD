@@ -10,6 +10,7 @@ if MODULE_DIR not in sys.path:
 
 from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
+                                           validate_contact_mesh_boundary_correspondence,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -46,6 +47,36 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                             axis_v=(-1, 0, 0), normal=(0, 0, 1))
         self.assertAlmostEqual(result["contact_positions_mm"][0][0], 20.0/3.0)
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
+
+
+    def test_mesh_boundary_matches_cad_polyline_within_tolerance(self):
+        mesh = self.build(
+            [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+            [(0, 1, 2), (0, 2, 3)])
+        cad_wire = [[(0, 0, 0), (10, 0, 0), (10, 10, 0),
+                     (0, 10, 0), (0, 0, 0)]]
+        result = validate_contact_mesh_boundary_correspondence(
+            mesh["boundary_segments_world_mm"], cad_wire, tolerance_mm=1e-6)
+        self.assertTrue(result["boundary_correspondence_passed"])
+        self.assertAlmostEqual(result["mesh_boundary_length_mm"], 40.0)
+        self.assertAlmostEqual(result["cad_boundary_length_mm"], 40.0)
+        self.assertFalse(result["boundary_correspondence_is_exact_proof"])
+
+    def test_mesh_boundary_detects_missing_cad_boundary_region(self):
+        mesh = self.build(
+            [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+            [(0, 1, 2), (0, 2, 3)])
+        incomplete_wire = [[(0, 0, 0), (10, 0, 0), (10, 10, 0)]]
+        result = validate_contact_mesh_boundary_correspondence(
+            mesh["boundary_segments_world_mm"], incomplete_wire, tolerance_mm=0.1)
+        self.assertFalse(result["boundary_correspondence_passed"])
+        self.assertGreater(result["maximum_sampled_boundary_deviation_mm"], 0.1)
+
+    def test_boundary_correspondence_rejects_invalid_tolerance(self):
+        with self.assertRaises(ValueError):
+            validate_contact_mesh_boundary_correspondence(
+                [[(0, 0, 0), (1, 0, 0)]], [[(0, 0, 0), (1, 0, 0)]],
+                tolerance_mm=0.0)
 
     def test_face_membership_checks_vertices_edges_and_centroids(self):
         vertices = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]
