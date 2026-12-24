@@ -244,7 +244,10 @@ def build_contact_springs_from_triangles(
                 if neighbour in remaining:
                     remaining.remove(neighbour)
                     pending.append(neighbour)
-    boundary_edge_count = sum(1 for uses in edge_uses.values() if uses == 1)
+    boundary_edges = [edge for edge, uses in edge_uses.items() if uses == 1]
+    boundary_edge_count = len(boundary_edges)
+    boundary_segments_world_mm = [
+        [list(vertices[a]), list(vertices[b])] for a, b in boundary_edges]
     total_area = sum(result_areas)
     area_error_percent = (None if reference_area is None else
                           100.0*(total_area-reference_area)/reference_area)
@@ -265,6 +268,7 @@ def build_contact_springs_from_triangles(
         "reference_surface_area_mm2": reference_area,
         "area_error_percent": area_error_percent,
         "boundary_edge_count": boundary_edge_count,
+        "boundary_segments_world_mm": boundary_segments_world_mm,
         "overlap_candidate_pairs_checked": overlap_pair_count,
         "boundary_status": mesh_boundary_status,
         "connected_component_count": component_count,
