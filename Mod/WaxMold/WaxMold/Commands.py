@@ -5912,11 +5912,60 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 None, "WaxMold — Flexible joint", "Deflection grid points per axis:", 31, 3, 2147483647, 1)
             if not ok:
                 return
+            contact_mode, ok = QtGui.QInputDialog.getItem(
+                None, "WaxMold — Flexible joint contact",
+                "Member contact representation:",
+                ["Legacy contact springs colocated with bolts",
+                 "Distributed compression-spring contact grid"], 1, False)
+            if not ok:
+                return
+            contact_options = {}
+            contact_description = "Contact springs colocated with bolt axes"
+            if contact_mode == "Distributed compression-spring contact grid":
+                contact_columns, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Distributed contact", "Contact grid columns:",
+                    3, 2, 100, 1)
+                if not ok:
+                    return
+                contact_rows, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Distributed contact", "Contact grid rows:",
+                    3, 2, 100, 1)
+                if not ok:
+                    return
+                contact_count = contact_columns * contact_rows
+                contact_positions = [
+                    (values[0] * (col + 1.0) / (contact_columns + 1.0),
+                     values[1] * (row + 1.0) / (contact_rows + 1.0))
+                    for row in range(contact_rows) for col in range(contact_columns)]
+                default_contact_preload = values[12] * len(bolt_positions) / contact_count
+                contact_preload, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Distributed contact",
+                    "Initial clamp force per contact node (N):",
+                    default_contact_preload, 0.001, 1e12, 3)
+                if not ok:
+                    return
+                default_contact_stiffness = values[14] * len(bolt_positions) / contact_count
+                contact_stiffness, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Distributed contact",
+                    "Compression stiffness per contact node (N/mm):",
+                    default_contact_stiffness, 0.001, 1e12, 3)
+                if not ok:
+                    return
+                contact_options = {
+                    "contact_positions_mm": contact_positions,
+                    "contact_preload_n": contact_preload,
+                    "contact_stiffness_n_mm": contact_stiffness
+                }
+                contact_description = (
+                    "Discrete distributed contact grid: {} columns × {} rows; "
+                    "{} nodes; {:.3f} N/node; {:.3f} N/mm/node".format(
+                        contact_columns, contact_rows, contact_count,
+                        contact_preload, contact_stiffness))
             result = analyze_flexible_preloaded_joint(
                 values[0], values[1], values[2], values[3], values[4],
                 values[5], values[6], values[7], bolt_positions,
                 values[12], values[13], values[14], values[8], values[9],
-                terms_x, terms_y, grid)
+                terms_x, terms_y, grid, **contact_options)
             obj = create_flexible_joint_assessment_object(
                 App.ActiveDocument, guide, plate, result)
             report = [
@@ -5926,7 +5975,8 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 "Load: {:.3f} N; bolt axes: {}".format(
                     values[5], len(bolt_positions)),
                 "Bolt position source: {}".format(bolt_source_description),
-                "Preload/bolt stiffness/member stiffness: {:.2f}/{:.2f}/{:.2f}".format(
+                "Contact model: {}".format(contact_description),
+                "Preload/bolt stiffness/reference member stiffness: {:.2f}/{:.2f}/{:.2f}".format(
                     values[12], values[13], values[14]),
                 "Navier modes: {} × {}; grid: {} × {}".format(terms_x, terms_y, grid, grid),
                 "",
@@ -5952,10 +6002,19 @@ class AnalyzeFlexiblePreloadedJointCommand:
             ]
             for item in result["bolt_results"]:
                 report.append(
-                    "Bolt {}: opening {:.6f} mm; tension {:.2f} N; clamp {:.2f} N; {}".format(
+                    "Bolt {}: opening {:.6f} mm; tension {:.2f} N{}".format(
                         item["index"], item["plate_opening_mm"], item["bolt_tension_n"],
-                        item["member_clamp_n"],
-                        "SEPARATED" if item["separated"] else "contact"))
+                        "; legacy clamp {:.2f} N; {}".format(
+                            item["member_clamp_n"],
+                            "SEPARATED" if item["separated"] else "contact")
+                        if "member_clamp_n" in item else ""))
+            if result.get("contact_results"):
+                for item in result["contact_results"]:
+                    report.append(
+                        "Contact {} at {}: opening {:.6f} mm; clamp {:.2f} N; {}".format(
+                            item["index"], item["position_mm"], item["plate_opening_mm"],
+                            item["member_clamp_n"],
+                            "SEPARATED" if item["separated"] else "engaged"))
             QtGui.QMessageBox.information(
                 None, "WaxMold — Flexible joint contact", "\n".join(report))
         except Exception as exc:
