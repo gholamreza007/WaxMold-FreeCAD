@@ -89,7 +89,9 @@ def analyze_flexible_preloaded_joint(
         series_terms_x=12, series_terms_y=12, evaluation_grid=31,
         equilibrium_tolerance=1e-9, max_iterations=100,
         contact_positions_mm=None, contact_preload_n=None,
-        contact_stiffness_n_mm=None):
+        contact_stiffness_n_mm=None, contact_tributary_areas_mm2=None,
+        contact_preload_pressure_mpa=None,
+        contact_foundation_stiffness_n_mm3=None):
     """Solve nonlinear plate/bolt/contact equilibrium.
 
     Coordinates are measured from the lower-left plate corner in mm.
@@ -156,22 +158,66 @@ def analyze_flexible_preloaded_joint(
             contact_positions.append((x, y))
         if not contact_positions:
             raise ValueError("At least one distributed contact spring is required.")
-        if contact_preload_n is None or contact_stiffness_n_mm is None:
-            raise ValueError("Distributed contact requires preload and stiffness inputs.")
-        if isinstance(contact_preload_n, (list, tuple)):
-            if len(contact_preload_n) != len(contact_positions):
-                raise ValueError("Contact preload must contain one value per contact spring.")
-            contact_preload = [_positive(v, "Contact preload") for v in contact_preload_n]
+        area_inputs = (contact_tributary_areas_mm2 is not None or
+                       contact_preload_pressure_mpa is not None or
+                       contact_foundation_stiffness_n_mm3 is not None)
+        if area_inputs:
+            if (contact_tributary_areas_mm2 is None or
+                    contact_preload_pressure_mpa is None or
+                    contact_foundation_stiffness_n_mm3 is None):
+                raise ValueError(
+                    "Area-based contact requires tributary areas, preload pressure, "
+                    "and foundation stiffness per unit area.")
+            if contact_preload_n is not None or contact_stiffness_n_mm is not None:
+                raise ValueError(
+                    "Do not mix area-based contact properties with per-node force/stiffness.")
+            if isinstance(contact_tributary_areas_mm2, (list, tuple)):
+                if len(contact_tributary_areas_mm2) != len(contact_positions):
+                    raise ValueError("Tributary areas must contain one value per contact spring.")
+                contact_areas = [_positive(v, "Contact tributary area")
+                                 for v in contact_tributary_areas_mm2]
+            else:
+                contact_areas = [_positive(contact_tributary_areas_mm2,
+                                           "Contact tributary area")] * len(contact_positions)
+            if isinstance(contact_preload_pressure_mpa, (list, tuple)):
+                if len(contact_preload_pressure_mpa) != len(contact_positions):
+                    raise ValueError("Preload pressure must contain one value per contact spring.")
+                contact_pressures = [_positive(v, "Contact preload pressure")
+                                      for v in contact_preload_pressure_mpa]
+            else:
+                contact_pressures = [_positive(contact_preload_pressure_mpa,
+                                                "Contact preload pressure")] * len(contact_positions)
+            if isinstance(contact_foundation_stiffness_n_mm3, (list, tuple)):
+                if len(contact_foundation_stiffness_n_mm3) != len(contact_positions):
+                    raise ValueError("Foundation stiffness must contain one value per contact spring.")
+                foundation = [_positive(v, "Contact foundation stiffness")
+                              for v in contact_foundation_stiffness_n_mm3]
+            else:
+                foundation = [_positive(contact_foundation_stiffness_n_mm3,
+                                        "Contact foundation stiffness")] * len(contact_positions)
+            contact_preload = [p*a_area for p, a_area in zip(contact_pressures, contact_areas)]
+            contact_k = [k*a_area*1000.0 for k, a_area in zip(foundation, contact_areas)]
+            contact_mode = "area_weighted_distributed_compression_springs"
         else:
-            contact_preload = [_positive(contact_preload_n, "Contact preload")] * len(contact_positions)
-        if isinstance(contact_stiffness_n_mm, (list, tuple)):
-            if len(contact_stiffness_n_mm) != len(contact_positions):
-                raise ValueError("Contact stiffness must contain one value per contact spring.")
-            contact_k = [_positive(v, "Contact stiffness") * 1000.0
-                         for v in contact_stiffness_n_mm]
-        else:
-            contact_k = [_positive(contact_stiffness_n_mm, "Contact stiffness") * 1000.0] * len(contact_positions)
-        contact_mode = "independent_distributed_compression_springs"
+            if contact_preload_n is None or contact_stiffness_n_mm is None:
+                raise ValueError("Distributed contact requires preload and stiffness inputs.")
+            if isinstance(contact_preload_n, (list, tuple)):
+                if len(contact_preload_n) != len(contact_positions):
+                    raise ValueError("Contact preload must contain one value per contact spring.")
+                contact_preload = [_positive(v, "Contact preload") for v in contact_preload_n]
+            else:
+                contact_preload = [_positive(contact_preload_n, "Contact preload")] * len(contact_positions)
+            if isinstance(contact_stiffness_n_mm, (list, tuple)):
+                if len(contact_stiffness_n_mm) != len(contact_positions):
+                    raise ValueError("Contact stiffness must contain one value per contact spring.")
+                contact_k = [_positive(v, "Contact stiffness") * 1000.0
+                             for v in contact_stiffness_n_mm]
+            else:
+                contact_k = [_positive(contact_stiffness_n_mm, "Contact stiffness") * 1000.0] * len(contact_positions)
+            contact_areas = [None] * len(contact_positions)
+            contact_pressures = [None] * len(contact_positions)
+            foundation = [None] * len(contact_positions)
+            contact_mode = "independent_distributed_compression_springs"
 
     d = e*t**3/(12.0*(1.0-nu*nu))
     pressure = (load/(px*py))
@@ -283,6 +329,9 @@ def analyze_flexible_preloaded_joint(
                             contact_positions[i][1]*1000.0],
             "plate_opening_mm": delta*1000.0,
             "initial_preload_n": contact_preload[i],
+            "tributary_area_mm2": contact_areas[i],
+            "initial_preload_pressure_mpa": contact_pressures[i],
+            "foundation_stiffness_n_mm3": foundation[i],
             "member_clamp_n": clamp,
             "member_contact_active": contact_active,
             "separated": not contact_active
@@ -366,7 +415,10 @@ def analyze_flexible_preloaded_joint(
             "Bolt tension is tension-only; member contact is represented by discrete "
             "compression-only springs that may be placed independently of bolt coordinates. "
             "This is a nodal spring-foundation approximation, not a continuous contact-pressure "
-            "solution; contact grid density and stiffness calibration require convergence checks. "
+            "solution. In area-weighted mode each node's spring force and tangent stiffness "
+            "are scaled by its supplied tributary area, preload pressure and foundation stiffness; "
+            "the constitutive response is still lumped at nodes. Contact grid density and "
+            "stiffness calibration require convergence checks. "
             "No local contact-pressure field, prying/contact stress, local hole bearing, bolt bending, "
             "frictional slip, shear transfer, gasket, preload scatter/relaxation, thermal "
             "gradients, plasticity, fatigue, ribs, welds or large-deflection effects. "
