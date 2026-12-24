@@ -110,9 +110,11 @@ def assess_bolt_fatigue_history(samples, bolt_index, tensile_stress_area_mm2,
         axial = float(sample.get("axial_force_n"))
         shear_u = float(sample.get("shear_u_n"))
         shear_v = float(sample.get("shear_v_n"))
+        sample_preload = _nonnegative(
+            sample.get("preload_n", preload), "Sample installed preload")
         if not all(math.isfinite(v) for v in (axial, shear_u, shear_v)):
             raise ValueError("Force history contains non-finite values.")
-        tensile = max(0.0, preload + axial)
+        tensile = max(0.0, sample_preload + axial)
         shear = math.hypot(shear_u, shear_v)
         sigma = kf * tensile / tensile_area
         tau = kfs * shear / shear_area
