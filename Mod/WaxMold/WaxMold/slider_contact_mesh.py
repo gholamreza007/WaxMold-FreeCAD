@@ -1349,10 +1349,11 @@ def transform_contact_mesh_vertices(vertices, triangles, transform_point):
         if len(mapped) != 3 or not all(math.isfinite(value) for value in mapped):
             raise ValueError("Transformed mesh vertices must contain three finite coordinates.")
         transformed.append(mapped)
-    validated = _validated_mesh_triangles(transformed, triangles, "transformed contact mesh")
+    _validated_mesh_triangles(transformed, triangles, "transformed contact mesh")
+    connectivity = [tuple(int(index) for index in triangle) for triangle in triangles]
     return {
         "vertices_world_mm": transformed,
-        "triangles": validated,
+        "triangles": connectivity,
         "coordinate_space": "world",
         "placement_transform_applied": True,
         "limitations": "Correctness depends on the caller supplying object-local input vertices and applying the object placement exactly once."
