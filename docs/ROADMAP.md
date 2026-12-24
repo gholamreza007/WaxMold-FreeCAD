@@ -325,3 +325,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - The command tessellates both faces, runs the symmetric mesh-pair screen, and reports signed gap min/mean/max, spread, nearest-surface distance, lateral offset, sample count, and pass/review status.
 - A default cap of 2,000 triangles per face bounds the current exhaustive nearest-triangle search. Increase tessellation deflection for larger faces; changing the API limit should be deliberate because work grows approximately with the product of the two triangle counts.
 - The command currently assumes selected subface tessellation coordinates are already in a common world coordinate frame. FreeCAD subobject placement/transform behavior must be confirmed in a live document before using results for engineering release.
+### BVH-accelerated opposing-face gap field
+- Replaced exhaustive nearest-triangle scans with a median-split AABB bounding-volume hierarchy (BVH), using point-to-node lower bounds to prune triangles that cannot be nearest.
+- The analyzer retains every sampled source point, nearest point on the opposing mesh, signed normal gap, Euclidean nearest distance, and lateral offset. It also reports BVH node visits and exact triangle-test counts for performance diagnostics.
+- Added 95th-percentile absolute gap and the source locations of minimum/maximum signed gap; the GUI summary now exposes these values and BVH work counts.
+- Added regression tests comparing BVH nearest points against brute-force search on a separated multi-triangle case and verifying gap-map sample records on parallel faces.
+- Limitations: still a sampled mesh-to-mesh proximity field, not exact B-rep distance, continuous surface integration, collision proof, or contact pressure solution. Memory grows with the number of samples because the spatial field is retained. Benchmarking with representative FreeCAD meshes and live placement verification remain necessary.
