@@ -109,7 +109,7 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             self.assertEqual(len(sample["nearest_point_world_mm"]), 3)
 
     def test_bvh_nearest_triangle_matches_brute_force_on_separated_triangles(self):
-        from WaxMold.slider_contact_mesh import _build_triangle_bvh, _nearest_triangle_bvh
+        from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _nearest_triangle_bvh, _closest_point_on_triangle, _norm, _sub)
         triangles = [
             ((0, 0, 0), (1, 0, 0), (0, 1, 0)),
             ((5, 0, 0), (6, 0, 0), (5, 1, 0)),
