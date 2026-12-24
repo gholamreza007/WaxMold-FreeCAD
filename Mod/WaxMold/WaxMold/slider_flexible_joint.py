@@ -87,13 +87,16 @@ def analyze_flexible_preloaded_joint(
         bolt_stiffness_each_n_mm, member_stiffness_each_n_mm,
         patch_center_x_mm=None, patch_center_y_mm=None,
         series_terms_x=12, series_terms_y=12, evaluation_grid=31,
-        equilibrium_tolerance=1e-9, max_iterations=100):
+        equilibrium_tolerance=1e-9, max_iterations=100,
+        contact_positions_mm=None, contact_preload_n=None,
+        contact_stiffness_n_mm=None):
     """Solve nonlinear plate/bolt/contact equilibrium.
 
     Coordinates are measured from the lower-left plate corner in mm.
     Positive load opens the joint. Stiffness inputs are N/mm; plate material
-    modulus is GPa. Each bolt has a tension-only spring and a compression-only
-    member-contact spring, both initially carrying the specified preload.
+    modulus is GPa. Bolts are tension-only springs. Compression-only member
+    contact springs may be distributed over independent coordinates; when
+    omitted, the legacy colocated bolt/contact spring model is retained.
     """
     a = _positive(length_x_mm, "Plate X length") * 1e-3
     b = _positive(length_y_mm, "Plate Y length") * 1e-3
@@ -135,7 +138,40 @@ def analyze_flexible_preloaded_joint(
         return [_positive(value, name)] * count_bolts
     preload = expand(preload_each_n, "Bolt preload")
     kb = _expand_stiffness(bolt_stiffness_each_n_mm, count_bolts, "Bolt stiffness")
-    km = _expand_stiffness(member_stiffness_each_n_mm, count_bolts, "Member stiffness")
+    if contact_positions_mm is None:
+        contact_positions = list(positions)
+        contact_preload = list(preload)
+        contact_k = _expand_stiffness(member_stiffness_each_n_mm, count_bolts,
+                                      "Member stiffness")
+        contact_mode = "colocated_bolt_springs"
+    else:
+        contact_positions = []
+        for point in contact_positions_mm:
+            if len(point) != 2:
+                raise ValueError("Each contact coordinate must be an (x, y) pair.")
+            x, y = float(point[0])*1e-3, float(point[1])*1e-3
+            if (not math.isfinite(x) or not math.isfinite(y) or
+                    not (0.0 < x < a and 0.0 < y < b)):
+                raise ValueError("Every contact spring must lie strictly inside the plate.")
+            contact_positions.append((x, y))
+        if not contact_positions:
+            raise ValueError("At least one distributed contact spring is required.")
+        if contact_preload_n is None or contact_stiffness_n_mm is None:
+            raise ValueError("Distributed contact requires preload and stiffness inputs.")
+        if isinstance(contact_preload_n, (list, tuple)):
+            if len(contact_preload_n) != len(contact_positions):
+                raise ValueError("Contact preload must contain one value per contact spring.")
+            contact_preload = [_positive(v, "Contact preload") for v in contact_preload_n]
+        else:
+            contact_preload = [_positive(contact_preload_n, "Contact preload")] * len(contact_positions)
+        if isinstance(contact_stiffness_n_mm, (list, tuple)):
+            if len(contact_stiffness_n_mm) != len(contact_positions):
+                raise ValueError("Contact stiffness must contain one value per contact spring.")
+            contact_k = [_positive(v, "Contact stiffness") * 1000.0
+                         for v in contact_stiffness_n_mm]
+        else:
+            contact_k = [_positive(contact_stiffness_n_mm, "Contact stiffness") * 1000.0] * len(contact_positions)
+        contact_mode = "independent_distributed_compression_springs"
 
     d = e*t**3/(12.0*(1.0-nu*nu))
     pressure = (load/(px*py))
@@ -151,8 +187,12 @@ def analyze_flexible_preloaded_joint(
             modes.append((m, n, alpha, beta, modal_k, modal_load))
     diagonal = [item[4] for item in modes]
     force = [item[5] for item in modes]
-    basis = [[math.sin(mode[2]*x)*math.sin(mode[3]*y)
-              for mode in modes] for x, y in positions]
+    bolt_basis = [[math.sin(mode[2]*x)*math.sin(mode[3]*y)
+                   for mode in modes] for x, y in positions]
+    contact_basis = [[math.sin(mode[2]*x)*math.sin(mode[3]*y)
+                      for mode in modes] for x, y in contact_positions]
+    # One low-rank tangent update contains independent bolt and contact nodes.
+    basis = bolt_basis + contact_basis
     tolerance_force = _positive(equilibrium_tolerance, "Equilibrium tolerance") * max(
         1.0, max([abs(v) for v in force] + [abs(load)]))
 
@@ -162,20 +202,25 @@ def analyze_flexible_preloaded_joint(
         for iteration in range(1, int(max_iterations)+1):
             residual = [diagonal[j]*q[j]-target[j] for j in range(len(modes))]
             tangent_k = []
-            states = []
+            bolt_states = []
+            contact_states = []
             for i in range(count_bolts):
-                delta = sum(basis[i][j]*q[j] for j in range(len(modes)))
+                delta = sum(bolt_basis[i][j]*q[j] for j in range(len(modes)))
                 tension = max(0.0, preload[i]+kb[i]*delta)
-                clamp = max(0.0, preload[i]-km[i]*delta)
-                kt = (kb[i] if tension > 0.0 else 0.0) + (km[i] if clamp > 0.0 else 0.0)
-                tangent_k.append(kt)
-                states.append((delta, tension, clamp, tension > 0.0, clamp > 0.0))
-                internal = tension-clamp
+                tangent_k.append(kb[i] if tension > 0.0 else 0.0)
+                bolt_states.append((delta, tension, tension > 0.0))
                 for j in range(len(modes)):
-                    residual[j] += basis[i][j]*internal
+                    residual[j] += bolt_basis[i][j]*tension
+            for i in range(len(contact_positions)):
+                delta = sum(contact_basis[i][j]*q[j] for j in range(len(modes)))
+                clamp = max(0.0, contact_preload[i]-contact_k[i]*delta)
+                tangent_k.append(contact_k[i] if clamp > 0.0 else 0.0)
+                contact_states.append((delta, clamp, clamp > 0.0))
+                for j in range(len(modes)):
+                    residual[j] -= contact_basis[i][j]*clamp
             norm = max(abs(v) for v in residual)
             if norm <= tolerance_force:
-                return q, states, norm, iteration
+                return q, bolt_states, contact_states, norm, iteration
             correction = _woodbury_solve(diagonal, basis, tangent_k,
                                          [-v for v in residual])
             accepted = False
@@ -185,11 +230,15 @@ def analyze_flexible_preloaded_joint(
                 trial_residual = [diagonal[j]*trial[j]-target[j]
                                   for j in range(len(modes))]
                 for i in range(count_bolts):
-                    delta = sum(basis[i][j]*trial[j] for j in range(len(modes)))
-                    internal = max(0.0, preload[i]+kb[i]*delta) - max(
-                        0.0, preload[i]-km[i]*delta)
+                    delta = sum(bolt_basis[i][j]*trial[j] for j in range(len(modes)))
+                    tension = max(0.0, preload[i]+kb[i]*delta)
                     for j in range(len(modes)):
-                        trial_residual[j] += basis[i][j]*internal
+                        trial_residual[j] += bolt_basis[i][j]*tension
+                for i in range(len(contact_positions)):
+                    delta = sum(contact_basis[i][j]*trial[j] for j in range(len(modes)))
+                    clamp = max(0.0, contact_preload[i]-contact_k[i]*delta)
+                    for j in range(len(modes)):
+                        trial_residual[j] -= contact_basis[i][j]*clamp
                 trial_norm = max(abs(v) for v in trial_residual)
                 if trial_norm < norm or step <= 2.0**-31:
                     q = trial
@@ -200,26 +249,37 @@ def analyze_flexible_preloaded_joint(
                 raise ValueError("Flexible joint Newton line search failed to reduce residual.")
         raise ValueError("Flexible joint equilibrium exceeded {} iterations.".format(max_iterations))
 
-    q, states, residual, iterations = response(1.0)
+    q, bolt_states, contact_states, residual, iterations = response(1.0)
     first_sep = None
-    if any(not state[4] for state in states):
+    if any(not state[2] for state in contact_states):
         low, high = 0.0, 1.0
         for _ in range(60):
             mid = 0.5*(low+high)
-            _, mid_states, _, _ = response(mid)
-            if any(not state[4] for state in mid_states):
+            _, _, mid_contacts, _, _ = response(mid)
+            if any(not state[2] for state in mid_contacts):
                 high = mid
             else:
                 low = mid
         first_sep = high
     bolt_results = []
-    for i, state in enumerate(states):
-        delta, tension, clamp, bolt_active, contact_active = state
+    for i, state in enumerate(bolt_states):
+        delta, tension, bolt_active = state
         bolt_results.append({
             "index": i+1, "position_mm": [positions[i][0]*1000.0, positions[i][1]*1000.0],
             "plate_opening_mm": delta*1000.0, "initial_preload_n": preload[i],
-            "bolt_tension_n": tension, "member_clamp_n": clamp,
-            "bolt_tension_active": bolt_active, "member_contact_active": contact_active,
+            "bolt_tension_n": tension, "bolt_tension_active": bolt_active
+        })
+    contact_results = []
+    for i, state in enumerate(contact_states):
+        delta, clamp, contact_active = state
+        contact_results.append({
+            "index": i+1,
+            "position_mm": [contact_positions[i][0]*1000.0,
+                            contact_positions[i][1]*1000.0],
+            "plate_opening_mm": delta*1000.0,
+            "initial_preload_n": contact_preload[i],
+            "member_clamp_n": clamp,
+            "member_contact_active": contact_active,
             "separated": not contact_active
         })
     x_values = [a*i/float(grid-1) for i in range(grid)]
@@ -266,9 +326,9 @@ def analyze_flexible_preloaded_joint(
             if sigma_vm > max_sigma_vm:
                 max_sigma_vm = sigma_vm
                 max_sigma_loc = (x, y)
-    separated = [item["index"] for item in bolt_results if item["separated"]]
+    separated = [item["index"] for item in contact_results if item["separated"]]
     return {
-        "model": "Nonlinear Kirchhoff-Love SSSS plate with Navier modes, tension-only bolts and compression-only member contacts",
+        "model": "Nonlinear Kirchhoff-Love SSSS plate with Navier modes, discrete tension-only bolts and independently distributed compression-only contact springs",
         "status": ("post_separation_equilibrium" if separated else "all_member_contacts_engaged"),
         "plate": {"length_x_mm": a*1000.0, "length_y_mm": b*1000.0,
                   "thickness_mm": t*1000.0, "elastic_modulus_gpa": e/1e9,
@@ -281,6 +341,9 @@ def analyze_flexible_preloaded_joint(
         "bolt_count": count_bolts, "separated_bolt_indices": separated,
         "first_separation_load_factor": first_sep,
         "bolt_results": bolt_results,
+        "contact_model": contact_mode,
+        "contact_spring_count": len(contact_results),
+        "contact_results": contact_results,
         "maximum_absolute_deflection_mm": max_w*1000.0,
         "maximum_deflection_location_mm": [max_loc[0]*1000.0, max_loc[1]*1000.0],
         "maximum_surface_von_mises_mpa": max_sigma_vm/1e6,
@@ -295,8 +358,11 @@ def analyze_flexible_preloaded_joint(
             "Nonlinear modal screening model, not full 3D contact FEA. Assumes a homogeneous "
             "isotropic thin Kirchhoff-Love plate, small deflection, ideal simply-supported "
             "edges, uniform finite rectangular pressure patch, and discrete normal springs. "
-            "Bolt and member springs are tension-only and compression-only respectively. "
-            "No prying/contact-pressure distribution, local hole bearing, bolt bending, "
+            "Bolt tension is tension-only; member contact is represented by discrete "
+            "compression-only springs that may be placed independently of bolt coordinates. "
+            "This is a nodal spring-foundation approximation, not a continuous contact-pressure "
+            "solution; contact grid density and stiffness calibration require convergence checks. "
+            "No local contact-pressure field, prying/contact stress, local hole bearing, bolt bending, "
             "frictional slip, shear transfer, gasket, preload scatter/relaxation, thermal "
             "gradients, plasticity, fatigue, ribs, welds or large-deflection effects. "
             "Check modal/grid convergence and validate real boundary conditions before design release."
