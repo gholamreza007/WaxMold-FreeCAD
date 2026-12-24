@@ -6803,8 +6803,24 @@ class AnalyzeOpposingContactFacesCommand:
             review_group.AnalysisMetadataJSON = json.dumps({
                 "maximum_absolute_gap_mm": maximum_gap,
                 "maximum_lateral_offset_mm": maximum_lateral,
-                "reference_normal": list(normal),
-                "tessellation_deflection_mm": deflection,
+                "reference_normal_world": list(normal),
+                "selected_face_owners": [
+                    {
+                        "object_name": first_object.Name,
+                        "object_label": first_object.Label,
+                        "placement_base_mm": [first_placement.Base.x, first_placement.Base.y, first_placement.Base.z],
+                        "placement_rotation_quaternion": list(first_placement.Rotation.Q)
+                    },
+                    {
+                        "object_name": second_object.Name,
+                        "object_label": second_object.Label,
+                        "placement_base_mm": [second_placement.Base.x, second_placement.Base.y, second_placement.Base.z],
+                        "placement_rotation_quaternion": list(second_placement.Rotation.Q)
+                    }
+                ],
+                "mesh_coordinate_space": "world",
+                "object_placement_applied_once": True,
+                "tessellation_deflection_mm": adaptive_analysis["final_deflection_mm"],
                 "sample_count": result["sample_count"],
                 "classification_counts": {key: len(value) for key, value in sample_groups.items()},
                 "area_statistics": area_statistics,
@@ -6874,7 +6890,7 @@ class AnalyzeOpposingContactFacesCommand:
                     result["bvh_triangle_tests"], result["bvh_node_visits"]),
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
-                "Tessellation deflection: {:.4f} mm".format(deflection),
+                "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
                 "Reference normal: ({:.5f}, {:.5f}, {:.5f})".format(*normal),
                 "Adaptive mode re-tessellates the original selected CAD faces; it does not subdivide the old mesh.",
                 adaptive_analysis["limitations"],
