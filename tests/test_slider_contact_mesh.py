@@ -602,7 +602,7 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertTrue(result["history"][2]["inter_pass_metrics_stable"])
         self.assertEqual(len(calls), 6)
         self.assertEqual(result["method"],
-                         "iterative_original_cad_face_retessellation_with_residual_screening")
+                         "iterative_original_cad_face_retessellation_with_residual_and_interpass_checks")
 
     def test_adaptive_cad_retessellation_reports_iteration_limit(self):
         vertices = [(0, 0, 0), (10, 0, 0), (0, 10, 0)]
