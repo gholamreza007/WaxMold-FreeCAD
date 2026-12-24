@@ -74,25 +74,91 @@ def build_contact_springs_from_triangles(
             raise ValueError("Contact mesh vertex lies outside the plate coordinate bounds.")
         projected.append((x, y))
     result_positions, result_areas = [], []
+    canonical_facets = set()
+    edge_uses = {}
+    facet_edges = []
+    facet_aspect_ratios = []
     for index, tri in enumerate(triangles):
         if len(tri) != 3:
             raise ValueError("Triangle {} must contain exactly three vertex indices.".format(index))
-        ids = tuple(int(i) for i in tri)
+        raw_ids = tuple(tri)
+        ids = []
+        for raw in raw_ids:
+            if isinstance(raw, bool):
+                raise ValueError("Triangle {} contains a non-integer vertex index.".format(index))
+            try:
+                converted = int(raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Triangle {} contains a non-integer vertex index.".format(index))
+            if converted != raw:
+                raise ValueError("Triangle {} contains a non-integer vertex index.".format(index))
+            ids.append(converted)
+        ids = tuple(ids)
         if len(set(ids)) != 3 or any(i < 0 or i >= len(vertices) for i in ids):
             raise ValueError("Triangle {} contains repeated or invalid vertex indices.".format(index))
+        canonical = tuple(sorted(ids))
+        if canonical in canonical_facets:
+            raise ValueError("Triangle {} duplicates an existing facet.".format(index))
+        canonical_facets.add(canonical)
         p0, p1, p2 = (vertices[i] for i in ids)
+        edge_lengths = (_norm(_sub(p1, p0)), _norm(_sub(p2, p1)),
+                        _norm(_sub(p0, p2)))
         area = 0.5*_norm(_cross(_sub(p1, p0), _sub(p2, p0)))
         if not math.isfinite(area) or area < min_area:
             raise ValueError("Triangle {} is degenerate or below the minimum area.".format(index))
+        aspect = max(length*length for length in edge_lengths) / (
+            4.0*math.sqrt(3.0)*area)
+        facet_aspect_ratios.append(aspect)
         x = sum(projected[i][0] for i in ids)/3.0
         y = sum(projected[i][1] for i in ids)/3.0
         result_positions.append((min(lx, max(0.0, x)), min(ly, max(0.0, y))))
         result_areas.append(area)
+        edges = []
+        for a_id, b_id in ((ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[0])):
+            edge = tuple(sorted((a_id, b_id)))
+            edge_uses[edge] = edge_uses.get(edge, 0) + 1
+            edges.append(edge)
+        facet_edges.append(edges)
+    nonmanifold_edges = [edge for edge, uses in edge_uses.items() if uses > 2]
+    if nonmanifold_edges:
+        raise ValueError("Contact mesh has non-manifold edges shared by more than two triangles.")
+    facet_adjacency = [set() for _ in triangles]
+    edge_owners = {}
+    for facet_index, edges in enumerate(facet_edges):
+        for edge in edges:
+            if edge in edge_owners:
+                other = edge_owners[edge]
+                facet_adjacency[facet_index].add(other)
+                facet_adjacency[other].add(facet_index)
+            else:
+                edge_owners[edge] = facet_index
+    remaining = set(range(len(triangles)))
+    component_count = 0
+    while remaining:
+        component_count += 1
+        pending = [remaining.pop()]
+        while pending:
+            current = pending.pop()
+            for neighbour in facet_adjacency[current]:
+                if neighbour in remaining:
+                    remaining.remove(neighbour)
+                    pending.append(neighbour)
+    boundary_edge_count = sum(1 for uses in edge_uses.values() if uses == 1)
+    if boundary_edge_count == 0:
+        mesh_boundary_status = "closed"
+    else:
+        mesh_boundary_status = "open_boundary_edges_present"
     return {
         "contact_positions_mm": result_positions,
         "contact_tributary_areas_mm2": result_areas,
         "triangle_count": len(result_positions),
         "total_contact_area_mm2": sum(result_areas),
+        "boundary_edge_count": boundary_edge_count,
+        "boundary_status": mesh_boundary_status,
+        "connected_component_count": component_count,
+        "minimum_triangle_area_mm2": min(result_areas),
+        "maximum_triangle_area_mm2": max(result_areas),
+        "maximum_triangle_aspect_ratio": max(facet_aspect_ratios),
         "area_method": "3d_triangle_area_lumped_at_projected_triangle_centroid",
         "limitations": (
             "One discrete spring per surface triangle. Triangle areas are true 3D areas, "
@@ -135,6 +201,12 @@ def analyze_flexible_joint_with_contact_mesh(
     result["contact_mesh"] = {
         "triangle_count": mesh["triangle_count"],
         "total_contact_area_mm2": mesh["total_contact_area_mm2"],
+        "boundary_edge_count": mesh["boundary_edge_count"],
+        "boundary_status": mesh["boundary_status"],
+        "connected_component_count": mesh["connected_component_count"],
+        "minimum_triangle_area_mm2": mesh["minimum_triangle_area_mm2"],
+        "maximum_triangle_area_mm2": mesh["maximum_triangle_area_mm2"],
+        "maximum_triangle_aspect_ratio": mesh["maximum_triangle_aspect_ratio"],
         "area_method": mesh["area_method"],
         "limitations": mesh["limitations"]
     }
