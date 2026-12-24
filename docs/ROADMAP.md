@@ -314,3 +314,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - The flexible-joint GUI discretizes each selected CAD face edge and compares the mesh and CAD boundaries symmetrically using quarter-point-to-segment distances.
 - The check records both directed maximum deviations, segment counts, perimeter lengths/error, tolerance, and an explicit non-exact-proof limitation; mismatches stop the assessment.
 - This is a sampled geometric correspondence screen, not exact B-rep wire topology equivalence. Loop nesting/orientation, tiny defects between samples, edge discretization API behavior, and FreeCAD object/subobject placement still require runtime validation.
+### Opposing contact-surface gap screening
+- Added a pure-Python symmetric mesh-pair proximity analyzer for two triangulated contact faces.
+- Samples each triangle at its three vertices, three edge midpoints, and centroid; each sample is projected to the nearest triangle on the opposing mesh.
+- Reports signed normal gap range/mean, gap spread, maximum nearest-surface distance, lateral offset, sample count, and tolerance pass/fail. Negative signed gaps flag sampled interference relative to the supplied reference normal.
+- Input meshes and reference normal are validated; the analyzer explicitly labels its result as a sampled screen, not exact intersection detection or continuous contact mechanics.
+- Current implementation is a callable analysis API; selection/UI integration for choosing and mapping both opposing CAD faces remains pending. Mesh density and nearest-triangle search cost also need practical benchmarking.
