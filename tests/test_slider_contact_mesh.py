@@ -8,7 +8,7 @@ MODULE_DIR = os.path.abspath(os.path.join(
 if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
-from WaxMold.slider_contact_mesh import build_contact_springs_from_triangles
+from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,\n                                           analyze_flexible_joint_with_contact_mesh)
 
 
 class ContactSurfaceMeshTests(unittest.TestCase):
@@ -63,6 +63,26 @@ class ContactSurfaceMeshTests(unittest.TestCase):
     def test_rejects_triangle_centroid_outside_plate(self):
         with self.assertRaises(ValueError):
             self.build([(-5, 1, 0), (-2, 1, 0), (-3, 4, 0)], [(0, 1, 2)])
+
+    def test_mesh_adapter_runs_flexible_joint_solver_and_records_mesh(self):
+        solver = dict(
+            length_x_mm=10.0, length_y_mm=10.0, thickness_mm=2.0,
+            elastic_modulus_gpa=200.0, poisson_ratio=0.3,
+            total_separating_load_n=100.0, patch_width_x_mm=2.0,
+            patch_width_y_mm=2.0,
+            bolt_positions_mm=[(2, 2), (8, 2), (8, 8), (2, 8)],
+            preload_each_n=1000.0, bolt_stiffness_each_n_mm=10000.0,
+            member_stiffness_each_n_mm=20000.0,
+            series_terms_x=6, series_terms_y=6, evaluation_grid=7)
+        result = analyze_flexible_joint_with_contact_mesh(
+            [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+            [(0, 1, 2), (0, 2, 3)], (0, 0, 0), (1, 0, 0),
+            (0, 1, 0), (0, 0, 1), 10, 10, 0.5, 0.02, solver)
+        self.assertEqual(result["contact_model"],
+                         "area_weighted_distributed_compression_springs")
+        self.assertEqual(result["contact_mesh"]["triangle_count"], 2)
+        self.assertAlmostEqual(result["contact_mesh"]["total_contact_area_mm2"], 100.0)
+        self.assertEqual(result["contact_spring_count"], 2)
 
 
 if __name__ == "__main__":
