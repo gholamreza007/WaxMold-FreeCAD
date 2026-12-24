@@ -224,3 +224,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added persistent FreeCAD report objects and GUI command `WaxMold_AssessSliderFastenerStrength`. Select the saved elastic bolt-group assessment, enter actual tensile/shear effective areas, proof/yield strength, preload and design factor, then create a linked per-bolt report.
 - The command is registered in the Slider Engineering menu. Default dialog values are examples only and must be replaced with the actual fastener specification before interpreting results.
 - This is preliminary screening only: joint separation, prying, preload scatter/loss, thread stripping, bearing, fatigue, bolt bending, thermal derating and code-specific interaction rules remain outside the model. The assumed areas and material strengths must come from the actual fastener specification and joint geometry.
+
+## Slider fastener fatigue screening
+
+- Added `assess_bolt_fatigue_miner` for user-supplied stress-cycle bins. It applies a tensile-mean Goodman correction, a Basquin S-N relation and linear Miner cumulative damage; optional endurance-limit handling is explicit and only used when the user supplies a justified value.
+- Added a persistent linked FreeCAD fatigue report and GUI command `WaxMold_AssessSliderFastenerFatigue`, registered in Slider Engineering. The command accepts cycle bins as JSON and requests the material S-N inputs and design factor.
+- The cycle history must already represent valid local bolt stress ranges and means. The tool does not generate the history, perform rainflow counting, calculate thread-root stress concentration, or certify fatigue life. Material S-N data and design rules must be validated for the selected fastener, environment and temperature.
