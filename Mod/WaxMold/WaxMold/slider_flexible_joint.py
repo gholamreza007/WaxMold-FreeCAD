@@ -381,6 +381,12 @@ def analyze_flexible_preloaded_joint(
                 max_sigma_vm = sigma_vm
                 max_sigma_loc = (x, y)
     separated = [item["index"] for item in contact_results if item["separated"]]
+    separated_bolts = [
+        item["index"] for item in bolt_results
+        if item.get("separated", False)]
+    total_contact_area = (
+        sum(contact_areas) if contact_areas and contact_areas[0] is not None else None)
+    total_initial_clamp = sum(contact_preload)
     return {
         "model": "Nonlinear Kirchhoff-Love SSSS plate with Navier modes, discrete tension-only bolts and independently distributed compression-only contact springs",
         "status": ("post_separation_equilibrium" if separated else "all_member_contacts_engaged"),
@@ -392,8 +398,12 @@ def analyze_flexible_preloaded_joint(
                  "patch_center_y_mm": cy*1000.0, "uniform_pressure_mpa": pressure/1e6},
         "series": {"terms_x": mx, "terms_y": ny, "mode_count": len(modes),
                    "evaluation_grid": grid},
-        "bolt_count": count_bolts, "separated_bolt_indices": separated,
+        "bolt_count": count_bolts,
+        "separated_bolt_indices": separated_bolts,
+        "separated_contact_indices": separated,
         "first_separation_load_factor": first_sep,
+        "total_initial_contact_clamp_n": total_initial_clamp,
+        "total_contact_tributary_area_mm2": total_contact_area,
         "bolt_results": bolt_results,
         "contact_model": contact_mode,
         "contact_spring_count": len(contact_results),
