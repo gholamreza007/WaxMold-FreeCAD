@@ -6777,6 +6777,7 @@ class AnalyzeOpposingContactFacesCommand:
                 "nearest_search_method": result["nearest_search_method"],
                 "surface_pair_is_exact_proof": False
             }, sort_keys=True)
+            created_map_objects = []
             try:
                 import Points
                 styles = {
@@ -6789,13 +6790,18 @@ class AnalyzeOpposingContactFacesCommand:
                     if not points:
                         continue
                     feature = doc.addObject("Points::Feature", "GapMap_" + category)
+                    created_map_objects.append(feature.Name)
                     feature.Label = "Gap map — {} ({} samples)".format(styles[category][0], len(points))
                     feature.Points = Points.Points([App.Vector(*point) for point in points])
                     feature.ViewObject.PointColor = styles[category][1]
                     feature.ViewObject.PointSize = 7.0
                     review_group.addObject(feature)
             except Exception:
-                doc.removeObject(review_group.Name)
+                for object_name in reversed(created_map_objects):
+                    if doc.getObject(object_name):
+                        doc.removeObject(object_name)
+                if doc.getObject(review_group.Name):
+                    doc.removeObject(review_group.Name)
                 raise
             doc.recompute()
             Gui.activeDocument().activeView().fitAll()
