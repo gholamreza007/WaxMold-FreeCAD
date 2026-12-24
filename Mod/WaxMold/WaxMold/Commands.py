@@ -6831,6 +6831,20 @@ class AnalyzeOpposingContactFacesCommand:
                 result["limitations"]
             ]
             message = "\n".join(lines)
+            csv_filename, selected_filter = QtGui.QFileDialog.getSaveFileName(
+                None, "WaxMold — Export contact gap samples",
+                "ContactGapSamples.csv", "CSV files (*.csv)")
+            if isinstance(csv_filename, (tuple, list)):
+                csv_filename = csv_filename[0]
+            if csv_filename:
+                if not csv_filename.lower().endswith(".csv"):
+                    csv_filename += ".csv"
+                csv_content = contact_gap_samples_csv(
+                    result["gap_samples"], maximum_gap, maximum_lateral)
+                with open(csv_filename, "w", encoding="utf-8", newline="") as csv_file:
+                    csv_file.write(csv_content)
+                lines.append("CSV sample data exported: {}".format(csv_filename))
+                message = "\n".join(lines)
             if result["surface_pair_passed"]:
                 QtGui.QMessageBox.information(None, "WaxMold — Contact surface pair", message)
             else:
