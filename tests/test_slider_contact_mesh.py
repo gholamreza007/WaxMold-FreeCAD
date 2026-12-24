@@ -18,6 +18,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            contact_gap_field_vtk,
                                            summarize_contact_gap_interpolated_area,
                                            plan_contact_gap_mesh_refinement,
+                                           contact_gap_refinement_plan_csv,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -537,6 +538,40 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             plan_contact_gap_mesh_refinement(samples, 0.1, 0.1, 0.01, 0.01,
                                              maximum_flagged_triangles=0)
+
+
+    def test_refinement_plan_csv_exports_ranked_recommendations(self):
+        samples = self._synthetic_gap_samples(
+            [0.0, 0.0, 0.0, 0.4, 0.0, 0.0, 0.2], [0.0]*7)
+        plan = plan_contact_gap_mesh_refinement(
+            samples, 0.1, 0.1, 0.05, 0.05)
+        content = contact_gap_refinement_plan_csv(plan)
+        import csv
+        import io
+        rows = list(csv.DictReader(io.StringIO(content)))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["source_face"], "first")
+        self.assertEqual(rows[0]["source_triangle_index"], "0")
+        self.assertIn("gap_nonlinearity", rows[0]["reasons"])
+
+    def test_refinement_plan_csv_rejects_duplicate_or_invalid_rows(self):
+        plan = {"recommendations": [
+            {"source_face": "first", "source_triangle_index": 0,
+             "maximum_gap_residual_mm": 0.1, "maximum_lateral_residual_mm": 0.0,
+             "priority_score": 2.0, "recommended_refinement_levels": 2,
+             "reasons": ["gap_nonlinearity"]},
+            {"source_face": "first", "source_triangle_index": 0,
+             "maximum_gap_residual_mm": 0.1, "maximum_lateral_residual_mm": 0.0,
+             "priority_score": 2.0, "recommended_refinement_levels": 2,
+             "reasons": ["gap_nonlinearity"]}]}
+        with self.assertRaises(ValueError):
+            contact_gap_refinement_plan_csv(plan)
+        with self.assertRaises(ValueError):
+            contact_gap_refinement_plan_csv({"recommendations": [
+                {"source_face": "first", "source_triangle_index": 0,
+                 "maximum_gap_residual_mm": float("nan"),
+                 "maximum_lateral_residual_mm": 0.0, "priority_score": 1.0,
+                 "recommended_refinement_levels": 1, "reasons": ["bad"]}]})
 
 
 if __name__ == "__main__":
