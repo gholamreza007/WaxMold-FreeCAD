@@ -405,7 +405,7 @@ def _validated_mesh_triangles(vertices_world_mm, triangles, label):
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
-        maximum_lateral_offset_mm=0.1):
+        maximum_lateral_offset_mm=0.1, maximum_triangles_per_face=2000):
     """Screen two triangulated contact faces using symmetric nearest-triangle samples.
 
     Reports signed normal gap and tangential nearest-point offset in both
@@ -422,6 +422,14 @@ def analyze_opposing_contact_meshes(
         raise ValueError("Maximum gap must be finite and non-negative.")
     if not math.isfinite(max_lateral) or max_lateral < 0.0:
         raise ValueError("Maximum lateral offset must be finite and non-negative.")
+    triangle_limit = int(maximum_triangles_per_face)
+    if isinstance(maximum_triangles_per_face, bool) or triangle_limit != maximum_triangles_per_face or triangle_limit < 1:
+        raise ValueError("Maximum triangles per face must be a positive integer.")
+    if len(first_triangles) > triangle_limit or len(second_triangles) > triangle_limit:
+        raise ValueError(
+            "Opposing-face mesh exceeds the {}-triangle-per-face screening limit; "
+            "increase tessellation deflection or call the API with an explicitly reviewed limit.".format(
+                triangle_limit))
     first = _validated_mesh_triangles(first_vertices_world_mm, first_triangles, "First")
     second = _validated_mesh_triangles(second_vertices_world_mm, second_triangles, "Second")
     samples_per_triangle = 7
@@ -466,6 +474,7 @@ def analyze_opposing_contact_meshes(
         "surface_pair_passed": gap_ok and lateral_ok,
         "sample_count": len(gaps),
         "samples_per_triangle": samples_per_triangle,
+        "maximum_triangles_per_face": triangle_limit,
         "minimum_signed_gap_mm": minimum_gap,
         "maximum_signed_gap_mm": maximum_gap,
         "mean_signed_gap_mm": sum(gaps)/len(gaps),
