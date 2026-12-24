@@ -5916,12 +5916,13 @@ class AnalyzeFlexiblePreloadedJointCommand:
                 None, "WaxMold — Flexible joint contact",
                 "Member contact representation:",
                 ["Legacy contact springs colocated with bolts",
-                 "Distributed compression-spring contact grid"], 1, False)
+                 "Discrete distributed compression-spring grid",
+                 "Area-weighted contact foundation grid"], 2, False)
             if not ok:
                 return
             contact_options = {}
             contact_description = "Contact springs colocated with bolt axes"
-            if contact_mode == "Distributed compression-spring contact grid":
+            if contact_mode == "Discrete distributed compression-spring grid":
                 contact_columns, ok = QtGui.QInputDialog.getInt(
                     None, "WaxMold — Distributed contact", "Contact grid columns:",
                     3, 2, 100, 1)
@@ -5961,6 +5962,72 @@ class AnalyzeFlexiblePreloadedJointCommand:
                     "{} nodes; {:.3f} N/node; {:.3f} N/mm/node".format(
                         contact_columns, contact_rows, contact_count,
                         contact_preload, contact_stiffness))
+            elif contact_mode == "Area-weighted contact foundation grid":
+                contact_columns, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Area-weighted contact", "Contact grid columns:",
+                    5, 2, 100, 1)
+                if not ok:
+                    return
+                contact_rows, ok = QtGui.QInputDialog.getInt(
+                    None, "WaxMold — Area-weighted contact", "Contact grid rows:",
+                    5, 2, 100, 1)
+                if not ok:
+                    return
+                footprint_x, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Contact footprint", "Contact footprint width X (mm):",
+                    values[0]*0.8, 0.001, values[0], 3)
+                if not ok:
+                    return
+                footprint_y, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Contact footprint", "Contact footprint width Y (mm):",
+                    values[1]*0.8, 0.001, values[1], 3)
+                if not ok:
+                    return
+                center_x, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Contact footprint", "Contact footprint center X (mm):",
+                    values[0]*0.5, footprint_x*0.5, values[0]-footprint_x*0.5, 3)
+                if not ok:
+                    return
+                center_y, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Contact footprint", "Contact footprint center Y (mm):",
+                    values[1]*0.5, footprint_y*0.5, values[1]-footprint_y*0.5, 3)
+                if not ok:
+                    return
+                contact_count = contact_columns * contact_rows
+                cell_area = footprint_x * footprint_y / float(contact_count)
+                contact_positions = [
+                    (center_x-footprint_x*0.5+(col+0.5)*footprint_x/contact_columns,
+                     center_y-footprint_y*0.5+(row+0.5)*footprint_y/contact_rows)
+                    for row in range(contact_rows) for col in range(contact_columns)]
+                default_pressure = values[12] * len(bolt_positions) / (
+                    footprint_x * footprint_y)
+                contact_pressure, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Area-weighted contact",
+                    "Initial contact preload pressure (MPa):",
+                    default_pressure, 0.000001, 1e9, 6)
+                if not ok:
+                    return
+                default_foundation = values[14] * len(bolt_positions) / (
+                    footprint_x * footprint_y)
+                foundation_stiffness, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Area-weighted contact",
+                    "Normal foundation stiffness (N/mm³):",
+                    default_foundation, 0.000000001, 1e12, 9)
+                if not ok:
+                    return
+                contact_options = {
+                    "contact_positions_mm": contact_positions,
+                    "contact_tributary_areas_mm2": cell_area,
+                    "contact_preload_pressure_mpa": contact_pressure,
+                    "contact_foundation_stiffness_n_mm3": foundation_stiffness
+                }
+                contact_description = (
+                    "Area-weighted foundation grid: {} × {} nodes over {:.3f} × {:.3f} mm; "
+                    "center ({:.3f}, {:.3f}) mm; {:.3f} mm²/node; "
+                    "preload {:.6g} MPa; stiffness {:.6g} N/mm³".format(
+                        contact_columns, contact_rows, footprint_x, footprint_y,
+                        center_x, center_y, cell_area, contact_pressure,
+                        foundation_stiffness))
             result = analyze_flexible_preloaded_joint(
                 values[0], values[1], values[2], values[3], values[4],
                 values[5], values[6], values[7], bolt_positions,
