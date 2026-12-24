@@ -103,6 +103,8 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(len(result["gap_samples"]), result["sample_count"])
         self.assertGreater(result["bvh_node_visits"], 0)
         self.assertGreater(result["bvh_triangle_tests"], 0)
+        self.assertAlmostEqual(result["p95_absolute_gap_mm"], 0.2)
+        self.assertIn("source_point_world_mm", result["minimum_gap_sample"])
         for sample in result["gap_samples"]:
             self.assertAlmostEqual(sample["signed_gap_mm"], 0.2)
             self.assertEqual(len(sample["source_point_world_mm"]), 3)
