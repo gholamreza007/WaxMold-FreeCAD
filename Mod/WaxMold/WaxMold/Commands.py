@@ -6363,7 +6363,7 @@ class AssessSliderFastenerFatigueCommand:
             cycle_json, ok = QtGui.QInputDialog.getMultiLineText(
                 None, "WaxMold — Fatigue history",
                 "Cycle bins JSON: [{\"stress_range_mpa\": 80, \"mean_stress_mpa\": 60, \"count\": 100000}]",
-                "[{\\\"stress_range_mpa\\\": 80, \\\"mean_stress_mpa\\\": 60, \\\"count\\\": 100000}]")
+                "[{\"stress_range_mpa\": 80, \"mean_stress_mpa\": 60, \"count\": 100000}]")
             if not ok:
                 return
             bins = json.loads(cycle_json)
@@ -6382,7 +6382,7 @@ class AssessSliderFastenerFatigueCommand:
             report = create_slider_fastener_fatigue_object(App.ActiveDocument, source, result)
             QtGui.QMessageBox.information(
                 None, "WaxMold — Fatigue assessment",
-                "Status: {}\\nMiner damage: {:.6g}\\nCycle bins: {}\\nReport: {}\\n\\n{}".format(
+                "Status: {}\nMiner damage: {:.6g}\nCycle bins: {}\nReport: {}\n\n{}".format(
                     result["status"], result["total_miner_damage"], result["cycle_bin_count"],
                     report.Name, result["limitations"]))
         except RuntimeError as exc:
