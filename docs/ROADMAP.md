@@ -302,3 +302,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - The planar contact mapper now checks the signed projected area of every facet and rejects meshes whose triangles mix clockwise and counter-clockwise winding. A globally reversed but internally consistent tessellation remains valid; winding is reported as provenance.
 - This catches malformed/inconsistently oriented triangle sets before they are converted to contact springs. It does not establish outward-face identity or mating-surface orientation, because the spring formulation uses unsigned area and normal-only compression.
 - Added regression coverage for mixed winding rejection and globally reversed consistent winding.
+
+### Trimmed CAD face membership sampling
+
+- The FreeCAD CAD-contact workflow now classifies each tessellation triangle's three vertices, three edge interiors (at quarter, midpoint and three-quarter positions), and centroid against the original selected trimmed face using the CAD face point-inclusion API.
+- This catches common cases where a tessellated triangle crosses a trimmed boundary or hole even though the mesh total area happens to match the face area. The report stores the sample count, method, and tolerance.
+- This is a sampling check, not an exact geometric coverage proof. Narrow slivers or complex trim boundaries can still fall between samples; exact face/mesh intersection or boundary-curve equivalence remains future work. FreeCAD runtime behavior and object-placement conventions still need validation on the target installation.
+- Added pure-Python tests for sample accounting, trimmed-boundary rejection, and CAD classifier error handling.
