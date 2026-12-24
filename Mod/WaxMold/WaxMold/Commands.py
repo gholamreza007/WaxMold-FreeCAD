@@ -47,6 +47,7 @@ from .slider_joint_combined import (analyze_combined_slider_joint,
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                         assess_bolted_plate_complete_limit_states,
                                         create_plate_limit_state_assessment_object)
+from .slider_fastener_strength import (assess_elastic_bolt_group_strength, create_slider_fastener_strength_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
@@ -6285,3 +6286,58 @@ class VisualizeMeshDefectsCommand:
 
 
 Gui.addCommand("WaxMold_VisualizeMeshDefects", VisualizeMeshDefectsCommand())
+
+
+class AssessSliderFastenerStrengthCommand:
+    def GetResources(self):
+        return {"MenuText": "Assess Slider Fastener Strength",
+                "ToolTip": "Check per-bolt proof load and combined tension/shear from a bolt-group assessment"}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and any(
+            hasattr(obj, "AssessmentJSON") and "bolt_reactions" in str(obj.AssessmentJSON)
+            for obj in Gui.Selection.getSelection())
+
+    def Activated(self):
+        try:
+            sources = [obj for obj in Gui.Selection.getSelection()
+                       if hasattr(obj, "AssessmentJSON") and "bolt_reactions" in str(obj.AssessmentJSON)]
+            if len(sources) != 1:
+                raise ValueError("Select exactly one elastic bolt-group assessment object.")
+            source = sources[0]
+            data = json.loads(source.AssessmentJSON)
+            def ask(label, default, minimum=0.001):
+                value, ok = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Fastener strength", label, default, minimum, 1e12, 4)
+                if not ok:
+                    raise RuntimeError("cancelled")
+                return value
+            tensile_area = ask("Fastener tensile stress area (mm²):", 14.2)
+            shear_area = ask("Effective shear-plane area per bolt (mm²):", 19.6)
+            proof = ask("Fastener proof strength (MPa):", 600.0)
+            use_yield = QtGui.QMessageBox.question(
+                None, "Yield check", "Also assess combined stress against yield strength?",
+                QtGui.QMessageBox.Yes | QtGui.QMessageBox.No, QtGui.QMessageBox.Yes)
+            yield_strength = ask("Fastener yield strength (MPa):", 640.0) if use_yield == QtGui.QMessageBox.Yes else None
+            preload = ask("Installed preload per bolt (N):", 0.0, 0.0)
+            factor = ask("Design factor:", 1.5)
+            result = assess_elastic_bolt_group_strength(
+                data, tensile_area, shear_area, proof, yield_strength, preload, factor)
+            report_obj = create_slider_fastener_strength_object(App.ActiveDocument, source, result)
+            lines = ["Status: {}".format(result["status"]),
+                     "Bolts: {}".format(result["bolt_count"]),
+                     "Maximum proof utilization: {:.3f}".format(result["maximum_proof_utilization"]),
+                     "Assessment: {}".format(report_obj.Name), result["limitations"]]
+            for item in result["bolt_results"]:
+                lines.append("Bolt {}: tension {:.1f} N; shear {:.1f} N; von Mises {:.1f} MPa; proof utilization {:.3f}; {}".format(
+                    item["bolt_index"], item["design_tensile_force_n"], item["shear_resultant_n"],
+                    item["von_mises_equivalent_stress_mpa"], item["combined_proof_strength_utilization"], item["proof_check"]))
+            QtGui.QMessageBox.information(None, "WaxMold — Fastener strength", "\n".join(lines))
+        except RuntimeError as exc:
+            if str(exc) != "cancelled":
+                QtGui.QMessageBox.warning(None, "WaxMold — Fastener strength", str(exc))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Fastener strength", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderFastenerStrength", AssessSliderFastenerStrengthCommand())
