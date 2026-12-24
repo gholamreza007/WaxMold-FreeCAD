@@ -358,3 +358,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Edge-midpoint and centroid samples are not fitted into a higher-order surface. They independently estimate the maximum interpolation residual per triangle, exported as cell data with source triangle area and source-face/triangle identifiers.
 - The GUI export dialog supports VTK surface field or the original detailed CSV sample table.
 - The residual is a finite set of checks, not a mathematical error bound; piecewise-linear values are approximate and nearest-point correspondence may be discontinuous. No exact B-rep contact, continuous pressure solution or FEA is claimed.
+
+
+### Interpolated contact-gap area classification
+- Added per-triangle barycentric piecewise-linear fields fitted from the three vertex nearest-surface samples.
+- The triangle is clipped by affine half-planes for lateral-offset acceptance and signed-gap thresholds. The resulting polygon areas provide mutually exclusive estimated areas for interference, excessive gap, within-tolerance and lateral-mismatch categories; lateral mismatch retains precedence.
+- Category areas partition the full triangulated area exactly for the selected piecewise-linear model. This is not an exact classification of the underlying CAD surfaces.
+- Edge-midpoint and centroid samples remain independent residual checks and are not used to fit the field. High residuals indicate that refinement or denser tessellation may be needed.
+- Both directional face meshes are counted, so total area is the sum of both faces rather than unique interface area.
