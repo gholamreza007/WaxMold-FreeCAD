@@ -597,6 +597,128 @@ def contact_gap_samples_csv(gap_samples, maximum_absolute_gap_mm,
     return output.getvalue()
 
 
+
+def contact_gap_field_vtk(gap_samples):
+    """Build a VTK POLYDATA triangular field with vertex values and residuals.
+
+    Vertex values are linearly interpolated over each source triangle.
+    Edge-midpoint and centroid samples are retained only as interpolation
+    residual checks; they are not used to fit a higher-order field.
+    """
+    grouped = {}
+    for row_index, sample in enumerate(gap_samples):
+        try:
+            face = str(sample["source_face"])
+            triangle_index = int(sample["source_triangle_index"])
+            sample_index = int(sample["sample_index"])
+            point = _vec3(sample["source_point_world_mm"], "Source sample point")
+            gap = float(sample["signed_gap_mm"])
+            lateral = float(sample["lateral_offset_mm"])
+            distance = float(sample["nearest_distance_mm"])
+            area = float(sample["source_triangle_area_mm2"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Gap sample {} cannot form a field: {}".format(row_index, exc))
+        if sample_index not in range(7):
+            raise ValueError("Gap sample {} has an invalid local sample index.".format(row_index))
+        if not all(math.isfinite(value) for value in (gap, lateral, distance, area)):
+            raise ValueError("Gap sample {} contains non-finite field values.".format(row_index))
+        if lateral < 0.0 or distance < 0.0 or area <= 0.0:
+            raise ValueError("Gap sample {} contains invalid distance or area.".format(row_index))
+        key = (face, triangle_index)
+        if key not in grouped:
+            grouped[key] = {}
+        if sample_index in grouped[key]:
+            raise ValueError("Duplicate sample index for face/triangle {}.".format(key))
+        grouped[key][sample_index] = {
+            "point": point, "gap": gap, "lateral": lateral,
+            "distance": distance, "area": area}
+    if not grouped:
+        raise ValueError("At least one complete seven-sample triangle is required.")
+    points = []
+    gap_values, lateral_values, distance_values = [], [], []
+    cells = []
+    gap_residuals, lateral_residuals = [], []
+    cell_faces, cell_triangles, cell_areas = [], [], []
+    for key in sorted(grouped):
+        records = grouped[key]
+        if set(records) != set(range(7)):
+            raise ValueError("Triangle {} is missing one or more of its seven samples.".format(key))
+        vertex_records = [records[index] for index in range(3)]
+        area = vertex_records[0]["area"]
+        if any(abs(item["area"]-area) > max(1e-12, area*1e-9)
+               for item in records.values()):
+            raise ValueError("Triangle {} has inconsistent source area values.".format(key))
+        start = len(points)
+        for item in vertex_records:
+            points.append(item["point"])
+            gap_values.append(item["gap"])
+            lateral_values.append(item["lateral"])
+            distance_values.append(item["distance"])
+        cells.append((start, start+1, start+2))
+        expected_gap = (
+            0.5*(vertex_records[0]["gap"]+vertex_records[1]["gap"]),
+            0.5*(vertex_records[1]["gap"]+vertex_records[2]["gap"]),
+            0.5*(vertex_records[2]["gap"]+vertex_records[0]["gap"]),
+            sum(item["gap"] for item in vertex_records)/3.0)
+        expected_lateral = (
+            0.5*(vertex_records[0]["lateral"]+vertex_records[1]["lateral"]),
+            0.5*(vertex_records[1]["lateral"]+vertex_records[2]["lateral"]),
+            0.5*(vertex_records[2]["lateral"]+vertex_records[0]["lateral"]),
+            sum(item["lateral"] for item in vertex_records)/3.0)
+        gap_residuals.append(max(abs(records[index]["gap"]-expected_gap[index-3])
+                                 for index in range(3, 7)))
+        lateral_residuals.append(max(abs(records[index]["lateral"]-expected_lateral[index-3])
+                                     for index in range(3, 7)))
+        cell_faces.append(key[0])
+        cell_triangles.append(key[1])
+        cell_areas.append(area)
+    def fmt(value):
+        return "{:.12g}".format(value)
+    output = [
+        "# vtk DataFile Version 3.0",
+        "WaxMold sampled piecewise-linear contact gap field",
+        "ASCII",
+        "DATASET POLYDATA",
+        "POINTS {} double".format(len(points))]
+    output.extend(" ".join(fmt(value) for value in point) for point in points)
+    output.append("POLYGONS {} {}".format(len(cells), len(cells)*4))
+    output.extend("3 {} {} {}".format(*cell) for cell in cells)
+    output.append("POINT_DATA {}".format(len(points)))
+    for name, values, description in (
+            ("signed_gap_mm", gap_values, "Signed normal gap in mm"),
+            ("lateral_offset_mm", lateral_values, "Lateral nearest-point offset in mm"),
+            ("nearest_distance_mm", distance_values, "Euclidean nearest-point distance in mm")):
+        output.extend(["SCALARS {} double 1".format(name),
+                       "LOOKUP_TABLE default"])
+        output.extend(fmt(value) for value in values)
+    output.append("CELL_DATA {}".format(len(cells)))
+    for name, values in (
+            ("gap_midpoint_centroid_max_abs_residual_mm", gap_residuals),
+            ("lateral_midpoint_centroid_max_abs_residual_mm", lateral_residuals),
+            ("source_triangle_area_mm2", cell_areas),
+            ("source_face_code", [0.0 if face == "first" else 1.0 for face in cell_faces]),
+            ("source_triangle_index", [float(index) for index in cell_triangles])):
+        output.extend(["SCALARS {} double 1".format(name),
+                       "LOOKUP_TABLE default"])
+        output.extend(fmt(value) for value in values)
+    output.extend([
+        "FIELD WaxMoldMetadata 2",
+        "interpolation_method 1 1 string",
+        "piecewise_linear_vertex_values",
+        "field_limitation 1 1 string",
+        "not_exact_contact_or_continuous_solution"])
+    return {
+        "vtk_text": "\\n".join(output)+"\\n",
+        "point_count": len(points),
+        "triangle_count": len(cells),
+        "maximum_gap_interpolation_residual_mm": max(gap_residuals),
+        "maximum_lateral_interpolation_residual_mm": max(lateral_residuals),
+        "interpolation_method": "piecewise_linear_from_vertex_nearest_triangle_samples",
+        "residual_check": "three_edge_midpoints_and_centroid_per_triangle",
+        "field_is_exact_contact_solution": False
+    }
+
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
