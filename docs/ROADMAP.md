@@ -284,6 +284,6 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 ### Contact-face mesh integrity and quality checks (incremental)
 
 - The CAD contact-mesh mapper now rejects duplicate triangles even when vertex winding is reversed, non-integer/fractional indices, and non-manifold edges shared by more than two facets. Edge-connected facet components are counted; boundary edges are distinguished from non-manifold topology because open boundaries are expected for ordinary trimmed faces and holes.
-- Each facet receives a shape-quality metric: longest-edge squared divided by four times square-root-three times triangle area (1 for an equilateral triangle). The mapper reports minimum/maximum triangle area, maximum aspect ratio, boundary-edge count/status, and connected-component count.
+- Each facet receives a shape-quality metric: sqrt(3) times longest-edge squared divided by four times triangle area (1 for an equilateral triangle). The mapper reports minimum/maximum triangle area, maximum aspect ratio, boundary-edge count/status, and connected-component count.
 - The FreeCAD command includes topology and quality metrics in its contact-model description and flags disconnected contact islands. These diagnostics do not repair meshes or guarantee convergence; poor aspect ratio and disconnected regions require review of the source face and tessellation settings.
 - Added tests for duplicate facets, non-manifold edges, fractional indices, boundary topology, disconnected components, and triangle quality metrics.
