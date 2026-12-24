@@ -145,6 +145,9 @@ def analyze_flexible_preloaded_joint(
         contact_preload = list(preload)
         contact_k = _expand_stiffness(member_stiffness_each_n_mm, count_bolts,
                                       "Member stiffness")
+        contact_areas = [None] * count_bolts
+        contact_pressures = [None] * count_bolts
+        foundation = [None] * count_bolts
         contact_mode = "colocated_bolt_springs"
     else:
         contact_positions = []
