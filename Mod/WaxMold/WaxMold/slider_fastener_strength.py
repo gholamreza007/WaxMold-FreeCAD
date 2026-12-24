@@ -210,11 +210,11 @@ def assess_bolt_fatigue_miner(cycle_bins, fatigue_strength_ref_mpa,
         },
         "cycle_results": results,
         "limitations": (
-            "Preliminary fatigue screening only. Cycle bins must be derived from a valid local stress history; 
-            "no rainflow counting, transient FEA, notch/thread-root stress concentration, bolt bending, 
-            "fretting, corrosion fatigue, preload relaxation, mean-stress relaxation, multiaxial critical-plane 
-            "assessment, variable-amplitude sequence effects, temperature correction, or validated material 
-            "S-N scatter is included. Miner damage and Goodman correction are empirical approximations; 
+            "Preliminary fatigue screening only. Cycle bins must be derived from a valid local stress history; "
+            "no rainflow counting, transient FEA, notch/thread-root stress concentration, bolt bending, "
+            "fretting, corrosion fatigue, preload relaxation, mean-stress relaxation, multiaxial critical-plane "
+            "assessment, variable-amplitude sequence effects, temperature correction, or validated material "
+            "S-N scatter is included. Miner damage and Goodman correction are empirical approximations; "
             "use test data and the governing fastener fatigue design standard for final design."
         ),
     }
