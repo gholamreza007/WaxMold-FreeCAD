@@ -106,8 +106,8 @@ def build_contact_springs_from_triangles(
         area = 0.5*_norm(_cross(_sub(p1, p0), _sub(p2, p0)))
         if not math.isfinite(area) or area < min_area:
             raise ValueError("Triangle {} is degenerate or below the minimum area.".format(index))
-        aspect = max(length*length for length in edge_lengths) / (
-            4.0*math.sqrt(3.0)*area)
+        aspect = math.sqrt(3.0)*max(length*length for length in edge_lengths) / (
+            4.0*area)
         facet_aspect_ratios.append(aspect)
         x = sum(projected[i][0] for i in ids)/3.0
         y = sum(projected[i][1] for i in ids)/3.0
