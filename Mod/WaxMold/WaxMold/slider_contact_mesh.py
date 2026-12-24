@@ -1187,6 +1187,155 @@ def analyze_opposing_contact_meshes(
     }
 
 
+
+def refine_contact_gap_samples_locally(
+        gap_samples, refinement_plan, maximum_generated_triangles=20000,
+        maximum_level=4):
+    """Subdivide flagged source facets and resample against the opposite mesh.
+
+    This is local *mesh diagnostic sampling* only. It refines the piecewise
+    planar input triangles and nearest-point sampling; it cannot recover CAD
+    curvature missing from the original tessellation.
+    """
+    if not isinstance(refinement_plan, dict):
+        raise ValueError("A refinement-plan dictionary is required.")
+    budget = int(maximum_generated_triangles)
+    levels = int(maximum_level)
+    if (isinstance(maximum_generated_triangles, bool) or
+            budget != maximum_generated_triangles or budget < 1):
+        raise ValueError("Generated triangle budget must be a positive integer.")
+    if (isinstance(maximum_level, bool) or levels != maximum_level or
+            levels < 1 or levels > 8):
+        raise ValueError("Maximum local refinement level must be from 1 to 8.")
+
+    grouped = {}
+    for sample in gap_samples:
+        face = sample.get("source_face")
+        index = sample.get("source_triangle_index")
+        local = sample.get("sample_index")
+        if face not in ("first", "second"):
+            raise ValueError("Local refinement sample has an invalid source face.")
+        if isinstance(index, bool) or int(index) != index or int(index) < 0:
+            raise ValueError("Local refinement sample has an invalid triangle index.")
+        if isinstance(local, bool) or int(local) != local or int(local) not in range(7):
+            raise ValueError("Local refinement sample has an invalid local sample index.")
+        key = (face, int(index))
+        if key not in grouped:
+            grouped[key] = {}
+        if int(local) in grouped[key]:
+            raise ValueError("Local refinement contains duplicate source samples.")
+        grouped[key][int(local)] = _vec3(
+            sample["source_point_world_mm"], "Local refinement source point")
+
+    source_triangles = {"first": {}, "second": {}}
+    for (face, index), values in grouped.items():
+        if set(values) != set(range(7)):
+            raise ValueError("Every source triangle needs all seven original samples.")
+        source_triangles[face][index] = (values[0], values[1], values[2])
+
+    recommendations = refinement_plan.get("recommendations")
+    if not isinstance(recommendations, list):
+        raise ValueError("Refinement plan recommendations must be a list.")
+    requested = []
+    for item in recommendations:
+        face, index = item.get("source_face"), item.get("source_triangle_index")
+        if face not in ("first", "second") or isinstance(index, bool) or int(index) != index:
+            raise ValueError("Refinement plan contains an invalid triangle reference.")
+        index = int(index)
+        if index not in source_triangles[face]:
+            raise ValueError("Refinement plan references a missing source triangle.")
+        level = int(item.get("recommended_refinement_levels", 1))
+        if level < 1:
+            raise ValueError("Recommended refinement levels must be positive.")
+        requested.append((face, index, min(level, levels)))
+    requested.sort(key=lambda item: (item[0], item[1]))
+
+    generated_count = sum(4 ** level for _, _, level in requested)
+    if generated_count > budget:
+        raise ValueError(
+            "Local refinement requires {} child triangles, exceeding budget {}.".format(
+                generated_count, budget))
+
+    target_meshes = {}
+    for face in ("first", "second"):
+        target = [triangle for _, triangle in sorted(
+            source_triangles["second" if face == "first" else "first"].items())]
+        target_meshes[face] = _build_triangle_bvh(target)
+
+    def midpoint(a, b):
+        return tuple((a[axis]+b[axis])*0.5 for axis in range(3))
+
+    def split(triangle):
+        a, b, c = triangle
+        ab, bc, ca = midpoint(a, b), midpoint(b, c), midpoint(c, a)
+        return ((a, ab, ca), (ab, b, bc), (ca, bc, c), (ab, bc, ca))
+
+    def sample_points(triangle):
+        a, b, c = triangle
+        return (a, b, c, midpoint(a, b), midpoint(b, c),
+                midpoint(c, a),
+                tuple((a[axis]+b[axis]+c[axis])/3.0 for axis in range(3)))
+
+    output = []
+    for face, original_index, level in requested:
+        opposite_face = "second" if face == "first" else "first"
+        target_triangles = [triangle for _, triangle in sorted(
+            source_triangles[opposite_face].items())]
+        target_indices = [index for index, _ in sorted(
+            source_triangles[opposite_face].items())]
+        tree = target_meshes[face]
+        frontier = [(source_triangles[face][original_index], "")]
+        for _ in range(level):
+            frontier = [(child, path + str(child_index))
+                        for triangle, path in frontier
+                        for child_index, child in enumerate(split(triangle))]
+        for refined_index, (triangle, path) in enumerate(frontier):
+            area = 0.5*_norm(_cross(_sub(triangle[1], triangle[0]),
+                                    _sub(triangle[2], triangle[0])))
+            for sample_index, point in enumerate(sample_points(triangle)):
+                closest, distance, _, _ = _nearest_triangle_bvh(point, tree)
+                delta = _sub(closest, point)
+                projection = _dot(delta, _vec3((0, 0, 1), "normal placeholder"))
+                # Signed normal is recovered from the original sample records below.
+                original = next(sample for sample in gap_samples
+                                if sample.get("source_face") == face and
+                                sample.get("source_triangle_index") == original_index)
+                normal = _vec3(original.get("reference_normal_world_mm", (0, 0, 1)),
+                               "reference normal")
+                raw_projection = _dot(delta, normal)
+                signed = raw_projection if face == "first" else -raw_projection
+                lateral = _norm(_sub(delta, tuple(raw_projection*normal[i]
+                                                  for i in range(3))))
+                output.append({
+                    "source_face": face,
+                    "source_triangle_index": original_index,
+                    "refined_triangle_index": refined_index,
+                    "refinement_path": path,
+                    "refinement_level": level,
+                    "sample_index": sample_index,
+                    "source_triangle_area_mm2": area,
+                    "sample_area_attribution_mm2": area/7.0,
+                    "source_point_world_mm": list(point),
+                    "nearest_point_world_mm": list(closest),
+                    "signed_gap_mm": signed,
+                    "nearest_distance_mm": distance,
+                    "lateral_offset_mm": lateral,
+                    "nearest_search_method": "original_opposing_mesh_bvh"
+                })
+    return {
+        "status": "locally_resampled" if output else "no_local_refinement_requested",
+        "refined_sample_count": len(output),
+        "generated_triangle_count": generated_count,
+        "maximum_generated_triangles": budget,
+        "maximum_level": levels,
+        "refined_samples": output,
+        "method": "recursive_four_way_subdivision_and_opposing_mesh_bvh",
+        "cad_curvature_recovered": False,
+        "is_exact_surface_refinement": False,
+        "limitations": "Only flagged input planar triangles are subdivided. Opposing nearest-point searches still use the original opposing mesh; this does not recover omitted CAD curvature or constitute exact B-rep gap analysis."
+    }
+
+
 def analyze_opposing_contact_meshes_adaptive(
         first_face_tessellator, second_face_tessellator, initial_deflection_mm,
         reference_normal, maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.1,
