@@ -492,7 +492,7 @@ class CreateSliderGuideAssemblyCommand:
                     len(parts["guide_rods"]), len(parts["bushings"]),
                     parts["carriage"].GuideBoreCount,
                     assembly.GuideAlignmentStatus, assembly.BushingFitStatus,
-                    assembly.MotionAnalysisStatus, assembly.AssemblyStatus))
+                    assembly.MotionAnalysisStatus, assembly.IntegrityStatus,\n                    assembly.IntegrityReport.UnresolvedInterfaceCount, assembly.AssemblyStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Slider guide assembly", str(exc))
