@@ -269,6 +269,11 @@ def analyze_flexible_preloaded_joint(
             "plate_opening_mm": delta*1000.0, "initial_preload_n": preload[i],
             "bolt_tension_n": tension, "bolt_tension_active": bolt_active
         })
+        if contact_mode == "colocated_bolt_springs":
+            _, legacy_clamp, legacy_active = contact_states[i]
+            bolt_results[-1]["member_clamp_n"] = legacy_clamp
+            bolt_results[-1]["member_contact_active"] = legacy_active
+            bolt_results[-1]["separated"] = not legacy_active
     contact_results = []
     for i, state in enumerate(contact_states):
         delta, clamp, contact_active = state
