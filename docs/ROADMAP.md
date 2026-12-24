@@ -345,3 +345,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Added area-weighted category totals and percentages for interference, within-tolerance, excessive gap and lateral mismatch, plus area-weighted signed/absolute mean gap. The GUI persists these statistics alongside the point-cloud classification counts.
 - The reported total is the sum of the two sampled face areas (both directions), not a unique interface area. It is a discrete sampling attribution, not a continuous surface-area integral; category boundaries and unsampled defects can be missed. Mesh refinement/convergence and independent geometric validation remain necessary.
 - Added tests proving unequal triangle areas affect percentages by area rather than sample count, rejecting missing/invalid area metadata, and checking the parallel-face area total.
+
+
+### Contact gap sample CSV export
+- Opposing-face screening records now identify the source face, source triangle, sample location, nearest opposing point, signed normal projection, Euclidean nearest distance, lateral offset, classification and one-seventh triangle-area attribution.
+- The analysis command offers an optional CSV export after generating the point map. Canceling the file dialog leaves the CAD analysis intact.
+- CSV values use invariant decimal formatting and explicit millimetre column names. Export is a record of the discrete samples, not a continuous field or exact contact solution.
