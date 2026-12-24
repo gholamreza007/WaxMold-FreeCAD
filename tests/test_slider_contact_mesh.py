@@ -20,6 +20,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            plan_contact_gap_mesh_refinement,
                                            contact_gap_refinement_plan_csv,
                                            analyze_opposing_contact_meshes_adaptive,
+                                           refine_contact_gap_samples_locally,
                                            transform_contact_mesh_vertices,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
@@ -128,6 +129,44 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                 [{"signed_gap_mm": 0.0, "lateral_offset_mm": 0.0,
                   "source_point_world_mm": (0, 0, 0),
                   "source_triangle_area_mm2": 0.0}], 0.1, 0.1)
+
+    def test_local_contact_refinement_resamples_flagged_triangles(self):
+        first_vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        second_vertices = [(0, 0, 0.2), (1, 0, 0.2), (0, 1, 0.2)]
+        result = analyze_opposing_contact_meshes(
+            first_vertices, [(0, 1, 2)], second_vertices, [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.1)
+        plan = {"recommendations": [{
+            "source_face": "first", "source_triangle_index": 0,
+            "recommended_refinement_levels": 1
+        }]}
+        refined = refine_contact_gap_samples_locally(
+            result["gap_samples"], plan, maximum_generated_triangles=4)
+        self.assertEqual(refined["status"], "locally_resampled")
+        self.assertEqual(refined["generated_triangle_count"], 4)
+        self.assertEqual(refined["refined_sample_count"], 28)
+        self.assertTrue(all(abs(row["signed_gap_mm"]-0.2) < 1e-12
+                            for row in refined["refined_samples"]))
+        self.assertTrue(all(row["source_face"] == "first"
+                            for row in refined["refined_samples"]))
+        self.assertFalse(refined["cad_curvature_recovered"])
+
+    def test_local_contact_refinement_enforces_budget_and_plan_references(self):
+        result = analyze_opposing_contact_meshes(
+            [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)],
+            [(0, 0, 0.2), (1, 0, 0.2), (0, 1, 0.2)], [(0, 1, 2)],
+            (0, 0, 1))
+        plan = {"recommendations": [{
+            "source_face": "first", "source_triangle_index": 0,
+            "recommended_refinement_levels": 2
+        }]}
+        with self.assertRaises(ValueError):
+            refine_contact_gap_samples_locally(result["gap_samples"], plan,
+                                                maximum_generated_triangles=15)
+        with self.assertRaises(ValueError):
+            refine_contact_gap_samples_locally(result["gap_samples"],
+                {"recommendations": [{"source_face": "first",
+                 "source_triangle_index": 99, "recommended_refinement_levels": 1}]})
 
     def test_opposing_meshes_detect_interference(self):
         first = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
