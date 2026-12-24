@@ -6057,8 +6057,13 @@ class AnalyzeFlexiblePreloadedJointCommand:
                     result["maximum_absolute_bending_moments_n_per_m"]["Mx"],
                     result["maximum_absolute_bending_moments_n_per_m"]["My"],
                     result["maximum_absolute_bending_moments_n_per_m"]["Mxy"]),
-                "Separated contact indices: {}".format(
-                    result["separated_bolt_indices"] or "None"),
+                "Separated contact node indices: {}".format(
+                    result["separated_contact_indices"] or "None"),
+                "Total initial contact clamp: {:.3f} N; tributary area: {}".format(
+                    result["total_initial_contact_clamp_n"],
+                    "{:.3f} mm²".format(result["total_contact_tributary_area_mm2"])
+                    if result["total_contact_tributary_area_mm2"] is not None
+                    else "not supplied"),
                 "First separation load factor: {}".format(
                     result["first_separation_load_factor"]),
                 "Equilibrium residual: {:.6e}; Newton iterations: {}".format(
