@@ -47,7 +47,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   validate_contact_mesh_boundary_correspondence,
                                   analyze_opposing_contact_meshes,
                                   plan_contact_gap_mesh_refinement,
-                                  contact_gap_refinement_plan_csv)
+                                  contact_gap_refinement_plan_csv,
+                                  analyze_opposing_contact_meshes_adaptive)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6755,23 +6756,32 @@ class AnalyzeOpposingContactFacesCommand:
             deflection = ask("Mesh tessellation deflection (mm):", 0.25, 0.001, 100.0, 3)
             maximum_gap = ask("Maximum absolute normal gap (mm):", 0.1, 0.0, 1e6, 4)
             maximum_lateral = ask("Maximum lateral nearest-point offset (mm):", 0.1, 0.0, 1e6, 4)
-            first_vertices, first_triangles = first_face.tessellate(deflection)
-            second_vertices, second_triangles = second_face.tessellate(deflection)
-            result = analyze_opposing_contact_meshes(
-                [(p.x, p.y, p.z) for p in first_vertices], first_triangles,
-                [(p.x, p.y, p.z) for p in second_vertices], second_triangles,
-                normal, maximum_gap, maximum_lateral)
             default_gap_residual = max(0.001, maximum_gap*0.1)
             default_lateral_residual = max(0.001, maximum_lateral*0.1)
             gap_residual_tolerance = ask(
-                "Maximum gap interpolation residual for refinement flags (mm):",
+                "Maximum gap interpolation residual for adaptive CAD re-tessellation (mm):",
                 default_gap_residual, 0.0, 1e6, 5)
             lateral_residual_tolerance = ask(
-                "Maximum lateral interpolation residual for refinement flags (mm):",
+                "Maximum lateral interpolation residual for adaptive CAD re-tessellation (mm):",
                 default_lateral_residual, 0.0, 1e6, 5)
-            refinement_plan = plan_contact_gap_mesh_refinement(
-                result["gap_samples"], maximum_gap, maximum_lateral,
-                gap_residual_tolerance, lateral_residual_tolerance)
+            maximum_refinement_passes, accepted = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Adaptive contact mesh",
+                "Maximum additional CAD re-tessellation passes (0–5):",
+                2, 0, 5, 1)
+            if not accepted:
+                raise RuntimeError("cancelled")
+            def tessellate_face(face, current_deflection):
+                vertices, triangles = face.tessellate(current_deflection)
+                return ([(point.x, point.y, point.z) for point in vertices],
+                        triangles)
+            adaptive_analysis = analyze_opposing_contact_meshes_adaptive(
+                lambda current_deflection: tessellate_face(first_face, current_deflection),
+                lambda current_deflection: tessellate_face(second_face, current_deflection),
+                deflection, normal, maximum_gap, maximum_lateral,
+                gap_residual_tolerance, lateral_residual_tolerance,
+                maximum_refinement_passes=maximum_refinement_passes)
+            result = adaptive_analysis["result"]
+            refinement_plan = adaptive_analysis["refinement_plan"]
             sample_groups = classify_contact_gap_samples(
                 result["gap_samples"], maximum_gap, maximum_lateral)
             area_statistics = summarize_contact_gap_area(
@@ -6791,6 +6801,7 @@ class AnalyzeOpposingContactFacesCommand:
                 "classification_counts": {key: len(value) for key, value in sample_groups.items()},
                 "area_statistics": area_statistics,
                 "refinement_plan": refinement_plan,
+                "adaptive_retessellation": {key: value for key, value in adaptive_analysis.items() if key not in ("result", "refinement_plan")},
                 "nearest_search_method": result["nearest_search_method"],
                 "surface_pair_is_exact_proof": False
             }, sort_keys=True)
@@ -6830,9 +6841,13 @@ class AnalyzeOpposingContactFacesCommand:
                     {key: round(value, 3) for key, value in
                      result["interpolated_area_statistics"]["classification_interpolated_area_percent"].items()}),
                 "Area method: piecewise-linear barycentric clipping (not exact CAD surface classification)",
+                "Adaptive CAD re-tessellation: {} after {} pass(es); final deflection {:.6g} mm".format(
+                    adaptive_analysis["status"], len(adaptive_analysis["history"])-1,
+                    adaptive_analysis["final_deflection_mm"]),
                 "Refinement plan: {} ({} flagged triangles of {})".format(
                     refinement_plan["status"], refinement_plan["flagged_triangle_count"],
                     refinement_plan["triangle_count_analyzed"]),
+                "Adaptive pass history: {}".format(adaptive_analysis["history"]),
                 "Refinement residual limits — gap / lateral: {:.6g} / {:.6g} mm".format(
                     gap_residual_tolerance, lateral_residual_tolerance),
                 "Maximum interpolation residuals — gap / lateral: {:.6g} / {:.6g} mm".format(
@@ -6853,7 +6868,8 @@ class AnalyzeOpposingContactFacesCommand:
                     result["maximum_lateral_offset_mm"]),
                 "Tessellation deflection: {:.4f} mm".format(deflection),
                 "Reference normal: ({:.5f}, {:.5f}, {:.5f})".format(*normal),
-                "Refinement flags require re-tessellation of original CAD faces; existing mesh is not modified.",
+                "Adaptive mode re-tessellates the original selected CAD faces; it does not subdivide the old mesh.",
+                adaptive_analysis["limitations"],
                 "Sampled screening only — not exact intersection or contact FEA.",
                 result["limitations"]
             ]
