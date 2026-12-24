@@ -34,6 +34,51 @@ def _norm(a):
     return math.sqrt(_dot(a, a))
 
 
+def _cross2(a, b, c):
+    return ((b[0]-a[0])*(c[1]-a[1]) -
+            (b[1]-a[1])*(c[0]-a[0]))
+
+
+def _polygon_area_2d(points):
+    if len(points) < 3:
+        return 0.0
+    return abs(sum(points[i][0]*points[(i+1) % len(points)][1] -
+                   points[(i+1) % len(points)][0]*points[i][1]
+                   for i in range(len(points)))) * 0.5
+
+
+def _triangle_intersection_area(first, second, tolerance):
+    """Return positive-area overlap of two convex 2D triangles."""
+    clip = list(second)
+    signed = sum(clip[i][0]*clip[(i+1) % 3][1] -
+                 clip[(i+1) % 3][0]*clip[i][1] for i in range(3))
+    orientation = 1.0 if signed >= 0.0 else -1.0
+    subject = list(first)
+    for edge_index in range(3):
+        a, b = clip[edge_index], clip[(edge_index+1) % 3]
+        output = []
+        if not subject:
+            break
+        previous = subject[-1]
+        previous_distance = orientation*_cross2(a, b, previous)
+        for current in subject:
+            current_distance = orientation*_cross2(a, b, current)
+            previous_inside = previous_distance >= -tolerance
+            current_inside = current_distance >= -tolerance
+            if previous_inside != current_inside:
+                denominator = previous_distance-current_distance
+                if abs(denominator) > 1e-30:
+                    fraction = previous_distance/denominator
+                    output.append((
+                        previous[0]+fraction*(current[0]-previous[0]),
+                        previous[1]+fraction*(current[1]-previous[1])))
+            if current_inside:
+                output.append(current)
+            previous, previous_distance = current, current_distance
+        subject = output
+    return _polygon_area_2d(subject)
+
+
 def build_contact_springs_from_triangles(
         vertices_world_mm, triangles, origin_world_mm, axis_u, axis_v, normal,
         plate_length_x_mm, plate_length_y_mm, coplanarity_tolerance_mm=0.05,
@@ -83,6 +128,8 @@ def build_contact_springs_from_triangles(
             raise ValueError("Contact mesh vertex lies outside the plate coordinate bounds.")
         projected.append((x, y))
     result_positions, result_areas = [], []
+    projected_triangles = []
+    triangle_bounds = []
     canonical_facets = set()
     edge_uses = {}
     facet_edges = []
@@ -122,6 +169,13 @@ def build_contact_springs_from_triangles(
         y = sum(projected[i][1] for i in ids)/3.0
         result_positions.append((min(lx, max(0.0, x)), min(ly, max(0.0, y))))
         result_areas.append(area)
+        projected_triangle = tuple(projected[i] for i in ids)
+        projected_triangles.append(projected_triangle)
+        triangle_bounds.append((
+            min(point[0] for point in projected_triangle),
+            max(point[0] for point in projected_triangle),
+            min(point[1] for point in projected_triangle),
+            max(point[1] for point in projected_triangle)))
         edges = []
         for a_id, b_id in ((ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[0])):
             edge = tuple(sorted((a_id, b_id)))
@@ -131,6 +185,32 @@ def build_contact_springs_from_triangles(
     nonmanifold_edges = [edge for edge, uses in edge_uses.items() if uses > 2]
     if nonmanifold_edges:
         raise ValueError("Contact mesh has non-manifold edges shared by more than two triangles.")
+    # Sweep in projected X to avoid an unconditional all-pairs overlap check.
+    # Shared edges/vertices are permitted; positive-area interior overlap is not.
+    sweep_order = sorted(range(len(triangle_bounds)),
+                         key=lambda i: triangle_bounds[i][0])
+    active_bounds = []
+    overlap_tolerance = max(1e-12, max(lx, ly)**2*1e-12)
+    overlap_pair_count = 0
+    for current_index in sweep_order:
+        current_bounds = triangle_bounds[current_index]
+        active_bounds = [entry for entry in active_bounds
+                         if entry[2] >= current_bounds[0] - 1e-12]
+        for other_index, min_x, max_x, min_y, max_y in active_bounds:
+            if (max_y < current_bounds[2] - 1e-12 or
+                    current_bounds[3] < min_y - 1e-12):
+                continue
+            overlap_area = _triangle_intersection_area(
+                projected_triangles[current_index],
+                projected_triangles[other_index], 1e-12)
+            if overlap_area > overlap_tolerance:
+                raise ValueError(
+                    "Contact mesh triangles {} and {} overlap by {:.9g} mm².".format(
+                        other_index, current_index, overlap_area))
+            overlap_pair_count += 1
+        active_bounds.append((current_index, current_bounds[0],
+                              current_bounds[1], current_bounds[2],
+                              current_bounds[3]))
     facet_adjacency = [set() for _ in triangles]
     edge_owners = {}
     for facet_index, edges in enumerate(facet_edges):
@@ -173,6 +253,7 @@ def build_contact_springs_from_triangles(
         "reference_surface_area_mm2": reference_area,
         "area_error_percent": area_error_percent,
         "boundary_edge_count": boundary_edge_count,
+        "overlap_candidate_pairs_checked": overlap_pair_count,
         "boundary_status": mesh_boundary_status,
         "connected_component_count": component_count,
         "minimum_triangle_area_mm2": min(result_areas),
@@ -225,6 +306,7 @@ def analyze_flexible_joint_with_contact_mesh(
         "reference_surface_area_mm2": mesh["reference_surface_area_mm2"],
         "area_error_percent": mesh["area_error_percent"],
         "boundary_edge_count": mesh["boundary_edge_count"],
+        "overlap_candidate_pairs_checked": mesh["overlap_candidate_pairs_checked"],
         "boundary_status": mesh["boundary_status"],
         "connected_component_count": mesh["connected_component_count"],
         "minimum_triangle_area_mm2": mesh["minimum_triangle_area_mm2"],
