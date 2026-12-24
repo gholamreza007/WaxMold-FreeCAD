@@ -21,6 +21,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            contact_gap_refinement_plan_csv,
                                            analyze_opposing_contact_meshes_adaptive,
                                            refine_contact_gap_samples_locally,
+                                           local_contact_gap_refinement_csv,
                                            transform_contact_mesh_vertices,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
@@ -150,6 +151,25 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertTrue(all(row["source_face"] == "first"
                             for row in refined["refined_samples"]))
         self.assertFalse(refined["cad_curvature_recovered"])
+
+    def test_local_contact_refinement_csv_exports_sample_coordinates_and_metrics(self):
+        analysis = analyze_opposing_contact_meshes(
+            [(0, 0, 0), (1, 0, 0), (0, 1, 0)], [(0, 1, 2)],
+            [(0, 0, 0.2), (1, 0, 0.2), (0, 1, 0.2)], [(0, 1, 2)],
+            (0, 0, 1))
+        local = refine_contact_gap_samples_locally(
+            analysis["gap_samples"], {"recommendations": [{
+                "source_face": "first", "source_triangle_index": 0,
+                "recommended_refinement_levels": 1
+            }]}, maximum_generated_triangles=4)
+        content = local_contact_gap_refinement_csv(local)
+        rows = list(csv.reader(io.StringIO(content)))
+        self.assertEqual(len(rows), 29)
+        self.assertEqual(rows[0][0], "source_face")
+        self.assertEqual(rows[1][0], "first")
+        self.assertAlmostEqual(float(rows[1][14]), 0.2)
+        with self.assertRaises(ValueError):
+            local_contact_gap_refinement_csv({"refined_samples": [{"source_face": "first"}]})
 
     def test_local_contact_refinement_enforces_budget_and_plan_references(self):
         result = analyze_opposing_contact_meshes(
