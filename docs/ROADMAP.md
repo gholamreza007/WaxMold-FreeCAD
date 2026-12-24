@@ -366,3 +366,12 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Category areas partition the full triangulated area exactly for the selected piecewise-linear model. This is not an exact classification of the underlying CAD surfaces.
 - Edge-midpoint and centroid samples remain independent residual checks and are not used to fit the field. High residuals indicate that refinement or denser tessellation may be needed.
 - Both directional face meshes are counted, so total area is the sum of both faces rather than unique interface area.
+
+
+### Residual-driven CAD contact-mesh refinement planning
+- Added a per-triangle planner that compares the three edge-midpoint and centroid nearest-surface samples against the vertex-fitted piecewise-linear gap and lateral fields.
+- Triangles are prioritized by normalized residual and by sampled crossings between interference, excessive-gap, within-tolerance and lateral-mismatch classes. The plan records reasons, residuals, priority and a bounded recommended refinement level.
+- The GUI asks for explicit gap/lateral residual limits, persists the complete compact plan in the contact-map provenance, and reports how many source triangles require attention.
+- Added a separate CSV export for the ranked triangle list so the plan can be used to target CAD re-tessellation and inspection.
+- Important limitation: this is a refinement recommendation, not a mesh edit. The original CAD faces must be re-tessellated at a smaller deflection and the full opposing-face analysis rerun. Subdividing existing planar facets cannot recover CAD curvature omitted by the original tessellation. Residuals are indicators, not guaranteed error bounds.
+- Regression tests cover uniform fields, nonlinear residuals, classification crossings, priority ranking, incomplete samples, limits, CSV output and malformed/duplicate recommendations.
