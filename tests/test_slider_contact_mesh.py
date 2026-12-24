@@ -11,6 +11,7 @@ if MODULE_DIR not in sys.path:
 from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
+                                           analyze_opposing_contact_meshes,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -48,6 +49,45 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["contact_positions_mm"][0][0], 20.0/3.0)
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
 
+
+
+    def test_opposing_parallel_meshes_report_uniform_gap(self):
+        first_vertices = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)]
+        second_vertices = [(0, 0, 0.2), (10, 0, 0.2),
+                           (10, 10, 0.2), (0, 10, 0.2)]
+        triangles = [(0, 1, 2), (0, 2, 3)]
+        result = analyze_opposing_contact_meshes(
+            first_vertices, triangles, second_vertices, triangles,
+            (0, 0, 1), maximum_gap_mm=0.25, maximum_lateral_offset_mm=0.01)
+        self.assertTrue(result["surface_pair_passed"])
+        self.assertAlmostEqual(result["minimum_signed_gap_mm"], 0.2)
+        self.assertAlmostEqual(result["maximum_signed_gap_mm"], 0.2)
+        self.assertAlmostEqual(result["maximum_lateral_offset_mm"], 0.0)
+        self.assertFalse(result["surface_pair_is_exact_proof"])
+
+    def test_opposing_meshes_detect_interference(self):
+        first = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        second = [(0, 0, -0.2), (1, 0, -0.2), (0, 1, -0.2)]
+        result = analyze_opposing_contact_meshes(
+            first, [(0, 1, 2)], second, [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.05, maximum_lateral_offset_mm=0.01)
+        self.assertFalse(result["surface_pair_passed"])
+        self.assertLess(result["minimum_signed_gap_mm"], 0.0)
+
+    def test_opposing_meshes_detect_lateral_mismatch(self):
+        first = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        second = [(2, 0, 0.01), (3, 0, 0.01), (2, 1, 0.01)]
+        result = analyze_opposing_contact_meshes(
+            first, [(0, 1, 2)], second, [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.1, maximum_lateral_offset_mm=0.05)
+        self.assertFalse(result["surface_pair_passed"])
+        self.assertGreater(result["maximum_lateral_offset_mm"], 0.05)
+
+    def test_opposing_meshes_validate_inputs(self):
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes(
+                [(0, 0, 0)], [(0, 0, 0)], [(0, 0, 1)], [(0, 0, 0)],
+                (0, 0, 2))
 
     def test_mesh_boundary_matches_cad_polyline_within_tolerance(self):
         mesh = self.build(
