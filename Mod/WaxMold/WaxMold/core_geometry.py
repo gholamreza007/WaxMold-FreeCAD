@@ -626,6 +626,11 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
                       alignment_report, bushing_fit_report, moving_group,
                       fixed_group, motion_report):
             assembly.addObject(child)
+        integrity_report = analyze_slider_guide_assembly_integrity(doc, assembly)
+        assembly.addProperty("App::PropertyLink", "IntegrityReport", "WaxMold")
+        assembly.IntegrityReport = integrity_report
+        assembly.addProperty("App::PropertyString", "IntegrityStatus", "WaxMold")
+        assembly.IntegrityStatus = integrity_report.AnalysisStatus
         doc.recompute()
         return assembly, {"guide_layout": guide_group, "guide_rods": rods,
                           "carriage": carriage, "bushing_set": bushing_group,
@@ -633,7 +638,8 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
                           "alignment_report": alignment_report,
                           "bushing_fit_report": bushing_fit_report,
                           "moving_group": moving_group, "fixed_group": fixed_group,
-                          "motion_report": motion_report}
+                          "motion_report": motion_report,
+                          "integrity_report": integrity_report}
     except Exception:
         for obj in list(doc.Objects):
             if obj.Name not in before:
@@ -644,6 +650,104 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
         doc.recompute()
         raise
 
+
+
+def analyze_slider_guide_assembly_integrity(doc, assembly_obj):
+    """Audit slider links, solid geometry and known mechanical interfaces.
+
+    The audit distinguishes valid CAD packaging from a mechanically complete
+    design. Group membership does not prove fastening, support or retention.
+    """
+    if doc is None or assembly_obj is None:
+        raise ValueError("A document and generated slider guide assembly are required.")
+    required = ("CoreInsert", "GuideLayout", "CarriagePlate", "BushingSet",
+                "RearRetainer", "MovingAssembly", "FixedFrame",
+                "GuideAlignmentReport", "BushingFitReport", "MotionAnalysisReport")
+    missing = [name for name in required if getattr(assembly_obj, name, None) is None]
+    if missing:
+        raise ValueError("Slider assembly is missing required links: {}".format(", ".join(missing)))
+    core, guide = assembly_obj.CoreInsert, assembly_obj.GuideLayout
+    carriage, bushing_set = assembly_obj.CarriagePlate, assembly_obj.BushingSet
+    retainer = assembly_obj.RearRetainer
+    moving, fixed = assembly_obj.MovingAssembly, assembly_obj.FixedFrame
+    rods = [obj for obj in getattr(guide, "Group", []) if getattr(obj, "ComponentRole", "") == "guide-rod"]
+    bushings = [obj for obj in getattr(bushing_set, "Group", []) if getattr(obj, "ComponentRole", "") == "guide-bushing"]
+    checks, errors, unresolved = [], [], []
+    def geometry_check(label, obj):
+        if obj is None or not hasattr(obj, "Shape"):
+            errors.append("{}: missing shape-bearing object".format(label)); return
+        shape = obj.Shape
+        if shape.isNull() or not shape.isValid() or not shape.Solids:
+            errors.append("{}: null, invalid or non-solid B-rep".format(label)); return
+        checks.append("{}: valid B-rep, {} solid(s)".format(label, len(shape.Solids)))
+    for label, obj in (("core insert", core), ("carriage plate", carriage), ("rear retainer", retainer)):
+        geometry_check(label, obj)
+    if len(rods) != 2: errors.append("Expected two guide rods; found {}".format(len(rods)))
+    if len(bushings) != 2: errors.append("Expected two guide bushings; found {}".format(len(bushings)))
+    for index, obj in enumerate(rods, 1):
+        geometry_check("guide rod {}".format(index), obj)
+        if getattr(obj, "CoreInsert", None) != core or getattr(obj, "GuideLayout", None) != guide:
+            errors.append("Guide rod {} has inconsistent source/layout links".format(index))
+    for index, obj in enumerate(bushings, 1):
+        geometry_check("guide bushing {}".format(index), obj)
+        if getattr(obj, "BushingSet", None) != bushing_set:
+            errors.append("Guide bushing {} has inconsistent set link".format(index))
+    if getattr(guide, "CoreInsert", None) != core: errors.append("Guide layout does not reference assembly core")
+    if getattr(carriage, "CoreInsert", None) != core or getattr(carriage, "GuideLayout", None) != guide:
+        errors.append("Carriage source/layout links are inconsistent")
+    if getattr(bushing_set, "CarriagePlate", None) != carriage: errors.append("Bushing set does not reference carriage")
+    if getattr(retainer, "CoreInsert", None) != core or getattr(retainer, "GuideLayout", None) != guide:
+        errors.append("Rear retainer source/layout links are inconsistent")
+    moving_shapes, fixed_shapes = _flatten_group_shapes(moving), _flatten_group_shapes(fixed)
+    moving_names, fixed_names = {o.Name for o in moving_shapes}, {o.Name for o in fixed_shapes}
+    expected_moving = {core.Name, carriage.Name} | {o.Name for o in bushings}
+    expected_fixed = {o.Name for o in rods} | {retainer.Name}
+    if not expected_moving.issubset(moving_names): errors.append("Moving group misses core/carriage/bushing solids")
+    if not expected_fixed.issubset(fixed_names): errors.append("Fixed group misses guide rods/retainer solids")
+    if moving_names.intersection(fixed_names): errors.append("A solid is assigned to both moving and fixed groups")
+    checks.append("Moving group: {} leaf solids; fixed group: {} leaf solids".format(len(moving_shapes), len(fixed_shapes)))
+    for label, report, expected in (
+        ("guide alignment", assembly_obj.GuideAlignmentReport, "aligned-within-configured-tolerances"),
+        ("bushing fit", assembly_obj.BushingFitReport, "fit-within-configured-tolerances")):
+        status = getattr(report, "AnalysisStatus", "")
+        if status != expected: errors.append("{} report status is {}".format(label, status or "missing"))
+        else: checks.append("{} report: {}".format(label, status))
+    motion_status = getattr(assembly_obj.MotionAnalysisReport, "AnalysisStatus", "")
+    if motion_status != "clear-over-linear-swept-path":
+        unresolved.append("Full-stroke motion report is {}; review required".format(motion_status or "missing"))
+    else: checks.append("Full-stroke motion: clear-over-linear-swept-path")
+    if getattr(carriage, "CoreAttachment", None) is None:
+        unresolved.append("Core insert-to-carriage attachment is not designed or modeled")
+    if not any(getattr(obj, "MountingInterface", None) is not None for obj in rods):
+        unresolved.append("Guide-rod end supports and positive frame attachment are not modeled")
+    if not any(getattr(obj, "AxialRetention", None) is not None for obj in bushings):
+        unresolved.append("Bushing axial retention is not modeled")
+    if getattr(retainer, "FastenerPattern", None) is None:
+        unresolved.append("Rear retainer fastening pattern is not designed or modeled")
+    status = ("invalid-assembly-links-or-geometry" if errors else
+              "geometry-links-valid-mechanical-design-incomplete" if unresolved else
+              "geometry-and-interface-audit-passed-with-limitations")
+    report = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderIntegrityAudit")
+    report.Label = "Slider assembly integrity audit — {}".format(assembly_obj.Label)
+    for prop, typ, value in (
+        ("Assembly", "App::PropertyLink", assembly_obj),
+        ("AnalysisStatus", "App::PropertyString", status),
+        ("GeometryCheckCount", "App::PropertyInteger", len(checks)),
+        ("GeometryErrorCount", "App::PropertyInteger", len(errors)),
+        ("UnresolvedInterfaceCount", "App::PropertyInteger", len(unresolved)),
+        ("GuideRodCount", "App::PropertyInteger", len(rods)),
+        ("BushingCount", "App::PropertyInteger", len(bushings)),
+        ("MovingSolidCount", "App::PropertyInteger", len(moving_shapes)),
+        ("FixedSolidCount", "App::PropertyInteger", len(fixed_shapes)),
+        ("GeometryChecks", "App::PropertyStringList", checks),
+        ("GeometryErrors", "App::PropertyStringList", errors),
+        ("UnresolvedInterfaces", "App::PropertyStringList", unresolved),
+        ("AuditLimitation", "App::PropertyString",
+         "CAD link/shape audit only; no proof of attachment strength, fatigue, thermal fit, lubrication or machine safety."),
+    ):
+        report.addProperty(typ, prop, "WaxMold"); setattr(report, prop, value)
+    doc.recompute()
+    return report
 
 def create_slider_stop_collars(doc, guide_group, collar_width=8.0,
                                radial_wall=3.0, rod_clearance=0.05,
