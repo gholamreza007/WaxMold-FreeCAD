@@ -338,3 +338,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Point-cloud creation is transactional: if a Points workbench feature fails to create, all objects created by the command are rolled back.
 - Added tests for each classification, precedence, and malformed input.
 - Limitations: this is a sampled point map, not a continuous scalar field or interpolated surface heat map. It displays source-side sample locations only; the second face is not painted, and no exact B-rep contact/intersection or pressure solution is implied. FreeCAD Points workbench availability, point-cloud rendering, object persistence and face coordinate transforms still require runtime verification in FreeCAD.
+
+
+### Triangle-area-weighted opposing-face gap statistics
+- Every opposing-face sample now carries the area of its source triangle. A seven-sample-per-triangle area attribution assigns one seventh of that triangle's area to each vertex, edge-midpoint and centroid sample.
+- Added area-weighted category totals and percentages for interference, within-tolerance, excessive gap and lateral mismatch, plus area-weighted signed/absolute mean gap. The GUI persists these statistics alongside the point-cloud classification counts.
+- The reported total is the sum of the two sampled face areas (both directions), not a unique interface area. It is a discrete sampling attribution, not a continuous surface-area integral; category boundaries and unsampled defects can be missed. Mesh refinement/convergence and independent geometric validation remain necessary.
+- Added tests proving unequal triangle areas affect percentages by area rather than sample count, rejecting missing/invalid area metadata, and checking the parallel-face area total.
