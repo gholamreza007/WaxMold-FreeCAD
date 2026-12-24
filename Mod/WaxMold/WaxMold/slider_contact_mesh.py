@@ -637,15 +637,8 @@ def summarize_contact_gap_interpolated_area(
         lateral_polygon = [(row[0], row[1], row[3]) for row in base]
         non_lateral = _clip_scalar_polygon(lateral_polygon, max_lateral, True)
         lateral_fraction = 1.0-_barycentric_polygon_fraction(non_lateral)
-        gap_polygon = [(row[0], row[1], row[2]) for row in base]
-        interference_polygon = _clip_scalar_polygon(gap_polygon, -max_gap, True)
-        interference_polygon = _clip_scalar_polygon(
-            [(p[0], p[1], p[2]) for p in interference_polygon],
-            max_gap, True) if False else interference_polygon
-        # Apply lateral acceptance to the gap-classified regions. Both fields
+        # Apply lateral acceptance to each gap-classified region. Both fields
         # are affine, so each category is a convex polygon after half-plane cuts.
-        interference_polygon = _clip_scalar_polygon(interference_polygon, max_gap, True) if False else interference_polygon
-        # Clip interference to the non-lateral region using the lateral field.
         def clipped_category(gap_lower=None, gap_upper=None):
             polygon = [(row[0], row[1], row[2]) for row in base]
             if gap_lower is not None:
@@ -967,6 +960,8 @@ def analyze_opposing_contact_meshes(
     lateral_ok = max_lateral_found <= max_lateral
     area_statistics = summarize_contact_gap_area(
         sample_records, max_gap, max_lateral)
+    interpolated_area_statistics = summarize_contact_gap_interpolated_area(
+        sample_records, max_gap, max_lateral)
     return {
         "surface_pair_status": "within_tolerance" if gap_ok and lateral_ok else "mismatch_or_interference",
         "surface_pair_passed": gap_ok and lateral_ok,
@@ -974,6 +969,7 @@ def analyze_opposing_contact_meshes(
         "samples_per_triangle": samples_per_triangle,
         "gap_samples": sample_records,
         "area_statistics": area_statistics,
+        "interpolated_area_statistics": interpolated_area_statistics,
         "bvh_node_visits": first_to_second[4]+second_to_first[4],
         "bvh_triangle_tests": first_to_second[5]+second_to_first[5],
         "nearest_search_method": "median_split_aabb_bvh",
