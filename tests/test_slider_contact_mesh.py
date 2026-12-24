@@ -66,6 +66,25 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.build([(-5, 1, 0), (-2, 1, 0), (-3, 4, 0)], [(0, 1, 2)])
 
+    def test_reference_face_area_is_checked_and_reported(self):
+        result = self.build(
+            [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+            [(0, 1, 2), (0, 2, 3)], reference_surface_area_mm2=100.0)
+        self.assertEqual(result["reference_surface_area_mm2"], 100.0)
+        self.assertAlmostEqual(result["area_error_percent"], 0.0)
+
+    def test_rejects_mesh_that_does_not_cover_reference_face_area(self):
+        with self.assertRaises(ValueError):
+            self.build(
+                [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+                [(0, 1, 2), (0, 2, 3)],
+                reference_surface_area_mm2=90.0, area_relative_tolerance=0.02)
+
+    def test_rejects_invalid_reference_area_tolerance(self):
+        with self.assertRaises(ValueError):
+            self.build([(1, 1, 0), (9, 1, 0), (5, 9, 0)], [(0, 1, 2)],
+                       area_relative_tolerance=-0.1)
+
     def test_rejects_duplicate_facets_even_with_reversed_winding(self):
         vertices = [(1, 1, 0), (9, 1, 0), (5, 9, 0)]
         with self.assertRaises(ValueError):
