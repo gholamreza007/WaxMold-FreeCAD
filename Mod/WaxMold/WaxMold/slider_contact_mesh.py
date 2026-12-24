@@ -1366,14 +1366,15 @@ def local_contact_gap_refinement_csv(local_refinement):
     if not isinstance(samples, list):
         raise ValueError("Local refinement result has no sample list.")
     output = io.StringIO(newline="")
-    writer = csv.writer(output, lineterminator="\\n")
+    writer = csv.writer(output, lineterminator="\n")
     writer.writerow([
         "source_face", "source_triangle_index", "refined_triangle_index",
         "refinement_path", "refinement_level", "sample_index",
         "source_triangle_area_mm2", "sample_area_attribution_mm2",
         "source_x_mm", "source_y_mm", "source_z_mm",
         "nearest_x_mm", "nearest_y_mm", "nearest_z_mm",
-        "signed_gap_mm", "nearest_distance_mm", "lateral_offset_mm"
+        "signed_gap_mm", "nearest_distance_mm", "lateral_offset_mm",
+        "classification"
     ])
     for index, sample in enumerate(samples):
         try:
