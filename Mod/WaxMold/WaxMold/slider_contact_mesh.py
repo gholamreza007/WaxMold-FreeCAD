@@ -525,6 +525,14 @@ def analyze_opposing_contact_meshes(
     minimum_gap, maximum_gap = min(gaps), max(gaps)
     max_distance, max_lateral_found = max(distances), max(lateral)
     gap_spread = maximum_gap-minimum_gap
+    sorted_abs_gaps = sorted(abs(value) for value in gaps)
+    percentile_index = 0.95*(len(sorted_abs_gaps)-1)
+    lower_index = int(math.floor(percentile_index))
+    upper_index = int(math.ceil(percentile_index))
+    fraction = percentile_index-lower_index
+    p95_abs_gap = sorted_abs_gaps[lower_index]*(1.0-fraction) + sorted_abs_gaps[upper_index]*fraction
+    minimum_sample = sample_records[gaps.index(minimum_gap)]
+    maximum_sample = sample_records[gaps.index(maximum_gap)]
     signed_consistent = minimum_gap >= -max_gap
     gap_ok = minimum_gap >= -max_gap and maximum_gap <= max_gap
     lateral_ok = max_lateral_found <= max_lateral
@@ -542,6 +550,9 @@ def analyze_opposing_contact_meshes(
         "maximum_signed_gap_mm": maximum_gap,
         "mean_signed_gap_mm": sum(gaps)/len(gaps),
         "signed_gap_spread_mm": gap_spread,
+        "p95_absolute_gap_mm": p95_abs_gap,
+        "minimum_gap_sample": minimum_sample,
+        "maximum_gap_sample": maximum_sample,
         "maximum_nearest_surface_distance_mm": max_distance,
         "maximum_lateral_offset_mm": max_lateral_found,
         "maximum_allowed_absolute_gap_mm": max_gap,
