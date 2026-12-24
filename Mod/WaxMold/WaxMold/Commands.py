@@ -42,7 +42,7 @@ from .slider_joint_contact import (analyze_preloaded_bolt_joint, analyze_nonline
                                    create_preloaded_joint_assessment_object)
 from .slider_flexible_joint import (analyze_flexible_preloaded_joint,
                                     create_flexible_joint_assessment_object)
-from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contact_gap_area, contact_gap_samples_csv, contact_gap_field_vtk, build_contact_springs_from_triangles,
+from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contact_gap_area, contact_gap_samples_csv, contact_gap_field_vtk, summarize_contact_gap_interpolated_area, build_contact_springs_from_triangles,
                                   validate_contact_mesh_face_membership,
                                   validate_contact_mesh_boundary_correspondence,
                                   analyze_opposing_contact_meshes)
@@ -6812,6 +6812,10 @@ class AnalyzeOpposingContactFacesCommand:
                 "Status: {}".format(result["surface_pair_status"]),
                 "Samples: {} ({} per triangle)".format(
                     result["sample_count"], result["samples_per_triangle"]),
+                "Interpolated area classification (%): {}".format(
+                    {key: round(value, 3) for key, value in
+                     result["interpolated_area_statistics"]["classification_interpolated_area_percent"].items()}),
+                "Area method: piecewise-linear barycentric clipping (not exact CAD surface classification)",
                 "Signed gap min / mean / max: {:.6f} / {:.6f} / {:.6f} mm".format(
                     result["minimum_signed_gap_mm"], result["mean_signed_gap_mm"],
                     result["maximum_signed_gap_mm"]),
