@@ -50,7 +50,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   contact_gap_refinement_plan_csv,
                                   analyze_opposing_contact_meshes_adaptive,
                                   transform_contact_mesh_vertices,
-                                  refine_contact_gap_samples_locally)
+                                  refine_contact_gap_samples_locally,
+                                  local_contact_gap_refinement_csv)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6949,10 +6950,12 @@ class AnalyzeOpposingContactFacesCommand:
                 result["limitations"]
             ]
             message = "\n".join(lines)
+            export_filters = (
+                "VTK surface field (*.vtk);;CSV samples (*.csv);;Refinement plan CSV (*.csv)"
+                + (";;Local refinement samples CSV (*.csv)" if local_refinement is not None else ""))
             export_filename, selected_filter = QtGui.QFileDialog.getSaveFileName(
                 None, "WaxMold — Export contact gap field or samples",
-                "ContactGapField.vtk",
-                "VTK surface field (*.vtk);;CSV samples (*.csv);;Refinement plan CSV (*.csv)")
+                "ContactGapField.vtk", export_filters)
             if isinstance(export_filename, (tuple, list)):
                 export_filename = export_filename[0]
             if export_filename:
@@ -6972,6 +6975,15 @@ class AnalyzeOpposingContactFacesCommand:
                             field["maximum_lateral_interpolation_residual_mm"]),
                         "Piecewise-linear approximation; residual checks are not guaranteed error bounds."
                     ])
+                elif "Local refinement samples CSV" in str(selected_filter):
+                    if local_refinement is None:
+                        raise ValueError("No local refinement samples are available to export.")
+                    if not export_filename.lower().endswith(".csv"):
+                        export_filename += ".csv"
+                    local_csv = local_contact_gap_refinement_csv(local_refinement)
+                    with open(export_filename, "w", encoding="utf-8", newline="") as local_file:
+                        local_file.write(local_csv)
+                    lines.append("Local refinement samples CSV exported: {}".format(export_filename))
                 elif "Refinement plan CSV" in str(selected_filter):
                     if not export_filename.lower().endswith(".csv"):
                         export_filename += ".csv"
