@@ -1349,7 +1349,7 @@ def transform_contact_mesh_vertices(vertices, triangles, transform_point):
         if len(mapped) != 3 or not all(math.isfinite(value) for value in mapped):
             raise ValueError("Transformed mesh vertices must contain three finite coordinates.")
         transformed.append(mapped)
-    validated = _validated_mesh_triangles(triangles, len(transformed), "transformed contact mesh")
+    validated = _validated_mesh_triangles(transformed, triangles, "transformed contact mesh")
     return {
         "vertices_world_mm": transformed,
         "triangles": validated,
