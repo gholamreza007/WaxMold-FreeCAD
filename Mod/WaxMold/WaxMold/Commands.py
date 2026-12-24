@@ -486,13 +486,13 @@ class CreateSliderGuideAssemblyCommand:
                 None, "WaxMold — Slider guide assembly",
                 "Created linked slider guide assembly.\n"
                 "Guide rods: {} | Bushings: {}\n"
-                "Carriage bores: {}\nGuide alignment: {}\nBushing fit: {}\n{}\n"
+                "Carriage bores: {}\nGuide alignment: {}\nBushing fit: {}\nFull-stroke motion: {}\n{}\n"
                 "Conceptual packaging only: no load rating, fit certification, "
                 "lubrication, fastener design or full-stroke clearance proof.".format(
                     len(parts["guide_rods"]), len(parts["bushings"]),
                     parts["carriage"].GuideBoreCount,
                     assembly.GuideAlignmentStatus, assembly.BushingFitStatus,
-                    assembly.AssemblyStatus))
+                    assembly.MotionAnalysisStatus, assembly.AssemblyStatus))
         except Exception as exc:
             QtGui.QMessageBox.warning(
                 None, "WaxMold — Slider guide assembly", str(exc))
