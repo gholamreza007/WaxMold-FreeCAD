@@ -37,7 +37,8 @@ def _norm(a):
 def build_contact_springs_from_triangles(
         vertices_world_mm, triangles, origin_world_mm, axis_u, axis_v, normal,
         plate_length_x_mm, plate_length_y_mm, coplanarity_tolerance_mm=0.05,
-        minimum_triangle_area_mm2=1e-8):
+        minimum_triangle_area_mm2=1e-8, reference_surface_area_mm2=None,
+        area_relative_tolerance=0.02):
     """Return local XY centroids and true 3D triangle tributary areas.
 
     ``axis_u``, ``axis_v`` and ``normal`` must form a right-handed orthonormal
@@ -52,8 +53,16 @@ def build_contact_springs_from_triangles(
     lx, ly = float(plate_length_x_mm), float(plate_length_y_mm)
     plane_tol = float(coplanarity_tolerance_mm)
     min_area = float(minimum_triangle_area_mm2)
+    area_tol = float(area_relative_tolerance)
+    reference_area = (None if reference_surface_area_mm2 is None
+                      else float(reference_surface_area_mm2))
     if not all(math.isfinite(x) and x > 0.0 for x in (lx, ly, plane_tol, min_area)):
         raise ValueError("Plate dimensions, coplanarity tolerance and minimum area must be positive.")
+    if not math.isfinite(area_tol) or area_tol < 0.0:
+        raise ValueError("Area relative tolerance must be finite and non-negative.")
+    if reference_area is not None and (
+            not math.isfinite(reference_area) or reference_area <= 0.0):
+        raise ValueError("Reference surface area must be finite and positive.")
     for axis, label in ((u, "Axis U"), (v, "Axis V"), (n, "Normal")):
         if abs(_norm(axis)-1.0) > 1e-6:
             raise ValueError("{} must be unit length.".format(label))
@@ -144,6 +153,14 @@ def build_contact_springs_from_triangles(
                     remaining.remove(neighbour)
                     pending.append(neighbour)
     boundary_edge_count = sum(1 for uses in edge_uses.values() if uses == 1)
+    total_area = sum(result_areas)
+    area_error_percent = (None if reference_area is None else
+                          100.0*(total_area-reference_area)/reference_area)
+    if (reference_area is not None and
+            abs(area_error_percent) > area_tol*100.0):
+        raise ValueError(
+            "Triangulated contact area differs from the CAD face area by {:.4f}%; "
+            "allowed tolerance is {:.4f}%.".format(area_error_percent, area_tol*100.0))
     if boundary_edge_count == 0:
         mesh_boundary_status = "closed"
     else:
@@ -152,7 +169,9 @@ def build_contact_springs_from_triangles(
         "contact_positions_mm": result_positions,
         "contact_tributary_areas_mm2": result_areas,
         "triangle_count": len(result_positions),
-        "total_contact_area_mm2": sum(result_areas),
+        "total_contact_area_mm2": total_area,
+        "reference_surface_area_mm2": reference_area,
+        "area_error_percent": area_error_percent,
         "boundary_edge_count": boundary_edge_count,
         "boundary_status": mesh_boundary_status,
         "connected_component_count": component_count,
@@ -172,7 +191,8 @@ def analyze_flexible_joint_with_contact_mesh(
         vertices_world_mm, triangles, origin_world_mm, axis_u, axis_v, normal,
         plate_length_x_mm, plate_length_y_mm, contact_preload_pressure_mpa,
         contact_foundation_stiffness_n_mm3, solver_parameters,
-        coplanarity_tolerance_mm=0.05, minimum_triangle_area_mm2=1e-8):
+        coplanarity_tolerance_mm=0.05, minimum_triangle_area_mm2=1e-8,
+        reference_surface_area_mm2=None, area_relative_tolerance=0.02):
     """Build mesh-lumped contact springs and pass them into the plate solver.
 
     ``solver_parameters`` contains regular solver keyword arguments except
@@ -190,7 +210,8 @@ def analyze_flexible_joint_with_contact_mesh(
     mesh = build_contact_springs_from_triangles(
         vertices_world_mm, triangles, origin_world_mm, axis_u, axis_v, normal,
         plate_length_x_mm, plate_length_y_mm, coplanarity_tolerance_mm,
-        minimum_triangle_area_mm2)
+        minimum_triangle_area_mm2, reference_surface_area_mm2,
+        area_relative_tolerance)
     from .slider_flexible_joint import analyze_flexible_preloaded_joint
     result = analyze_flexible_preloaded_joint(
         **solver_parameters,
@@ -201,6 +222,8 @@ def analyze_flexible_joint_with_contact_mesh(
     result["contact_mesh"] = {
         "triangle_count": mesh["triangle_count"],
         "total_contact_area_mm2": mesh["total_contact_area_mm2"],
+        "reference_surface_area_mm2": mesh["reference_surface_area_mm2"],
+        "area_error_percent": mesh["area_error_percent"],
         "boundary_edge_count": mesh["boundary_edge_count"],
         "boundary_status": mesh["boundary_status"],
         "connected_component_count": mesh["connected_component_count"],
