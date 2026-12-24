@@ -20,6 +20,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            plan_contact_gap_mesh_refinement,
                                            contact_gap_refinement_plan_csv,
                                            analyze_opposing_contact_meshes_adaptive,
+                                           transform_contact_mesh_vertices,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -658,6 +659,33 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             analyze_opposing_contact_meshes_adaptive(
                 tessellator, tessellator, 0.1, (0, 0, 1),
                 area_fraction_change_tolerance_percentage_points=-1.0)
+
+
+    def test_contact_mesh_object_placement_transform_preserves_topology(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        result = transform_contact_mesh_vertices(
+            vertices, [(0, 1, 2)],
+            lambda point: (point[0]+10, point[1]-3, point[2]+5))
+        self.assertEqual(result["vertices_world_mm"],
+                         [(10.0, -3.0, 5.0), (11.0, -3.0, 5.0),
+                          (10.0, -2.0, 5.0)])
+        self.assertEqual(result["triangles"], [(0, 1, 2)])
+        self.assertEqual(result["coordinate_space"], "world")
+        self.assertTrue(result["placement_transform_applied"])
+
+    def test_contact_mesh_object_placement_transform_rejects_invalid_data(self):
+        with self.assertRaises(ValueError):
+            transform_contact_mesh_vertices([(0, 0, 0)], [(0, 1, 2)], lambda p: p)
+        with self.assertRaises(ValueError):
+            transform_contact_mesh_vertices([(0, 0, 0)], [], lambda p: p)
+        with self.assertRaises(ValueError):
+            transform_contact_mesh_vertices([(0, 0, 0)], [(0, 0, 0)], lambda p: p)
+        with self.assertRaises(ValueError):
+            transform_contact_mesh_vertices([(0, 0, 0)], [(0, 0, 0)],
+                                            lambda p: (float("nan"), 0, 0))
+        with self.assertRaises(ValueError):
+            transform_contact_mesh_vertices([(0, 0, 0)], [(0, 0, 0)],
+                                            lambda p: (_ for _ in ()).throw(RuntimeError("bad")))
 
 
 if __name__ == "__main__":
