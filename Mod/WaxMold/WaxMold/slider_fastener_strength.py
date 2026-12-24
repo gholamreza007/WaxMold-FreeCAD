@@ -102,10 +102,10 @@ def assess_elastic_bolt_group_strength(
             "Combined stress uses von Mises with the supplied shear-plane area.",
         ],
         "limitations": (
-            "Preliminary fastener strength screening only. No joint separation/contact re-solve, 
-            "prying, preload scatter or loss, thread stripping, bearing, fatigue, bolt bending, 
-            "eccentric grip, corrosion, temperature derating, installation torque, or code-specific 
-            "interaction equation is included. Verify the selected fastener standard, grip stack, 
+            "Preliminary fastener strength screening only. No joint separation/contact re-solve, "
+            "prying, preload scatter or loss, thread stripping, bearing, fatigue, bolt bending, "
+            "eccentric grip, corrosion, temperature derating, installation torque, or code-specific "
+            "interaction equation is included. Verify the selected fastener standard, grip stack, "
             "thread engagement, shear-plane location, supplier proof data and governing design code."
         ),
     }
