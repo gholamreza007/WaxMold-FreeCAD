@@ -402,6 +402,60 @@ def _validated_mesh_triangles(vertices_world_mm, triangles, label):
     return result
 
 
+def _bbox_distance_squared(point, bounds):
+    total = 0.0
+    for axis in range(3):
+        if point[axis] < bounds[axis]:
+            delta = bounds[axis]-point[axis]
+        elif point[axis] > bounds[axis+3]:
+            delta = point[axis]-bounds[axis+3]
+        else:
+            delta = 0.0
+        total += delta*delta
+    return total
+
+def _build_triangle_bvh(triangles, leaf_size=8):
+    records = []
+    for index, triangle in enumerate(triangles):
+        bounds = tuple(min(p[axis] for p in triangle) for axis in range(3)) + tuple(max(p[axis] for p in triangle) for axis in range(3))
+        centroid = tuple(sum(p[axis] for p in triangle)/3.0 for axis in range(3))
+        records.append((index, triangle, bounds, centroid))
+    def build(items):
+        bounds = tuple(min(item[2][axis] for item in items) for axis in range(3)) + tuple(max(item[2][axis+3] for item in items) for axis in range(3))
+        if len(items) <= leaf_size:
+            return (bounds, None, None, tuple(items))
+        spans = [max(item[3][axis] for item in items)-min(item[3][axis] for item in items) for axis in range(3)]
+        split_axis = max(range(3), key=lambda axis: spans[axis])
+        ordered = sorted(items, key=lambda item: item[3][split_axis])
+        middle = len(ordered)//2
+        return (bounds, build(ordered[:middle]), build(ordered[middle:]), None)
+    return build(records)
+
+def _nearest_triangle_bvh(point, tree):
+    best_point = None
+    best_distance_sq = float("inf")
+    stack = [tree]
+    visited_nodes = 0
+    tested_triangles = 0
+    while stack:
+        node = stack.pop()
+        if _bbox_distance_squared(point, node[0]) > best_distance_sq:
+            continue
+        visited_nodes += 1
+        if node[3] is not None:
+            for _, triangle, _, _ in node[3]:
+                candidate = _closest_point_on_triangle(point, *triangle)
+                delta = _sub(point, candidate)
+                distance_sq = _dot(delta, delta)
+                tested_triangles += 1
+                if distance_sq < best_distance_sq:
+                    best_distance_sq = distance_sq
+                    best_point = candidate
+        else:
+            children = sorted((node[1], node[2]), key=lambda child: _bbox_distance_squared(point, child[0]), reverse=True)
+            stack.extend(children)
+    return best_point, math.sqrt(best_distance_sq), visited_nodes, tested_triangles
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
@@ -443,26 +497,31 @@ def analyze_opposing_contact_meshes(
                 tuple((a[i]+b[i]+c[i])/3.0 for i in range(3))]
 
     def directed(source, target, source_is_first):
-        signed_gaps, distances, lateral_offsets = [], [], []
-        for triangle in source:
-            for point in triangle_samples(triangle):
-                closest = min((_closest_point_on_triangle(point, *candidate)
-                               for candidate in target),
-                              key=lambda candidate: _norm(_sub(point, candidate)))
+        signed_gaps, distances, lateral_offsets, samples = [], [], [], []
+        tree = _build_triangle_bvh(target)
+        visited_total = 0
+        tested_total = 0
+        for triangle_index, triangle in enumerate(source):
+            for sample_index, point in enumerate(triangle_samples(triangle)):
+                closest, distance, visited, tested = _nearest_triangle_bvh(point, tree)
+                visited_total += visited
+                tested_total += tested
                 delta = _sub(closest, point)
                 raw_projection = _dot(delta, normal)
                 signed = raw_projection if source_is_first else -raw_projection
                 lateral = _norm(_sub(delta, tuple(raw_projection*normal[i] for i in range(3))))
                 signed_gaps.append(signed)
-                distances.append(_norm(delta))
+                distances.append(distance)
                 lateral_offsets.append(lateral)
-        return signed_gaps, distances, lateral_offsets
+                samples.append({"source_triangle_index": triangle_index, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral})
+        return signed_gaps, distances, lateral_offsets, samples, visited_total, tested_total
 
     first_to_second = directed(first, second, True)
     second_to_first = directed(second, first, False)
     gaps = first_to_second[0] + second_to_first[0]
     distances = first_to_second[1] + second_to_first[1]
     lateral = first_to_second[2] + second_to_first[2]
+    sample_records = first_to_second[3] + second_to_first[3]
     minimum_gap, maximum_gap = min(gaps), max(gaps)
     max_distance, max_lateral_found = max(distances), max(lateral)
     gap_spread = maximum_gap-minimum_gap
@@ -474,6 +533,10 @@ def analyze_opposing_contact_meshes(
         "surface_pair_passed": gap_ok and lateral_ok,
         "sample_count": len(gaps),
         "samples_per_triangle": samples_per_triangle,
+        "gap_samples": sample_records,
+        "bvh_node_visits": first_to_second[4]+second_to_first[4],
+        "bvh_triangle_tests": first_to_second[5]+second_to_first[5],
+        "nearest_search_method": "median_split_aabb_bvh",
         "maximum_triangles_per_face": triangle_limit,
         "minimum_signed_gap_mm": minimum_gap,
         "maximum_signed_gap_mm": maximum_gap,
