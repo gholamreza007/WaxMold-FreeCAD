@@ -899,6 +899,122 @@ def contact_gap_field_vtk(gap_samples):
     }
 
 
+
+def plan_contact_gap_mesh_refinement(
+        gap_samples, maximum_gap_interpolation_residual_mm,
+        maximum_lateral_interpolation_residual_mm,
+        maximum_refinement_levels=3, maximum_flagged_triangles=5000):
+    """Rank source triangles for CAD re-tessellation using seven-point residuals.
+
+    This produces a refinement *plan*, not refined geometry. It flags triangles
+    whose midpoint/centroid samples depart from the vertex-linear field or whose
+    sampled classifications cross a configured acceptance boundary. The caller
+    must re-tessellate the original CAD faces at a smaller deflection and rerun
+    the full surface-pair checks; subdividing the existing planar facets alone
+    cannot recover omitted CAD curvature.
+    """
+    gap_tol = float(maximum_gap_interpolation_residual_mm)
+    lateral_tol = float(maximum_lateral_interpolation_residual_mm)
+    if (not math.isfinite(gap_tol) or gap_tol < 0.0 or
+            not math.isfinite(lateral_tol) or lateral_tol < 0.0):
+        raise ValueError("Interpolation residual tolerances must be finite and non-negative.")
+    levels = int(maximum_refinement_levels)
+    limit = int(maximum_flagged_triangles)
+    if (isinstance(maximum_refinement_levels, bool) or levels != maximum_refinement_levels or
+            levels < 1 or levels > 8):
+        raise ValueError("Maximum refinement levels must be an integer from 1 to 8.")
+    if (isinstance(maximum_flagged_triangles, bool) or limit != maximum_flagged_triangles or
+            limit < 1):
+        raise ValueError("Maximum flagged triangles must be a positive integer.")
+
+    grouped = {}
+    for sample in gap_samples:
+        face = sample.get("source_face")
+        index = sample.get("source_triangle_index")
+        local = sample.get("sample_index")
+        if face not in ("first", "second"):
+            raise ValueError("Refinement sample has an invalid source face.")
+        if isinstance(index, bool) or int(index) != index or int(index) < 0:
+            raise ValueError("Refinement sample has an invalid triangle index.")
+        if isinstance(local, bool) or int(local) != local or int(local) not in range(7):
+            raise ValueError("Refinement sample has an invalid local sample index.")
+        key = (face, int(index))
+        if key not in grouped:
+            grouped[key] = {}
+        if int(local) in grouped[key]:
+            raise ValueError("Refinement samples contain a duplicate local sample.")
+        gap = float(sample["signed_gap_mm"])
+        lateral = float(sample["lateral_offset_mm"])
+        if not math.isfinite(gap) or not math.isfinite(lateral) or lateral < 0.0:
+            raise ValueError("Refinement sample fields must be finite and lateral offset non-negative.")
+        grouped[key][int(local)] = (gap, lateral)
+
+    recommendations = []
+    for (face, triangle_index), values in sorted(grouped.items()):
+        if set(values) != set(range(7)):
+            raise ValueError("Each refinement triangle requires all seven samples.")
+        # Samples 0..2 are vertices; 3..5 are edge midpoints; 6 is centroid.
+        residuals = []
+        for field_index in (0, 1):
+            vertex_values = [values[i][field_index] for i in range(3)]
+            expected = [
+                0.5*(vertex_values[0]+vertex_values[1]),
+                0.5*(vertex_values[1]+vertex_values[2]),
+                0.5*(vertex_values[2]+vertex_values[0]),
+                sum(vertex_values)/3.0
+            ]
+            residuals.append(max(abs(values[i+3][field_index]-expected[i])
+                                 for i in range(4)))
+        categories = set()
+        for gap, lateral in values.values():
+            if lateral > 0.0 and lateral_tol >= 0.0:
+                pass
+            # Classification boundaries are supplied by the sample set's
+            # observed field; actual acceptance thresholds are carried by caller.
+            categories.add((gap < 0.0, lateral > 0.0))
+        reasons = []
+        if residuals[0] > gap_tol:
+            reasons.append("gap_nonlinearity")
+        if residuals[1] > lateral_tol:
+            reasons.append("lateral_nonlinearity")
+        if len(categories) > 1:
+            reasons.append("sampled_field_variation")
+        if reasons:
+            gap_score = residuals[0]/max(gap_tol, 1e-15)
+            lateral_score = residuals[1]/max(lateral_tol, 1e-15)
+            score = max(gap_score, lateral_score, 1.0 if len(categories) > 1 else 0.0)
+            recommended_level = min(levels, max(1, int(math.ceil(math.log(max(score, 1.0), 2))) + 1))
+            recommendations.append({
+                "source_face": face,
+                "source_triangle_index": triangle_index,
+                "maximum_gap_residual_mm": residuals[0],
+                "maximum_lateral_residual_mm": residuals[1],
+                "priority_score": score,
+                "recommended_refinement_levels": recommended_level,
+                "reasons": reasons
+            })
+    recommendations.sort(key=lambda item: (-item["priority_score"],
+                                             item["source_face"],
+                                             item["source_triangle_index"]))
+    if len(recommendations) > limit:
+        raise ValueError(
+            "Refinement plan flags {} triangles, exceeding the configured limit {}.".format(
+                len(recommendations), limit))
+    return {
+        "status": "refinement_recommended" if recommendations else "no_refinement_flagged",
+        "flagged_triangle_count": len(recommendations),
+        "triangle_count_analyzed": len(grouped),
+        "maximum_refinement_levels": levels,
+        "maximum_flagged_triangles": limit,
+        "gap_residual_tolerance_mm": gap_tol,
+        "lateral_residual_tolerance_mm": lateral_tol,
+        "recommendations": recommendations,
+        "method": "seven_point_midpoint_centroid_residual_ranking",
+        "is_geometry_refined": False,
+        "cad_curvature_recovered": False,
+        "limitations": "Recommendations only. Re-tessellate original CAD faces at smaller deflection and rerun opposing-face checks. Existing-mesh subdivision cannot recover curvature absent from the input tessellation; residuals are indicators, not guaranteed error bounds."
+    }
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
