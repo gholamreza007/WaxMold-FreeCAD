@@ -101,3 +101,42 @@ def build_contact_springs_from_triangles(
             "friction, or local contact stress is solved. Mesh convergence and surface-pair "
             "validation are required.")
     }
+
+def analyze_flexible_joint_with_contact_mesh(
+        vertices_world_mm, triangles, origin_world_mm, axis_u, axis_v, normal,
+        plate_length_x_mm, plate_length_y_mm, contact_preload_pressure_mpa,
+        contact_foundation_stiffness_n_mm3, solver_parameters,
+        coplanarity_tolerance_mm=0.05, minimum_triangle_area_mm2=1e-8):
+    """Build mesh-lumped contact springs and pass them into the plate solver.
+
+    ``solver_parameters`` contains regular solver keyword arguments except
+    contact positions and contact constitutive properties, supplied here.
+    """
+    if not isinstance(solver_parameters, dict):
+        raise ValueError("Solver parameters must be supplied as a dictionary.")
+    forbidden = {
+        "contact_positions_mm", "contact_preload_n", "contact_stiffness_n_mm",
+        "contact_tributary_areas_mm2", "contact_preload_pressure_mpa",
+        "contact_foundation_stiffness_n_mm3"
+    }
+    if forbidden.intersection(solver_parameters):
+        raise ValueError("Do not override contact mesh properties in solver_parameters.")
+    mesh = build_contact_springs_from_triangles(
+        vertices_world_mm, triangles, origin_world_mm, axis_u, axis_v, normal,
+        plate_length_x_mm, plate_length_y_mm, coplanarity_tolerance_mm,
+        minimum_triangle_area_mm2)
+    from .slider_flexible_joint import analyze_flexible_preloaded_joint
+    result = analyze_flexible_preloaded_joint(
+        **solver_parameters,
+        contact_positions_mm=mesh["contact_positions_mm"],
+        contact_tributary_areas_mm2=mesh["contact_tributary_areas_mm2"],
+        contact_preload_pressure_mpa=contact_preload_pressure_mpa,
+        contact_foundation_stiffness_n_mm3=contact_foundation_stiffness_n_mm3)
+    result["contact_mesh"] = {
+        "triangle_count": mesh["triangle_count"],
+        "total_contact_area_mm2": mesh["total_contact_area_mm2"],
+        "area_method": mesh["area_method"],
+        "limitations": mesh["limitations"]
+    }
+    result["limitations"] += " Mesh adapter: " + mesh["limitations"]
+    return result
