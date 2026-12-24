@@ -16,6 +16,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            summarize_contact_gap_area,
                                            contact_gap_samples_csv,
                                            contact_gap_field_vtk,
+                                           summarize_contact_gap_interpolated_area,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -192,6 +193,64 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             contact_gap_samples_csv([{"source_triangle_area_mm2": -1}], 0.1, 0.1)
 
+
+
+    def _synthetic_gap_samples(self, gaps, lateral):
+        return [{
+            "source_face": "first", "source_triangle_index": 0,
+            "sample_index": index, "source_triangle_area_mm2": 6.0,
+            "signed_gap_mm": gaps[index], "lateral_offset_mm": lateral[index],
+            "nearest_distance_mm": abs(gaps[index])
+        } for index in range(7)]
+
+    def test_interpolated_area_clipping_handles_uniform_categories(self):
+        within = self._synthetic_gap_samples([0.0]*7, [0.0]*7)
+        excessive = self._synthetic_gap_samples([1.0]*7, [0.0]*7)
+        interference = self._synthetic_gap_samples([-1.0]*7, [0.0]*7)
+        lateral = self._synthetic_gap_samples([0.0]*7, [1.0]*7)
+        for samples, expected in (
+                (within, "within_tolerance"),
+                (excessive, "excessive_gap"),
+                (interference, "interference"),
+                (lateral, "lateral_mismatch")):
+            result = summarize_contact_gap_interpolated_area(samples, 0.2, 0.2)
+            self.assertAlmostEqual(
+                result["classification_interpolated_area_percent"][expected], 100.0)
+            self.assertAlmostEqual(
+                sum(result["classification_interpolated_area_percent"].values()), 100.0)
+
+    def test_interpolated_area_clipping_partitions_mixed_linear_field(self):
+        gaps = [-1.0, 1.0, 0.0, 0.0, 0.5, -0.5, 0.0]
+        lateral = [0.0]*7
+        result = summarize_contact_gap_interpolated_area(
+            self._synthetic_gap_samples(gaps, lateral), 0.5, 0.1)
+        percentages = result["classification_interpolated_area_percent"]
+        self.assertAlmostEqual(sum(percentages.values()), 100.0, places=7)
+        self.assertGreater(percentages["interference"], 0.0)
+        self.assertGreater(percentages["excessive_gap"], 0.0)
+        self.assertGreater(percentages["within_tolerance"], 0.0)
+        self.assertEqual(
+            result["area_partition_method"],
+            "piecewise_linear_barycentric_half_plane_clipping")
+
+    def test_interpolated_area_lateral_mismatch_has_precedence(self):
+        gaps = [-1.0]*7
+        lateral = [0.0, 1.0, 0.0, 0.5, 0.5, 0.0, 1.0/3.0]
+        result = summarize_contact_gap_interpolated_area(
+            self._synthetic_gap_samples(gaps, lateral), 0.2, 0.5)
+        percentages = result["classification_interpolated_area_percent"]
+        self.assertGreater(percentages["lateral_mismatch"], 0.0)
+        self.assertLess(percentages["interference"], 100.0)
+        self.assertAlmostEqual(sum(percentages.values()), 100.0, places=7)
+
+    def test_interpolated_area_rejects_incomplete_and_invalid_samples(self):
+        samples = self._synthetic_gap_samples([0.0]*7, [0.0]*7)
+        with self.assertRaises(ValueError):
+            summarize_contact_gap_interpolated_area(samples[:-1], 0.2, 0.2)
+        bad = [dict(row) for row in samples]
+        bad[0]["source_triangle_area_mm2"] = 0.0
+        with self.assertRaises(ValueError):
+            summarize_contact_gap_interpolated_area(bad, 0.2, 0.2)
 
     def test_piecewise_linear_vtk_field_exports_triangles_and_interpolation_residuals(self):
         result = analyze_opposing_contact_meshes(
