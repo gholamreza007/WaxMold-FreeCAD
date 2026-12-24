@@ -442,10 +442,9 @@ def analyze_opposing_contact_meshes(
                                for candidate in target),
                               key=lambda candidate: _norm(_sub(point, candidate)))
                 delta = _sub(closest, point)
-                signed = _dot(delta, normal)
-                if not source_is_first:
-                    signed = -signed
-                lateral = _norm(_sub(delta, tuple(signed*normal[i] for i in range(3))))
+                raw_projection = _dot(delta, normal)
+                signed = raw_projection if source_is_first else -raw_projection
+                lateral = _norm(_sub(delta, tuple(raw_projection*normal[i] for i in range(3))))
                 signed_gaps.append(signed)
                 distances.append(_norm(delta))
                 lateral_offsets.append(lateral)
