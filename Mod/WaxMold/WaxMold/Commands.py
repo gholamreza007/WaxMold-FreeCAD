@@ -47,7 +47,8 @@ from .slider_joint_combined import (analyze_combined_slider_joint,
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                         assess_bolted_plate_complete_limit_states,
                                         create_plate_limit_state_assessment_object)
-from .slider_fastener_strength import (assess_elastic_bolt_group_strength, create_slider_fastener_strength_object,\n                                       assess_bolt_fatigue_miner, create_slider_fastener_fatigue_object)
+from .slider_fastener_strength import (assess_elastic_bolt_group_strength, create_slider_fastener_strength_object,
+                                       assess_bolt_fatigue_miner, create_slider_fastener_fatigue_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
