@@ -97,6 +97,18 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             [(0, 1, 2), (0, 2, 3)])
         self.assertEqual(result["triangle_count"], 2)
 
+    def test_rejects_mixed_triangle_winding(self):
+        vertices = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)]
+        with self.assertRaisesRegex(ValueError, "inconsistent triangle winding"):
+            self.build(vertices, [(0, 1, 2), (0, 3, 2)])
+
+    def test_accepts_consistent_globally_reversed_winding(self):
+        result = self.build(
+            [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)],
+            [(2, 1, 0), (3, 2, 0)])
+        self.assertEqual(result["triangle_winding"], "negative")
+        self.assertTrue(result["triangle_winding_consistent"])
+
     def test_rejects_duplicate_facets_even_with_reversed_winding(self):
         vertices = [(1, 1, 0), (9, 1, 0), (5, 9, 0)]
         with self.assertRaises(ValueError):
