@@ -48,7 +48,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   analyze_opposing_contact_meshes,
                                   plan_contact_gap_mesh_refinement,
                                   contact_gap_refinement_plan_csv,
-                                  analyze_opposing_contact_meshes_adaptive)
+                                  analyze_opposing_contact_meshes_adaptive,
+                                  transform_contact_mesh_vertices)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6727,12 +6728,14 @@ class AnalyzeOpposingContactFacesCommand:
         try:
             selected_faces = []
             for selection_item in Gui.Selection.getSelectionEx():
+                selected_object = selection_item.Object
+                placement = getattr(selected_object, "Placement", App.Placement())
                 for subobject in selection_item.SubObjects:
                     if hasattr(subobject, "tessellate") and hasattr(subobject, "Surface"):
-                        selected_faces.append(subobject)
+                        selected_faces.append((subobject, placement, selected_object))
             if len(selected_faces) != 2:
                 raise ValueError("Select exactly two CAD faces (Ctrl-click both faces).")
-            first_face, second_face = selected_faces
+            (first_face, first_placement, first_object), (second_face, second_placement, second_object) = selected_faces
             def ask(label, default, minimum, maximum, decimals=4):
                 value, accepted = QtGui.QInputDialog.getDouble(
                     None, "WaxMold — Opposing contact faces", label,
@@ -6743,7 +6746,7 @@ class AnalyzeOpposingContactFacesCommand:
             default_normal = (0.0, 0.0, 1.0)
             surface = first_face.Surface
             if hasattr(surface, "Axis"):
-                axis = surface.Axis
+                axis = first_placement.Rotation.multVec(surface.Axis)
                 if axis.Length > 1e-9:
                     default_normal = (axis.x/axis.Length, axis.y/axis.Length, axis.z/axis.Length)
             nx = ask("Reference normal X (first face toward second):", default_normal[0], -1e6, 1e6, 6)
@@ -6770,13 +6773,16 @@ class AnalyzeOpposingContactFacesCommand:
                 2, 0, 5, 1)
             if not accepted:
                 raise RuntimeError("cancelled")
-            def tessellate_face(face, current_deflection):
+            def tessellate_face(face, placement, current_deflection):
                 vertices, triangles = face.tessellate(current_deflection)
-                return ([(point.x, point.y, point.z) for point in vertices],
-                        triangles)
+                local_vertices = [(point.x, point.y, point.z) for point in vertices]
+                transformed = transform_contact_mesh_vertices(
+                    local_vertices, triangles,
+                    lambda xyz: tuple(placement.multVec(App.Vector(*xyz))))
+                return transformed["vertices_world_mm"], transformed["triangles"]
             adaptive_analysis = analyze_opposing_contact_meshes_adaptive(
-                lambda current_deflection: tessellate_face(first_face, current_deflection),
-                lambda current_deflection: tessellate_face(second_face, current_deflection),
+                lambda current_deflection: tessellate_face(first_face, first_placement, current_deflection),
+                lambda current_deflection: tessellate_face(second_face, second_placement, current_deflection),
                 deflection, normal, maximum_gap, maximum_lateral,
                 gap_residual_tolerance, lateral_residual_tolerance,
                 maximum_refinement_passes=maximum_refinement_passes)
