@@ -5,6 +5,8 @@ into one lumped compression spring per triangle, located at its area centroid.
 It does not solve continuous surface contact or recover local pressure peaks.
 """
 import math
+import csv
+import io
 
 
 def _vec3(value, name):
@@ -542,6 +544,65 @@ def summarize_contact_gap_area(gap_samples, maximum_absolute_gap_mm,
     }
 
 
+def contact_gap_samples_csv(gap_samples, maximum_absolute_gap_mm,
+                            maximum_lateral_offset_mm):
+    """Serialize sampled opposing-face gap data as portable UTF-8 CSV text."""
+    categories = classify_contact_gap_samples(
+        gap_samples, maximum_absolute_gap_mm, maximum_lateral_offset_mm)
+    category_by_point = {}
+    # Classification is recomputed by sample identity below to avoid relying
+    # on coordinates as unique keys (coincident samples are legitimate).
+    del categories
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\\n")
+    writer.writerow([
+        "source_face", "source_triangle_index", "sample_index",
+        "source_triangle_area_mm2", "sample_area_attribution_mm2",
+        "source_x_mm", "source_y_mm", "source_z_mm",
+        "nearest_x_mm", "nearest_y_mm", "nearest_z_mm",
+        "signed_gap_mm", "nearest_distance_mm", "lateral_offset_mm",
+        "classification"])
+    max_gap = float(maximum_absolute_gap_mm)
+    max_lateral = float(maximum_lateral_offset_mm)
+    if not math.isfinite(max_gap) or max_gap < 0.0:
+        raise ValueError("Maximum absolute gap must be finite and non-negative.")
+    if not math.isfinite(max_lateral) or max_lateral < 0.0:
+        raise ValueError("Maximum lateral offset must be finite and non-negative.")
+    for index, sample in enumerate(gap_samples):
+        try:
+            face = str(sample["source_face"])
+            triangle_index = int(sample["source_triangle_index"])
+            sample_index = int(sample["sample_index"])
+            triangle_area = float(sample["source_triangle_area_mm2"])
+            point = _vec3(sample["source_point_world_mm"], "Source sample point")
+            nearest = _vec3(sample["nearest_point_world_mm"], "Nearest point")
+            gap = float(sample["signed_gap_mm"])
+            distance = float(sample["nearest_distance_mm"])
+            lateral = float(sample["lateral_offset_mm"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("Gap sample {} cannot be exported: {}".format(index, exc))
+        values = (triangle_area, gap, distance, lateral)
+        if (not all(math.isfinite(value) for value in values) or
+                triangle_area <= 0.0 or distance < 0.0 or lateral < 0.0):
+            raise ValueError("Gap sample {} contains invalid numeric data.".format(index))
+        if lateral > max_lateral:
+            category = "lateral_mismatch"
+        elif gap < -max_gap:
+            category = "interference"
+        elif gap > max_gap:
+            category = "excessive_gap"
+        else:
+            category = "within_tolerance"
+        writer.writerow([
+            face, triangle_index, sample_index, "{:.12g}".format(triangle_area),
+            "{:.12g}".format(triangle_area / 7.0),
+            *["{:.12g}".format(value) for value in point],
+            *["{:.12g}".format(value) for value in nearest],
+            "{:.12g}".format(gap), "{:.12g}".format(distance),
+            "{:.12g}".format(lateral), category])
+    return output.getvalue()
+
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
@@ -602,7 +663,7 @@ def analyze_opposing_contact_meshes(
                 signed_gaps.append(signed)
                 distances.append(distance)
                 lateral_offsets.append(lateral)
-                samples.append({"source_triangle_index": triangle_index, "source_triangle_area_mm2": triangle_area, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral})
+                samples.append({"source_face": "first" if source_is_first else "second", "source_triangle_index": triangle_index, "source_triangle_area_mm2": triangle_area, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral})
         return signed_gaps, distances, lateral_offsets, samples, visited_total, tested_total
 
     first_to_second = directed(first, second, True)
