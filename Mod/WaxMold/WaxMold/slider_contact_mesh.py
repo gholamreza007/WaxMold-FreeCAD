@@ -1130,7 +1130,7 @@ def analyze_opposing_contact_meshes(
                 signed_gaps.append(signed)
                 distances.append(distance)
                 lateral_offsets.append(lateral)
-                samples.append({"source_face": "first" if source_is_first else "second", "source_triangle_index": triangle_index, "source_triangle_area_mm2": triangle_area, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral})
+                samples.append({"source_face": "first" if source_is_first else "second", "source_triangle_index": triangle_index, "source_triangle_area_mm2": triangle_area, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral, "reference_normal_world_mm": list(normal)})
         return signed_gaps, distances, lateral_offsets, samples, visited_total, tested_total
 
     first_to_second = directed(first, second, True)
@@ -1295,12 +1295,10 @@ def refine_contact_gap_samples_locally(
             for sample_index, point in enumerate(sample_points(triangle)):
                 closest, distance, _, _ = _nearest_triangle_bvh(point, tree)
                 delta = _sub(closest, point)
-                projection = _dot(delta, _vec3((0, 0, 1), "normal placeholder"))
-                # Signed normal is recovered from the original sample records below.
                 original = next(sample for sample in gap_samples
                                 if sample.get("source_face") == face and
                                 sample.get("source_triangle_index") == original_index)
-                normal = _vec3(original.get("reference_normal_world_mm", (0, 0, 1)),
+                normal = _vec3(original.get("reference_normal_world_mm"),
                                "reference normal")
                 raw_projection = _dot(delta, normal)
                 signed = raw_projection if face == "first" else -raw_projection
