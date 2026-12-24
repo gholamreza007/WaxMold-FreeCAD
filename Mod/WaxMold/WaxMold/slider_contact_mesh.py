@@ -901,7 +901,8 @@ def contact_gap_field_vtk(gap_samples):
 
 
 def plan_contact_gap_mesh_refinement(
-        gap_samples, maximum_gap_interpolation_residual_mm,
+        gap_samples, maximum_absolute_gap_mm, maximum_lateral_offset_mm,
+        maximum_gap_interpolation_residual_mm,
         maximum_lateral_interpolation_residual_mm,
         maximum_refinement_levels=3, maximum_flagged_triangles=5000):
     """Rank source triangles for CAD re-tessellation using seven-point residuals.
@@ -913,8 +914,13 @@ def plan_contact_gap_mesh_refinement(
     the full surface-pair checks; subdividing the existing planar facets alone
     cannot recover omitted CAD curvature.
     """
+    gap_limit = float(maximum_absolute_gap_mm)
+    lateral_limit = float(maximum_lateral_offset_mm)
     gap_tol = float(maximum_gap_interpolation_residual_mm)
     lateral_tol = float(maximum_lateral_interpolation_residual_mm)
+    if (not math.isfinite(gap_limit) or gap_limit < 0.0 or
+            not math.isfinite(lateral_limit) or lateral_limit < 0.0):
+        raise ValueError("Contact gap and lateral acceptance limits must be finite and non-negative.")
     if (not math.isfinite(gap_tol) or gap_tol < 0.0 or
             not math.isfinite(lateral_tol) or lateral_tol < 0.0):
         raise ValueError("Interpolation residual tolerances must be finite and non-negative.")
@@ -967,18 +973,21 @@ def plan_contact_gap_mesh_refinement(
                                  for i in range(4)))
         categories = set()
         for gap, lateral in values.values():
-            if lateral > 0.0 and lateral_tol >= 0.0:
-                pass
-            # Classification boundaries are supplied by the sample set's
-            # observed field; actual acceptance thresholds are carried by caller.
-            categories.add((gap < 0.0, lateral > 0.0))
+            if lateral > lateral_limit:
+                categories.add("lateral_mismatch")
+            elif gap < -gap_limit:
+                categories.add("interference")
+            elif gap > gap_limit:
+                categories.add("excessive_gap")
+            else:
+                categories.add("within_tolerance")
         reasons = []
         if residuals[0] > gap_tol:
             reasons.append("gap_nonlinearity")
         if residuals[1] > lateral_tol:
             reasons.append("lateral_nonlinearity")
         if len(categories) > 1:
-            reasons.append("sampled_field_variation")
+            reasons.append("classification_boundary_crossing")
         if reasons:
             gap_score = residuals[0]/max(gap_tol, 1e-15)
             lateral_score = residuals[1]/max(lateral_tol, 1e-15)
@@ -1006,6 +1015,8 @@ def plan_contact_gap_mesh_refinement(
         "triangle_count_analyzed": len(grouped),
         "maximum_refinement_levels": levels,
         "maximum_flagged_triangles": limit,
+        "maximum_absolute_gap_mm": gap_limit,
+        "maximum_lateral_offset_mm": lateral_limit,
         "gap_residual_tolerance_mm": gap_tol,
         "lateral_residual_tolerance_mm": lateral_tol,
         "recommendations": recommendations,
