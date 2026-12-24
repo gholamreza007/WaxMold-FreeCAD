@@ -68,6 +68,10 @@ def build_contact_springs_from_triangles(
         x, y, z = _dot(rel, u), _dot(rel, v), _dot(rel, n)
         if abs(z) > plane_tol:
             raise ValueError("Contact mesh is not planar within the selected tolerance.")
+        edge_tol = max(plane_tol, 1e-8)
+        if (x < -edge_tol or x > lx+edge_tol or
+                y < -edge_tol or y > ly+edge_tol):
+            raise ValueError("Contact mesh vertex lies outside the plate coordinate bounds.")
         projected.append((x, y))
     result_positions, result_areas = [], []
     for index, tri in enumerate(triangles):
@@ -82,9 +86,6 @@ def build_contact_springs_from_triangles(
             raise ValueError("Triangle {} is degenerate or below the minimum area.".format(index))
         x = sum(projected[i][0] for i in ids)/3.0
         y = sum(projected[i][1] for i in ids)/3.0
-        edge_tol = max(plane_tol, 1e-8)
-        if x < -edge_tol or x > lx+edge_tol or y < -edge_tol or y > ly+edge_tol:
-            raise ValueError("Triangle {} centroid lies outside the plate coordinate bounds.".format(index))
         result_positions.append((min(lx, max(0.0, x)), min(ly, max(0.0, y))))
         result_areas.append(area)
     return {
@@ -94,9 +95,9 @@ def build_contact_springs_from_triangles(
         "total_contact_area_mm2": sum(result_areas),
         "area_method": "3d_triangle_area_lumped_at_projected_triangle_centroid",
         "limitations": (
-            "One discrete spring per surface triangle. Triangle areas are true 3D areas, but 
-            "contact forces are lumped at projected centroids; no continuous pressure field, 
-            "surface integration of nonlinear constitutive response, edge clipping, friction, 
-            "or local contact stress is solved. Mesh convergence and surface-pair validation 
-            "are required.")
+            "One discrete spring per surface triangle. Triangle areas are true 3D areas, "
+            "but contact forces are lumped at projected centroids; no continuous pressure "
+            "field, surface integration of nonlinear constitutive response, edge clipping, "
+            "friction, or local contact stress is solved. Mesh convergence and surface-pair "
+            "validation are required.")
     }
