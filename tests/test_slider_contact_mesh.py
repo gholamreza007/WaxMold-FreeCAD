@@ -83,6 +83,14 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertFalse(result["surface_pair_passed"])
         self.assertGreater(result["maximum_lateral_offset_mm"], 0.05)
 
+
+    def test_opposing_mesh_screening_enforces_triangle_work_limit(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        with self.assertRaises(ValueError):
+            analyze_opposing_contact_meshes(
+                vertices, [(0, 1, 2)],
+                [(0, 0, 0.1), (1, 0, 0.1), (0, 1, 0.1)],
+                [(0, 1, 2)], (0, 0, 1), maximum_triangles_per_face=0)
     def test_opposing_meshes_validate_inputs(self):
         with self.assertRaises(ValueError):
             analyze_opposing_contact_meshes(
