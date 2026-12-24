@@ -383,3 +383,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - This is genuine re-tessellation of the selected CAD faces, not subdivision of the previous planar mesh. It is still globally uniform per pass rather than locally adaptive: the per-triangle plan ranks where refinement is needed, but the current FreeCAD face tessellation API is rerun for each whole selected face.
 - The convergence status is limited to the configured finite sample/residual and inter-pass summary-metric criteria. Tessellation deflection is not a guaranteed global distance bound; nearest-point correspondence can change discontinuously. Triangle budgets, FreeCAD face placement, and the live tessellation API still require runtime verification.
 - Regression tests cover convergence after a finer CAD tessellation, exhausted refinement passes, invalid controls, and callback failures.
+
+### CAD object-placement handling for opposing contact faces
+- Added a pure-Python mesh transform helper that validates finite input/output coordinates and triangle connectivity while applying an explicit point transform.
+- The opposing-contact GUI now retains the owning document object for each selected subface, applies that object's Placement to tessellated local vertices exactly once before building the opposing-face BVH, and rotates the default surface-axis normal through the first object's placement rotation.
+- Both faces are consequently compared in a common world coordinate frame when FreeCAD supplies subface tessellation in object-local coordinates. This assumption must still be confirmed against the exact FreeCAD 1.0 selection/subshape API in a live document; do not apply the helper again to already-world-space vertices.
+- Regression tests cover translated coordinates, topology preservation, invalid connectivity, non-finite transformed coordinates and transform callback failures.
