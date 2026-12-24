@@ -49,7 +49,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   plan_contact_gap_mesh_refinement,
                                   contact_gap_refinement_plan_csv,
                                   analyze_opposing_contact_meshes_adaptive,
-                                  transform_contact_mesh_vertices)
+                                  transform_contact_mesh_vertices,
+                                  refine_contact_gap_samples_locally)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6790,6 +6791,45 @@ class AnalyzeOpposingContactFacesCommand:
                 maximum_refinement_passes=maximum_refinement_passes)
             result = adaptive_analysis["result"]
             refinement_plan = adaptive_analysis["refinement_plan"]
+            local_refinement = None
+            if refinement_plan["flagged_triangle_count"]:
+                answer = QtGui.QMessageBox.question(
+                    None, "WaxMold — Local contact diagnostics",
+                    "The refinement planner flagged {} source triangles. Run local "
+                    "subdivision sampling against the opposing original mesh?".format(
+                        refinement_plan["flagged_triangle_count"]),
+                    QtGui.QMessageBox.Yes | QtGui.QMessageBox.No,
+                    QtGui.QMessageBox.Yes)
+                if answer == QtGui.QMessageBox.Yes:
+                    local_level, accepted = QtGui.QInputDialog.getInt(
+                        None, "WaxMold — Local contact diagnostics",
+                        "Maximum local subdivision level (1–3):", 2, 1, 3, 1)
+                    if not accepted:
+                        raise RuntimeError("cancelled")
+                    local_budget, accepted = QtGui.QInputDialog.getInt(
+                        None, "WaxMold — Local contact diagnostics",
+                        "Maximum generated child triangles:", 4000, 4, 20000, 100)
+                    if not accepted:
+                        raise RuntimeError("cancelled")
+                    selected_recommendations = []
+                    remaining_budget = local_budget
+                    for recommendation in refinement_plan["recommendations"]:
+                        level = min(recommendation["recommended_refinement_levels"],
+                                    local_level)
+                        cost = 4 ** level
+                        if cost <= remaining_budget:
+                            selected_recommendations.append(dict(
+                                recommendation, recommended_refinement_levels=level))
+                            remaining_budget -= cost
+                    selected_plan = dict(
+                        refinement_plan, recommendations=selected_recommendations)
+                    local_refinement = refine_contact_gap_samples_locally(
+                        result["gap_samples"], selected_plan,
+                        maximum_generated_triangles=local_budget,
+                        maximum_level=local_level)
+                    local_refinement["flagged_triangles_not_sampled"] = (
+                        refinement_plan["flagged_triangle_count"] -
+                        len(selected_recommendations))
             sample_groups = classify_contact_gap_samples(
                 result["gap_samples"], maximum_gap, maximum_lateral)
             area_statistics = summarize_contact_gap_area(
@@ -6825,6 +6865,7 @@ class AnalyzeOpposingContactFacesCommand:
                 "classification_counts": {key: len(value) for key, value in sample_groups.items()},
                 "area_statistics": area_statistics,
                 "refinement_plan": refinement_plan,
+                "local_mesh_diagnostic_refinement": local_refinement,
                 "adaptive_retessellation": {key: value for key, value in adaptive_analysis.items() if key not in ("result", "refinement_plan")},
                 "nearest_search_method": result["nearest_search_method"],
                 "surface_pair_is_exact_proof": False
@@ -6871,6 +6912,12 @@ class AnalyzeOpposingContactFacesCommand:
                 "Refinement plan: {} ({} flagged triangles of {})".format(
                     refinement_plan["status"], refinement_plan["flagged_triangle_count"],
                     refinement_plan["triangle_count_analyzed"]),
+                "Local diagnostic subdivision: {}".format(
+                    "not requested" if local_refinement is None else
+                    "{} child triangles / {} samples; {} flagged triangles deferred".format(
+                        local_refinement["generated_triangle_count"],
+                        local_refinement["refined_sample_count"],
+                        local_refinement["flagged_triangles_not_sampled"])),
                 "Adaptive pass history: {}".format(adaptive_analysis["history"]),
                 "Refinement residual limits — gap / lateral: {:.6g} / {:.6g} mm".format(
                     gap_residual_tolerance, lateral_residual_tolerance),
