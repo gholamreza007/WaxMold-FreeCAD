@@ -130,3 +130,91 @@ def create_slider_fastener_strength_object(doc, source_obj, result):
         setattr(obj, name, value)
     doc.recompute()
     return obj
+
+
+def assess_bolt_fatigue_miner(cycle_bins, fatigue_strength_ref_mpa,
+                              reference_cycles, basquin_exponent,
+                              ultimate_strength_mpa, design_factor=1.5,
+                              endurance_limit_mpa=None):
+    """Estimate variable-amplitude high-cycle fatigue using Goodman + Miner.
+
+    Each cycle bin is {stress_range_mpa, mean_stress_mpa, count}. Stress
+    quantities must already include the relevant local stress concentration
+    and thread/root geometry effects; this function does not derive them.
+    Basquin relation: Sa = Sref * (N/Nref)**(-1/m).
+    """
+    if not isinstance(cycle_bins, list) or not cycle_bins:
+        raise ValueError("At least one stress-cycle bin is required.")
+    sref = _finite_positive(fatigue_strength_ref_mpa, "Reference fatigue strength")
+    nref = _finite_positive(reference_cycles, "Reference cycle count")
+    exponent = _finite_positive(basquin_exponent, "Basquin exponent")
+    ultimate = _finite_positive(ultimate_strength_mpa, "Ultimate tensile strength")
+    factor = _finite_positive(design_factor, "Design factor")
+    endurance = (None if endurance_limit_mpa is None else
+                 _finite_nonnegative(endurance_limit_mpa, "Endurance limit"))
+    results = []
+    total_damage = 0.0
+    for index, item in enumerate(cycle_bins, 1):
+        if not isinstance(item, dict):
+            raise ValueError("Each cycle bin must be a dictionary.")
+        stress_range = _finite_nonnegative(item.get("stress_range_mpa"), "Stress range")
+        mean = float(item.get("mean_stress_mpa", 0.0))
+        count = _finite_nonnegative(item.get("count"), "Cycle count")
+        if not math.isfinite(mean):
+            raise ValueError("Mean stress must be finite.")
+        amplitude = 0.5 * stress_range
+        denominator = 1.0 - max(0.0, mean) / ultimate
+        if denominator <= 0.0:
+            raise ValueError("A cycle mean stress reaches or exceeds ultimate tensile strength.")
+        goodman_amplitude = amplitude / denominator
+        design_amplitude = goodman_amplitude * factor
+        if endurance is not None and design_amplitude <= endurance:
+            allowable_cycles = float("inf")
+            damage = 0.0
+            regime = "below-supplied-endurance-limit"
+        elif goodman_amplitude <= 0.0:
+            allowable_cycles = float("inf")
+            damage = 0.0
+            regime = "zero-alternating-stress"
+        else:
+            allowable_cycles = nref * (sref / design_amplitude) ** exponent
+            damage = (0.0 if allowable_cycles == float("inf") else
+                      count / allowable_cycles)
+            regime = "basquin-finite-life"
+        total_damage += damage
+        results.append({
+            "bin_index": index,
+            "stress_range_mpa": stress_range,
+            "mean_stress_mpa": mean,
+            "alternating_stress_mpa": amplitude,
+            "goodman_corrected_amplitude_mpa": goodman_amplitude,
+            "design_amplitude_mpa": design_amplitude,
+            "applied_cycles": count,
+            "allowable_cycles": allowable_cycles,
+            "miner_damage": damage,
+            "regime": regime,
+        })
+    return {
+        "status": "preliminary_pass" if total_damage <= 1.0 else "preliminary_fail",
+        "method": "linear Miner damage with tensile-mean Goodman correction and Basquin S-N curve",
+        "total_miner_damage": total_damage,
+        "damage_margin": 1.0 - total_damage,
+        "cycle_bin_count": len(results),
+        "design_factor": factor,
+        "material_fatigue_inputs": {
+            "reference_fatigue_strength_mpa": sref,
+            "reference_cycles": nref,
+            "basquin_exponent": exponent,
+            "ultimate_strength_mpa": ultimate,
+            "endurance_limit_mpa": endurance,
+        },
+        "cycle_results": results,
+        "limitations": (
+            "Preliminary fatigue screening only. Cycle bins must be derived from a valid local stress history; 
+            "no rainflow counting, transient FEA, notch/thread-root stress concentration, bolt bending, 
+            "fretting, corrosion fatigue, preload relaxation, mean-stress relaxation, multiaxial critical-plane 
+            "assessment, variable-amplitude sequence effects, temperature correction, or validated material 
+            "S-N scatter is included. Miner damage and Goodman correction are empirical approximations; 
+            "use test data and the governing fastener fatigue design standard for final design."
+        ),
+    }
