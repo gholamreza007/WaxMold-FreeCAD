@@ -309,3 +309,8 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - This catches common cases where a tessellated triangle crosses a trimmed boundary or hole even though the mesh total area happens to match the face area. The report stores the sample count, method, and tolerance.
 - This is a sampling check, not an exact geometric coverage proof. Narrow slivers or complex trim boundaries can still fall between samples; exact face/mesh intersection or boundary-curve equivalence remains future work. FreeCAD runtime behavior and object-placement conventions still need validation on the target installation.
 - Added pure-Python tests for sample accounting, trimmed-boundary rejection, and CAD classifier error handling.
+### Sampled CAD wire-to-mesh boundary correspondence
+- The triangulated contact-face mapper now exposes its world-coordinate boundary segments (edges used by exactly one triangle).
+- The flexible-joint GUI discretizes each selected CAD face edge and compares the mesh and CAD boundaries symmetrically using quarter-point-to-segment distances.
+- The check records both directed maximum deviations, segment counts, perimeter lengths/error, tolerance, and an explicit non-exact-proof limitation; mismatches stop the assessment.
+- This is a sampled geometric correspondence screen, not exact B-rep wire topology equivalence. Loop nesting/orientation, tiny defects between samples, edge discretization API behavior, and FreeCAD object/subobject placement still require runtime validation.
