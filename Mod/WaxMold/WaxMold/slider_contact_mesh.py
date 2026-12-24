@@ -326,6 +326,8 @@ def analyze_flexible_joint_with_contact_mesh(
         "minimum_triangle_area_mm2": mesh["minimum_triangle_area_mm2"],
         "maximum_triangle_area_mm2": mesh["maximum_triangle_area_mm2"],
         "maximum_triangle_aspect_ratio": mesh["maximum_triangle_aspect_ratio"],
+        "triangle_winding": mesh["triangle_winding"],
+        "triangle_winding_consistent": mesh["triangle_winding_consistent"],
         "area_method": mesh["area_method"],
         "limitations": mesh["limitations"]
     }
