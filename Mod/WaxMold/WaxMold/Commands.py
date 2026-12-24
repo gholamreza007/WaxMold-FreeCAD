@@ -47,7 +47,7 @@ from .slider_joint_combined import (analyze_combined_slider_joint,
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
                                         assess_bolted_plate_complete_limit_states,
                                         create_plate_limit_state_assessment_object)
-from .slider_fastener_strength import (assess_elastic_bolt_group_strength, create_slider_fastener_strength_object)
+from .slider_fastener_strength import (assess_elastic_bolt_group_strength, create_slider_fastener_strength_object,\n                                       assess_bolt_fatigue_miner, create_slider_fastener_fatigue_object)
 from .slider_bolt_group import (rectangular_bolt_pattern, analyze_elastic_bolt_group,
                                 create_bolt_group_assessment_object,
                                 extract_bolt_hole_pattern,
@@ -6341,3 +6341,55 @@ class AssessSliderFastenerStrengthCommand:
 
 
 Gui.addCommand("WaxMold_AssessSliderFastenerStrength", AssessSliderFastenerStrengthCommand())
+
+
+class AssessSliderFastenerFatigueCommand:
+    def GetResources(self):
+        return {"MenuText": "Assess Slider Fastener Fatigue",
+                "ToolTip": "Estimate bolt fatigue damage from user-supplied stress-cycle bins using Goodman, Basquin and Miner screening"}
+
+    def IsActive(self):
+        return App.ActiveDocument is not None and any(
+            hasattr(obj, "AssessmentJSON") and "bolt_results" in str(obj.AssessmentJSON)
+            for obj in Gui.Selection.getSelection())
+
+    def Activated(self):
+        try:
+            sources = [obj for obj in Gui.Selection.getSelection()
+                       if hasattr(obj, "AssessmentJSON") and "bolt_results" in str(obj.AssessmentJSON)]
+            if len(sources) != 1:
+                raise ValueError("Select exactly one slider fastener strength assessment.")
+            source = sources[0]
+            cycle_json, ok = QtGui.QInputDialog.getMultiLineText(
+                None, "WaxMold — Fatigue history",
+                "Cycle bins JSON: [{\"stress_range_mpa\": 80, \"mean_stress_mpa\": 60, \"count\": 100000}]",
+                "[{\\\"stress_range_mpa\\\": 80, \\\"mean_stress_mpa\\\": 60, \\\"count\\\": 100000}]")
+            if not ok:
+                return
+            bins = json.loads(cycle_json)
+            def ask(label, default):
+                value, accepted = QtGui.QInputDialog.getDouble(
+                    None, "WaxMold — Fatigue material", label, default, 0.001, 1e12, 4)
+                if not accepted:
+                    raise RuntimeError("cancelled")
+                return value
+            sref = ask("Fatigue strength at reference cycles (MPa):", 250.0)
+            nref = ask("Reference cycles:", 1e6)
+            exponent = ask("Basquin exponent:", 5.0)
+            ultimate = ask("Ultimate tensile strength (MPa):", 800.0)
+            factor = ask("Fatigue design factor:", 1.5)
+            result = assess_bolt_fatigue_miner(bins, sref, nref, exponent, ultimate, factor)
+            report = create_slider_fastener_fatigue_object(App.ActiveDocument, source, result)
+            QtGui.QMessageBox.information(
+                None, "WaxMold — Fatigue assessment",
+                "Status: {}\\nMiner damage: {:.6g}\\nCycle bins: {}\\nReport: {}\\n\\n{}".format(
+                    result["status"], result["total_miner_damage"], result["cycle_bin_count"],
+                    report.Name, result["limitations"]))
+        except RuntimeError as exc:
+            if str(exc) != "cancelled":
+                QtGui.QMessageBox.warning(None, "WaxMold — Fatigue assessment", str(exc))
+        except Exception as exc:
+            QtGui.QMessageBox.warning(None, "WaxMold — Fatigue assessment", str(exc))
+
+
+Gui.addCommand("WaxMold_AssessSliderFastenerFatigue", AssessSliderFastenerFatigueCommand())
