@@ -13,6 +13,7 @@ from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
                                            validate_contact_mesh_boundary_correspondence,
                                            analyze_opposing_contact_meshes,
                                            classify_contact_gap_samples,
+                                           summarize_contact_gap_area,
                                            analyze_flexible_joint_with_contact_mesh)
 from WaxMold.slider_flexible_joint import _woodbury_solve, _solve_dense
 
@@ -92,6 +93,35 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["maximum_lateral_offset_mm"], 0.0)
         self.assertFalse(result["surface_pair_is_exact_proof"])
 
+    def test_gap_area_statistics_weight_unequal_triangles_by_area(self):
+        samples = [
+            {"signed_gap_mm": 0.2, "lateral_offset_mm": 0.0,
+             "source_point_world_mm": (0, 0, 0),
+             "source_triangle_area_mm2": 10.0},
+            {"signed_gap_mm": -0.2, "lateral_offset_mm": 0.0,
+             "source_point_world_mm": (1, 0, 0),
+             "source_triangle_area_mm2": 30.0},
+        ]
+        result = summarize_contact_gap_area(samples, 0.1, 0.1)
+        self.assertAlmostEqual(result["total_sampled_face_area_mm2"], 40.0/7.0)
+        self.assertAlmostEqual(
+            result["classification_sampled_area_percent"]["excessive_gap"], 25.0)
+        self.assertAlmostEqual(
+            result["classification_sampled_area_percent"]["interference"], 75.0)
+        self.assertAlmostEqual(result["area_weighted_mean_signed_gap_mm"], -0.1)
+        self.assertFalse(result["area_statistics_are_continuous_surface_proof"])
+
+    def test_gap_area_statistics_reject_missing_or_invalid_triangle_area(self):
+        with self.assertRaises(ValueError):
+            summarize_contact_gap_area(
+                [{"signed_gap_mm": 0.0, "lateral_offset_mm": 0.0,
+                  "source_point_world_mm": (0, 0, 0)}], 0.1, 0.1)
+        with self.assertRaises(ValueError):
+            summarize_contact_gap_area(
+                [{"signed_gap_mm": 0.0, "lateral_offset_mm": 0.0,
+                  "source_point_world_mm": (0, 0, 0),
+                  "source_triangle_area_mm2": 0.0}], 0.1, 0.1)
+
     def test_opposing_meshes_detect_interference(self):
         first = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
         second = [(0, 0, -0.2), (1, 0, -0.2), (0, 1, -0.2)]
@@ -131,6 +161,10 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertGreater(result["bvh_node_visits"], 0)
         self.assertGreater(result["bvh_triangle_tests"], 0)
         self.assertAlmostEqual(result["p95_absolute_gap_mm"], 0.2)
+        self.assertAlmostEqual(
+            result["area_statistics"]["total_sampled_face_area_mm2"], 200.0)
+        self.assertAlmostEqual(
+            result["area_statistics"]["classification_sampled_area_percent"]["excessive_gap"], 100.0)
         self.assertIn("source_point_world_mm", result["minimum_gap_sample"])
         for sample in result["gap_samples"]:
             self.assertAlmostEqual(sample["signed_gap_mm"], 0.2)
