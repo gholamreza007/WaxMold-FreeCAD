@@ -580,6 +580,25 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
         alignment_report = analyze_slider_guide_alignment(doc, guide_group)
         bushing_fit_report = analyze_slider_guide_bushing_fit(
             doc, carriage, bushing_group)
+        moving_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderMovingAssembly")
+        moving_group.Label = "Slider moving assembly — {}".format(core_obj.Label)
+        moving_group.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+        moving_group.CoreInsert = core_obj
+        moving_group.addProperty("App::PropertyString", "MotionRole", "WaxMold")
+        moving_group.MotionRole = "moving-core-carriage-bushings"
+        for child in (core_obj, carriage, bushing_group):
+            moving_group.addObject(child)
+        fixed_group = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderFixedFrame")
+        fixed_group.Label = "Slider fixed guide frame — {}".format(core_obj.Label)
+        fixed_group.addProperty("App::PropertyLink", "CoreInsert", "WaxMold")
+        fixed_group.CoreInsert = core_obj
+        fixed_group.addProperty("App::PropertyString", "MotionRole", "WaxMold")
+        fixed_group.MotionRole = "fixed-guide-rods-and-rear-retainer"
+        for child in tuple(rods) + (retainer,):
+            fixed_group.addObject(child)
+        motion_report = analyze_slider_assembly_motion(
+            doc, moving_group, fixed_group, sample_count=24,
+            required_clearance=0.0, check_fixed_fixed=True)
         assembly = doc.addObject("App::DocumentObjectGroup", "WaxMoldSliderGuideAssembly")
         assembly.Label = "Slider guide assembly — {}".format(core_obj.Label)
         for prop, typ, value in (
@@ -590,6 +609,10 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
             ("RearRetainer", "App::PropertyLink", retainer),
             ("GuideAlignmentReport", "App::PropertyLink", alignment_report),
             ("BushingFitReport", "App::PropertyLink", bushing_fit_report),
+            ("MovingAssembly", "App::PropertyLink", moving_group),
+            ("FixedFrame", "App::PropertyLink", fixed_group),
+            ("MotionAnalysisReport", "App::PropertyLink", motion_report),
+            ("MotionAnalysisStatus", "App::PropertyString", motion_report.AnalysisStatus),
             ("BushingFitStatus", "App::PropertyString", bushing_fit_report.AnalysisStatus),
             ("GuideAlignmentStatus", "App::PropertyString", alignment_report.AnalysisStatus),
             ("GuideRodCount", "App::PropertyInteger", len(rods)),
@@ -600,14 +623,17 @@ def create_slider_guide_assembly(doc, core_obj, guide_diameter=6.0,
             assembly.addProperty(typ, prop, "WaxMold")
             setattr(assembly, prop, value)
         for child in (guide_group, carriage, bushing_group, retainer,
-                      alignment_report, bushing_fit_report):
+                      alignment_report, bushing_fit_report, moving_group,
+                      fixed_group, motion_report):
             assembly.addObject(child)
         doc.recompute()
         return assembly, {"guide_layout": guide_group, "guide_rods": rods,
                           "carriage": carriage, "bushing_set": bushing_group,
                           "bushings": bushings, "rear_retainer": retainer,
                           "alignment_report": alignment_report,
-                          "bushing_fit_report": bushing_fit_report}
+                          "bushing_fit_report": bushing_fit_report,
+                          "moving_group": moving_group, "fixed_group": fixed_group,
+                          "motion_report": motion_report}
     except Exception:
         for obj in list(doc.Objects):
             if obj.Name not in before:
