@@ -442,6 +442,13 @@ try:
           slider_assembly.GuideAlignmentStatus == "aligned-within-configured-tolerances" and
           slider_assembly.BushingFitReport == slider_assembly_parts["bushing_fit_report"] and
           slider_assembly.BushingFitStatus == "fit-within-configured-tolerances" and
+          slider_assembly.MovingAssembly == slider_assembly_parts["moving_group"] and
+          slider_assembly.FixedFrame == slider_assembly_parts["fixed_group"] and
+          slider_assembly.MotionAnalysisReport == slider_assembly_parts["motion_report"] and
+          slider_assembly.MotionAnalysisStatus == slider_assembly_parts["motion_report"].AnalysisStatus and
+          slider_assembly_parts["motion_report"].MovingShapeCount >= 3 and
+          slider_assembly_parts["motion_report"].FixedShapeCount >= 3 and
+          slider_assembly_parts["motion_report"].StrokeLength.Value > 0 and
           slider_assembly.GuideRodCount == 2 and slider_assembly.BushingCount == 2,
           "Transactional guide assembly should link the insert, rods, carriage, bushings and retainer")
     check(all(item.Shape.isValid() and item.Shape.Solids
