@@ -10,7 +10,8 @@ MODULE_DIR = os.path.abspath(os.path.join(
 if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
-from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,\n                                           build_contact_springs_from_triangles,
+from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,
+                                           build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
                                            analyze_opposing_contact_meshes,
