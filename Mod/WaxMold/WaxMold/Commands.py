@@ -6981,6 +6981,16 @@ class AnalyzeOpposingContactFacesCommand:
                 "Normal-ray intersections: {} | nearest-projection fallbacks: {}".format(
                     result["normal_ray_hit_count"], result["normal_ray_fallback_count"]),
                 "Normal-ray gap is used when hit; fallback samples are tagged individually.",
+                "Mesh self-intersections — first / second face: {} / {} (candidate pairs: {} / {})".format(
+                    first_self_intersection["intersection_count"],
+                    second_self_intersection["intersection_count"],
+                    first_self_intersection["candidate_pair_count"],
+                    second_self_intersection["candidate_pair_count"]),
+                "Mesh self-intersection status: {}".format(
+                    "WARNING — non-adjacent triangle intersections detected"
+                    if self_intersection_count else "no non-adjacent intersections detected"),
+                "Mesh self-intersection method: 3D triangle SAT after AABB sweep; indexed neighbours excluded.",
+                "Mesh topology screen is tessellation-based, not an exact B-rep proof.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
