@@ -53,7 +53,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   refine_contact_gap_samples_locally,
                                   local_contact_gap_refinement_csv,
                                   analyze_triangle_mesh_self_intersections,
-                                  analyze_triangle_mesh_boundaries)
+                                  analyze_triangle_mesh_boundaries,
+                                  match_shutoff_boundary_loops)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6815,6 +6816,10 @@ class AnalyzeOpposingContactFacesCommand:
                 first_final_vertices, first_final_triangles)
             second_boundary_analysis = analyze_triangle_mesh_boundaries(
                 second_final_vertices, second_final_triangles)
+            shutoff_boundary_matching = match_shutoff_boundary_loops(
+                first_boundary_analysis, second_boundary_analysis, normal,
+                maximum_lateral_deviation_mm=maximum_lateral,
+                maximum_normal_gap_mm=maximum_gap)
             local_refinement = None
             if refinement_plan["flagged_triangle_count"]:
                 answer = QtGui.QMessageBox.question(
@@ -6918,6 +6923,7 @@ class AnalyzeOpposingContactFacesCommand:
                     "method": "indexed_boundary_edge_graph_and_newell_polygon_area",
                     "is_exact_brep_boundary_proof": False
                 },
+                "shutoff_boundary_matching": shutoff_boundary_matching,
                 "nearest_search_method": result["nearest_search_method"],
                 "normal_ray_search_method": result["normal_ray_search_method"],
                 "normal_ray_hit_count": result["normal_ray_hit_count"],
@@ -7017,6 +7023,18 @@ class AnalyzeOpposingContactFacesCommand:
                     first_boundary_analysis["total_closed_loop_perimeter_mm"],
                     second_boundary_analysis["total_closed_loop_perimeter_mm"]),
                 "Boundary loops support shut-off review; nesting and exact CAD wire topology are not proven.",
+                "Shut-off loop matching: {} ({} matched; {} mismatched; unmatched first / second: {} / {})".format(
+                    shutoff_boundary_matching["status"],
+                    shutoff_boundary_matching["matched_loop_count"],
+                    shutoff_boundary_matching["boundary_mismatch_count"],
+                    len(shutoff_boundary_matching["unmatched_first_loop_indices"]),
+                    len(shutoff_boundary_matching["unmatched_second_loop_indices"])),
+                "Maximum matched-loop lateral / normal deviation: {} / {} mm".format(
+                    max((item["maximum_lateral_deviation_mm"]
+                         for item in shutoff_boundary_matching["matches"]), default=0.0),
+                    max((item["maximum_absolute_normal_gap_mm"]
+                         for item in shutoff_boundary_matching["matches"]), default=0.0)),
+                "Loop matching is sampled and greedy; it is not exact CAD wire correspondence.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
