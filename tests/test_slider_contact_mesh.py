@@ -10,7 +10,7 @@ MODULE_DIR = os.path.abspath(os.path.join(
 if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
-from WaxMold.slider_contact_mesh import (build_contact_springs_from_triangles,
+from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,\n                                           build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
                                            analyze_opposing_contact_meshes,
@@ -103,6 +103,51 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["maximum_signed_gap_mm"], 0.2)
         self.assertAlmostEqual(result["maximum_lateral_offset_mm"], 0.0)
         self.assertFalse(result["surface_pair_is_exact_proof"])
+
+    def test_bidirectional_normal_ray_reports_normal_distance_on_tilted_face(self):
+        source = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        target = [(-10, -10, 0), (10, -10, 2), (0, 10, 1)]
+        result = analyze_opposing_contact_meshes(
+            source, [(0, 1, 2)], target, [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=1.1,
+            maximum_lateral_offset_mm=0.01)
+        first_samples = [row for row in result["gap_samples"]
+                         if row["source_face"] == "first"]
+        self.assertTrue(all(row["normal_ray_hit"] for row in first_samples))
+        self.assertTrue(all(row["gap_measurement_method"] ==
+                            "bidirectional_normal_ray_intersection"
+                            for row in first_samples))
+        self.assertAlmostEqual(first_samples[0]["signed_gap_mm"], 1.0, places=8)
+        self.assertGreater(
+            first_samples[0]["nearest_point_lateral_offset_mm"], 0.01)
+        self.assertAlmostEqual(first_samples[0]["lateral_offset_mm"], 0.0)
+
+    def test_normal_ray_miss_is_explicitly_tagged_as_nearest_projection_fallback(self):
+        first = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        second = [(3, 0, 0.2), (4, 0, 0.2), (3, 1, 0.2)]
+        result = analyze_opposing_contact_meshes(
+            first, [(0, 1, 2)], second, [(0, 1, 2)],
+            (0, 0, 1), maximum_gap_mm=0.3,
+            maximum_lateral_offset_mm=5.0)
+        first_samples = [row for row in result["gap_samples"]
+                         if row["source_face"] == "first"]
+        self.assertTrue(all(not row["normal_ray_hit"] for row in first_samples))
+        self.assertTrue(all(row["gap_measurement_method"] ==
+                            "nearest_point_projection_fallback_no_normal_ray_hit"
+                            for row in first_samples))
+        self.assertGreater(result["normal_ray_fallback_count"], 0)
+        self.assertGreater(result["maximum_lateral_offset_mm"], 1.0)
+
+    def test_ray_bvh_finds_nearest_forward_hit_and_rejects_behind_ray(self):
+        triangles = [
+            ((0, 0, 2), (1, 0, 2), (0, 1, 2)),
+            ((0, 0, -1), (1, 0, -1), (0, 1, -1))]
+        tree = _build_triangle_bvh(triangles, leaf_size=1)
+        hit, parameter, _, tested = _ray_triangle_bvh(
+            (0.2, 0.2, 0), (0, 0, 1), tree)
+        self.assertEqual(hit, (0.2, 0.2, 2.0))
+        self.assertAlmostEqual(parameter, 2.0)
+        self.assertGreater(tested, 0)
 
     def test_gap_area_statistics_weight_unequal_triangles_by_area(self):
         samples = [
