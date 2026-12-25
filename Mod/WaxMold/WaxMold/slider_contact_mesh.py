@@ -7,6 +7,7 @@ It does not solve continuous surface contact or recover local pressure peaks.
 import math
 import csv
 import io
+import json
 
 
 def _vec3(value, name):
@@ -1720,7 +1721,8 @@ def local_contact_gap_refinement_csv(local_refinement):
         "classification", "nearest_point_projection_signed_gap_mm",
         "nearest_point_lateral_offset_mm", "normal_ray_hit",
         "normal_ray_hit_x_mm", "normal_ray_hit_y_mm", "normal_ray_hit_z_mm",
-        "gap_measurement_method"
+        "gap_measurement_method", "normal_ray_intersection_count",
+        "normal_ray_multiple_hits", "normal_ray_intersections_json"
     ])
     for index, sample in enumerate(samples):
         try:
@@ -1756,7 +1758,13 @@ def local_contact_gap_refinement_csv(local_refinement):
             ] + numeric[:2] + list(source) + list(nearest) + numeric[2:] + [
                 sample["classification"], nearest_projection_gap,
                 nearest_projection_lateral, ray_hit
-            ] + ray_coordinates + [sample["gap_measurement_method"]]
+            ] + ray_coordinates + [
+                sample["gap_measurement_method"],
+                int(sample["normal_ray_intersection_count"]),
+                bool(sample["normal_ray_multiple_hits"]),
+                json.dumps(sample["normal_ray_intersections"],
+                           sort_keys=True, separators=(",", ":"))
+            ]
             writer.writerow(["{:.12g}".format(value) if isinstance(value, float)
                              else value for value in row])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
