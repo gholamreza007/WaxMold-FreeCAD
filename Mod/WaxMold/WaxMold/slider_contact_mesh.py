@@ -1476,6 +1476,8 @@ def refine_contact_gap_samples_locally(
         "status": "locally_resampled" if output else "no_local_refinement_requested",
         "refined_sample_count": len(output),
         "generated_triangle_count": generated_count,
+        "normal_ray_hit_count": sum(1 for row in output if row["normal_ray_hit"]),
+        "normal_ray_fallback_count": sum(1 for row in output if not row["normal_ray_hit"]),
         "maximum_generated_triangles": budget,
         "maximum_level": levels,
         "classification_counts": {
