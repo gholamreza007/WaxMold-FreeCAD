@@ -51,7 +51,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   analyze_opposing_contact_meshes_adaptive,
                                   transform_contact_mesh_vertices,
                                   refine_contact_gap_samples_locally,
-                                  local_contact_gap_refinement_csv)
+                                  local_contact_gap_refinement_csv,
+                                  analyze_triangle_mesh_self_intersections)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6792,6 +6793,23 @@ class AnalyzeOpposingContactFacesCommand:
                 maximum_refinement_passes=maximum_refinement_passes)
             result = adaptive_analysis["result"]
             refinement_plan = adaptive_analysis["refinement_plan"]
+            final_deflection = adaptive_analysis["final_deflection_mm"]
+            first_final_vertices, first_final_triangles = tessellate_face(
+                first_face, first_placement, final_deflection)
+            second_final_vertices, second_final_triangles = tessellate_face(
+                second_face, second_placement, final_deflection)
+            candidate_budget, accepted = QtGui.QInputDialog.getInt(
+                None, "WaxMold — Mesh topology screening",
+                "Maximum AABB candidate pairs per face for self-intersection screening:",
+                200000, 1000, 2000000, 10000)
+            if not accepted:
+                raise RuntimeError("cancelled")
+            first_self_intersection = analyze_triangle_mesh_self_intersections(
+                first_final_vertices, first_final_triangles,
+                maximum_candidate_pairs=candidate_budget)
+            second_self_intersection = analyze_triangle_mesh_self_intersections(
+                second_final_vertices, second_final_triangles,
+                maximum_candidate_pairs=candidate_budget)
             local_refinement = None
             if refinement_plan["flagged_triangle_count"]:
                 answer = QtGui.QMessageBox.question(
@@ -6842,6 +6860,13 @@ class AnalyzeOpposingContactFacesCommand:
             review_group.Label = "WaxMold — Contact Gap Map"
             review_group.addProperty("App::PropertyString", "AnalysisStatus", "WaxMold")
             review_group.AnalysisStatus = result["surface_pair_status"]
+            review_group.addProperty("App::PropertyString", "SelfIntersectionStatus", "WaxMold")
+            self_intersection_count = (
+                first_self_intersection["intersection_count"] +
+                second_self_intersection["intersection_count"])
+            review_group.SelfIntersectionStatus = (
+                "self_intersections_detected" if self_intersection_count
+                else "no_non_adjacent_intersections_detected")
             review_group.addProperty("App::PropertyString", "AnalysisMetadataJSON", "WaxMold")
             review_group.AnalysisMetadataJSON = json.dumps({
                 "maximum_absolute_gap_mm": maximum_gap,
@@ -6874,6 +6899,14 @@ class AnalyzeOpposingContactFacesCommand:
                         if key != "refined_samples"
                     }),
                 "adaptive_retessellation": {key: value for key, value in adaptive_analysis.items() if key not in ("result", "refinement_plan")},
+                "mesh_self_intersection_screening": {
+                    "method": "sweep_aabb_broad_phase_3d_triangle_sat",
+                    "maximum_candidate_pairs_per_face": candidate_budget,
+                    "first_face": first_self_intersection,
+                    "second_face": second_self_intersection,
+                    "total_non_adjacent_intersections": self_intersection_count,
+                    "is_exact_brep_proof": False
+                },
                 "nearest_search_method": result["nearest_search_method"],
                 "normal_ray_search_method": result["normal_ray_search_method"],
                 "normal_ray_hit_count": result["normal_ray_hit_count"],
