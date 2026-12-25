@@ -1429,9 +1429,19 @@ def refine_contact_gap_samples_locally(
                 closest, distance, _, _ = _nearest_triangle_bvh(point, tree)
                 delta = _sub(closest, point)
                 raw_projection = _dot(delta, normal)
-                signed = raw_projection if face == "first" else -raw_projection
-                lateral = _norm(_sub(delta, tuple(raw_projection*normal[i]
-                                                  for i in range(3))))
+                nearest_signed = raw_projection if face == "first" else -raw_projection
+                nearest_lateral = _norm(_sub(
+                    delta, tuple(raw_projection*normal[i] for i in range(3))))
+                ray_hit, ray_signed_reference, _, _ = (
+                    _nearest_normal_ray_hit(point, normal, tree))
+                if ray_hit is not None:
+                    signed = ray_signed_reference if face == "first" else -ray_signed_reference
+                    lateral = 0.0
+                    gap_method = "bidirectional_normal_ray_intersection"
+                else:
+                    signed = nearest_signed
+                    lateral = nearest_lateral
+                    gap_method = "nearest_point_projection_fallback_no_normal_ray_hit"
                 if lateral > lateral_limit:
                     classification = "lateral_mismatch"
                 elif signed < -gap_limit:
@@ -1454,6 +1464,11 @@ def refine_contact_gap_samples_locally(
                     "signed_gap_mm": signed,
                     "nearest_distance_mm": distance,
                     "lateral_offset_mm": lateral,
+                    "nearest_point_projection_signed_gap_mm": nearest_signed,
+                    "nearest_point_lateral_offset_mm": nearest_lateral,
+                    "normal_ray_hit": ray_hit is not None,
+                    "normal_ray_hit_point_world_mm": (None if ray_hit is None else list(ray_hit)),
+                    "gap_measurement_method": gap_method,
                     "classification": classification,
                     "nearest_search_method": "original_opposing_mesh_bvh"
                 })
