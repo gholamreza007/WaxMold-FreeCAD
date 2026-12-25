@@ -1492,7 +1492,8 @@ def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analys
     unmatched_second = sorted(set(range(len(second_loops)))-used_second)
     mismatch_count = sum(1 for item in matches if item["status"] != "within_tolerance")
     return {
-        "status": ("unmatched_boundary_loops" if unmatched_first or unmatched_second
+        "status": ("no_closed_boundary_loops" if not first_loops and not second_loops
+                   else "unmatched_boundary_loops" if unmatched_first or unmatched_second
                    else "boundary_mismatch" if mismatch_count
                    else "all_boundary_loops_matched_within_tolerance"),
         "matches": matches,
