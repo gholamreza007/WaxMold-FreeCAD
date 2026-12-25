@@ -423,3 +423,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Every surface-pair sample stores the complete signed intersection list, hit count and a multiple-hit flag. The primary gap remains the closest absolute normal-ray hit; nearest-point projection remains an explicitly tagged fallback only when no ray intersects.
 - Summary metrics report samples with multiple distinct intersections and total distinct ray intersections. Local refinement uses the same all-hit traversal, and its CSV includes the complete intersection list as compact JSON.
 - Multiple hits can indicate layered, folded or self-overlapping geometry along the chosen normal, but do not by themselves prove a defect: the ray may legitimately cross multiple disconnected surface regions. They are diagnostic flags for review, not automatic rejection criteria.
+
+## Shut-off boundary loop diagnostics
+
+- Added `analyze_triangle_mesh_boundaries(...)` to extract boundary edges from indexed triangle topology, traverse closed loops/open chains, and detect branch vertices and non-manifold edges.
+- Each closed loop reports ordered vertex IDs and world points, perimeter, 3D vector polygon area, a resulting polygon normal, and maximum deviation from the resulting plane against a configurable tolerance.
+- The opposing-contact-face GUI review now runs boundary analysis on both final adaptively tessellated faces and stores full loop records in the persistent ContactGapMap metadata. The report shows loop counts, topology status and total closed-loop perimeter for each face.
+- Tests cover a square loop, multiple disconnected boundary loops, a branched boundary vertex, and invalid input/tolerance.
+- These loops provide measurable boundary evidence for future shut-off design, but do not yet identify mating loop pairs, classify outer loops versus holes, verify nesting/orientation, measure CAD B-rep wire correspondence, or establish sealing contact pressure. The computed polygon area is a 3D vector-area measure and planarity is checked against its resulting normal; exact B-rep wire topology is not proven.
