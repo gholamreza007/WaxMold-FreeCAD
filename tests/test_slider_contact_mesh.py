@@ -186,6 +186,25 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertGreater(result["normal_ray_fallback_count"], 0)
         self.assertGreater(result["maximum_lateral_offset_mm"], 1.0)
 
+    def test_normal_ray_reports_multiple_distinct_surface_layers(self):
+        first = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        second = [
+            (0, 0, 1), (1, 0, 1), (0, 1, 1),
+            (0, 0, 2), (1, 0, 2), (0, 1, 2)]
+        result = analyze_opposing_contact_meshes(
+            first, [(0, 1, 2)], second, [(0, 1, 2), (3, 4, 5)],
+            (0, 0, 1), maximum_gap_mm=2.1,
+            maximum_lateral_offset_mm=0.01)
+        first_samples = [row for row in result["gap_samples"]
+                         if row["source_face"] == "first"]
+        self.assertTrue(all(row["normal_ray_intersection_count"] == 2
+                            for row in first_samples))
+        self.assertTrue(all(row["normal_ray_multiple_hits"] for row in first_samples))
+        self.assertAlmostEqual(first_samples[0]["normal_ray_intersections"][0]["signed_gap_mm"], 1.0)
+        self.assertAlmostEqual(first_samples[0]["normal_ray_intersections"][1]["signed_gap_mm"], 2.0)
+        self.assertEqual(result["normal_ray_multiple_hit_sample_count"], 7)
+        self.assertGreater(result["normal_ray_intersection_total_count"], result["sample_count"])
+
     def test_ray_bvh_finds_nearest_forward_hit_and_rejects_behind_ray(self):
         triangles = [
             ((0, 0, 2), (1, 0, 2), (0, 1, 2)),
