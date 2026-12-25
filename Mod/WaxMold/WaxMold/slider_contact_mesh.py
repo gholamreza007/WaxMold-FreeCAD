@@ -1364,6 +1364,154 @@ def analyze_triangle_mesh_boundaries(vertices_world_mm, triangles,
     }
 
 
+def _closest_point_on_segment(point, first, second):
+    direction = _sub(second, first)
+    length_squared = _dot(direction, direction)
+    if length_squared <= 1e-30:
+        return first, 0.0
+    fraction = max(0.0, min(1.0, _dot(_sub(point, first), direction)/length_squared))
+    return tuple(first[i]+fraction*direction[i] for i in range(3)), fraction
+
+
+def _loop_sample_points(loop):
+    points = [_vec3(point, "Boundary loop point")
+              for point in loop.get("points_world_mm", [])]
+    if len(points) < 3 or not loop.get("closed"):
+        raise ValueError("Boundary loop matching requires closed loops with at least three points.")
+    samples = []
+    for index, first in enumerate(points):
+        second = points[(index+1) % len(points)]
+        for fraction in (0.0, 0.25, 0.5, 0.75):
+            samples.append(tuple(first[axis]+fraction*(second[axis]-first[axis])
+                                 for axis in range(3)))
+    return points, samples
+
+
+def _directed_loop_pair_deviation(source_samples, target_points, normal):
+    maximum_lateral = 0.0
+    maximum_normal = 0.0
+    lateral_sum = 0.0
+    normal_sum = 0.0
+    for point in source_samples:
+        best = None
+        for index, first in enumerate(target_points):
+            second = target_points[(index+1) % len(target_points)]
+            projected_first = _sub(first, tuple(_dot(first, normal)*v for v in normal))
+            projected_second = _sub(second, tuple(_dot(second, normal)*v for v in normal))
+            projected_point = _sub(point, tuple(_dot(point, normal)*v for v in normal))
+            closest_projected, fraction = _closest_point_on_segment(
+                projected_point, projected_first, projected_second)
+            lateral_delta = _sub(projected_point, closest_projected)
+            lateral_distance = _norm(lateral_delta)
+            if best is None or lateral_distance < best[0]:
+                closest_world = tuple(first[axis]+fraction*(second[axis]-first[axis])
+                                      for axis in range(3))
+                signed_normal = _dot(_sub(point, closest_world), normal)
+                best = (lateral_distance, abs(signed_normal))
+        maximum_lateral = max(maximum_lateral, best[0])
+        maximum_normal = max(maximum_normal, best[1])
+        lateral_sum += best[0]
+        normal_sum += best[1]
+    count = max(1, len(source_samples))
+    return {
+        "maximum_lateral_deviation_mm": maximum_lateral,
+        "mean_lateral_deviation_mm": lateral_sum/count,
+        "maximum_absolute_normal_gap_mm": maximum_normal,
+        "mean_absolute_normal_gap_mm": normal_sum/count,
+        "sample_count": len(source_samples)
+    }
+
+
+def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analysis,
+                                 reference_normal, maximum_lateral_deviation_mm=0.1,
+                                 maximum_normal_gap_mm=0.1):
+    """Greedily pair boundary loops using symmetric projected contour deviation."""
+    normal = _vec3(reference_normal, "Boundary matching normal")
+    length = _norm(normal)
+    if abs(length-1.0) > 1e-6:
+        raise ValueError("Boundary matching normal must be a unit vector.")
+    lateral_limit = float(maximum_lateral_deviation_mm)
+    normal_limit = float(maximum_normal_gap_mm)
+    if (not math.isfinite(lateral_limit) or lateral_limit < 0.0 or
+            not math.isfinite(normal_limit) or normal_limit < 0.0):
+        raise ValueError("Boundary matching tolerances must be finite and non-negative.")
+    first_loops = first_boundary_analysis.get("closed_loops")
+    second_loops = second_boundary_analysis.get("closed_loops")
+    if not isinstance(first_loops, list) or not isinstance(second_loops, list):
+        raise ValueError("Both boundary analyses must contain closed_loops lists.")
+    first_data = [_loop_sample_points(loop) for loop in first_loops]
+    second_data = [_loop_sample_points(loop) for loop in second_loops]
+    candidates = []
+    for first_index, (first_points, first_samples) in enumerate(first_data):
+        for second_index, (second_points, second_samples) in enumerate(second_data):
+            forward = _directed_loop_pair_deviation(first_samples, second_points, normal)
+            reverse = _directed_loop_pair_deviation(second_samples, first_points, normal)
+            maximum_lateral = max(
+                forward["maximum_lateral_deviation_mm"],
+                reverse["maximum_lateral_deviation_mm"])
+            maximum_normal = max(
+                forward["maximum_absolute_normal_gap_mm"],
+                reverse["maximum_absolute_normal_gap_mm"])
+            candidates.append({
+                "first_loop_index": first_index,
+                "second_loop_index": second_index,
+                "maximum_lateral_deviation_mm": maximum_lateral,
+                "mean_lateral_deviation_mm": 0.5*(
+                    forward["mean_lateral_deviation_mm"]+
+                    reverse["mean_lateral_deviation_mm"]),
+                "maximum_absolute_normal_gap_mm": maximum_normal,
+                "mean_absolute_normal_gap_mm": 0.5*(
+                    forward["mean_absolute_normal_gap_mm"]+
+                    reverse["mean_absolute_normal_gap_mm"]),
+                "first_to_second": forward,
+                "second_to_first": reverse,
+                "perimeter_difference_mm": abs(
+                    first_loops[first_index]["perimeter_mm"]-
+                    second_loops[second_index]["perimeter_mm"])
+            })
+    candidates.sort(key=lambda item: (
+        item["maximum_lateral_deviation_mm"],
+        item["maximum_absolute_normal_gap_mm"],
+        item["perimeter_difference_mm"]))
+    used_first, used_second, matches = set(), set(), []
+    for candidate in candidates:
+        first_index, second_index = (
+            candidate["first_loop_index"], candidate["second_loop_index"])
+        if first_index in used_first or second_index in used_second:
+            continue
+        used_first.add(first_index)
+        used_second.add(second_index)
+        lateral_ok = candidate["maximum_lateral_deviation_mm"] <= lateral_limit
+        normal_ok = candidate["maximum_absolute_normal_gap_mm"] <= normal_limit
+        candidate["status"] = ("within_tolerance" if lateral_ok and normal_ok
+                               else "boundary_mismatch")
+        candidate["lateral_tolerance_passed"] = lateral_ok
+        candidate["normal_gap_tolerance_passed"] = normal_ok
+        matches.append(candidate)
+    unmatched_first = sorted(set(range(len(first_loops)))-used_first)
+    unmatched_second = sorted(set(range(len(second_loops)))-used_second)
+    mismatch_count = sum(1 for item in matches if item["status"] != "within_tolerance")
+    return {
+        "status": ("unmatched_boundary_loops" if unmatched_first or unmatched_second
+                   else "boundary_mismatch" if mismatch_count
+                   else "all_boundary_loops_matched_within_tolerance"),
+        "matches": matches,
+        "unmatched_first_loop_indices": unmatched_first,
+        "unmatched_second_loop_indices": unmatched_second,
+        "matched_loop_count": len(matches),
+        "boundary_mismatch_count": mismatch_count,
+        "maximum_lateral_deviation_tolerance_mm": lateral_limit,
+        "maximum_normal_gap_tolerance_mm": normal_limit,
+        "method": "greedy_one_to_one_symmetric_projected_polyline_sampling",
+        "is_exact_brep_wire_correspondence_proof": False,
+        "limitations": (
+            "Matching is a greedy one-to-one assignment based on sampled polyline "
+            "deviation in the plane normal to the reference direction. It does not "
+            "prove exact B-rep wire correspondence, loop nesting/orientation, or "
+            "continuous Hausdorff distance between unsampled CAD curves.")
+    }
+
+
 def analyze_triangle_mesh_self_intersections(
         vertices_world_mm, triangles, tolerance_mm=1e-8,
         maximum_candidate_pairs=200000, include_topological_neighbors=False):
