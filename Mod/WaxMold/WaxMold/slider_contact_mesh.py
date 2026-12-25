@@ -1621,9 +1621,11 @@ def refine_contact_gap_samples_locally(
                 nearest_signed = raw_projection if face == "first" else -raw_projection
                 nearest_lateral = _norm(_sub(
                     delta, tuple(raw_projection*normal[i] for i in range(3))))
-                ray_hit, ray_signed_reference, _, _ = (
-                    _nearest_normal_ray_hit(point, normal, tree))
-                if ray_hit is not None:
+                ray_hits, _, _ = _normal_ray_hits(point, normal, tree)
+                ray_hit = (None if not ray_hits else ray_hits[0]["point_world_mm"])
+                ray_signed_reference = (None if not ray_hits else
+                                        ray_hits[0]["signed_gap_reference_mm"])
+                if ray_hits:
                     signed = ray_signed_reference if face == "first" else -ray_signed_reference
                     lateral = 0.0
                     gap_method = "bidirectional_normal_ray_intersection"
@@ -1631,6 +1633,13 @@ def refine_contact_gap_samples_locally(
                     signed = nearest_signed
                     lateral = nearest_lateral
                     gap_method = "nearest_point_projection_fallback_no_normal_ray_hit"
+                signed_ray_intersections = [{
+                    "signed_gap_mm": (
+                        item["signed_gap_reference_mm"] if face == "first"
+                        else -item["signed_gap_reference_mm"]),
+                    "point_world_mm": item["point_world_mm"],
+                    "opposing_triangle_indices": item["triangle_indices"]
+                } for item in ray_hits]
                 if lateral > lateral_limit:
                     classification = "lateral_mismatch"
                 elif signed < -gap_limit:
@@ -1657,6 +1666,9 @@ def refine_contact_gap_samples_locally(
                     "nearest_point_lateral_offset_mm": nearest_lateral,
                     "normal_ray_hit": ray_hit is not None,
                     "normal_ray_hit_point_world_mm": (None if ray_hit is None else list(ray_hit)),
+                    "normal_ray_intersection_count": len(ray_hits),
+                    "normal_ray_multiple_hits": len(ray_hits) > 1,
+                    "normal_ray_intersections": signed_ray_intersections,
                     "gap_measurement_method": gap_method,
                     "classification": classification,
                     "nearest_search_method": "original_opposing_mesh_bvh"
@@ -1667,6 +1679,10 @@ def refine_contact_gap_samples_locally(
         "generated_triangle_count": generated_count,
         "normal_ray_hit_count": sum(1 for row in output if row["normal_ray_hit"]),
         "normal_ray_fallback_count": sum(1 for row in output if not row["normal_ray_hit"]),
+        "normal_ray_multiple_hit_sample_count": sum(
+            1 for row in output if row["normal_ray_multiple_hits"]),
+        "normal_ray_intersection_total_count": sum(
+            row["normal_ray_intersection_count"] for row in output),
         "maximum_generated_triangles": budget,
         "maximum_level": levels,
         "classification_counts": {
