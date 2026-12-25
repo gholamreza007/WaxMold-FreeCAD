@@ -501,22 +501,55 @@ def _ray_triangle_bvh(origin, direction, tree, maximum_parameter=float("inf")):
     return best_point, best_parameter, visited_nodes, tested_triangles
 
 
-def _nearest_normal_ray_hit(point, normal, tree):
-    """Cast both normal directions and return the closest signed normal hit."""
-    candidates = []
+def _normal_ray_hits(point, normal, tree, parameter_tolerance=1e-8):
+    """Return all distinct intersections along both reference-normal rays.
+
+    Coincident hits on shared triangle edges are merged by ray parameter and
+    retain all contributing triangle indices.
+    """
+    hits = []
     visited = tested = 0
     for sign in (1.0, -1.0):
         direction = tuple(sign*component for component in normal)
-        hit, parameter, nodes, triangles = _ray_triangle_bvh(point, direction, tree)
-        visited += nodes
-        tested += triangles
-        if hit is not None:
-            signed = sign*parameter
-            candidates.append((abs(signed), signed, hit))
-    if not candidates:
+        stack = [tree]
+        while stack:
+            node = stack.pop()
+            if not _ray_box_intersects(point, direction, node[0], float("inf")):
+                continue
+            visited += 1
+            if node[3] is not None:
+                for triangle_index, triangle, _, _ in node[3]:
+                    tested += 1
+                    parameter = _ray_triangle_parameter(point, direction, triangle)
+                    if parameter is None:
+                        continue
+                    signed = sign*parameter
+                    hit_point = tuple(point[i]+parameter*direction[i]
+                                      for i in range(3))
+                    existing = next((item for item in hits
+                                     if abs(item["signed_gap_reference_mm"]-signed)
+                                     <= parameter_tolerance), None)
+                    if existing is None:
+                        hits.append({
+                            "signed_gap_reference_mm": signed,
+                            "point_world_mm": list(hit_point),
+                            "triangle_indices": [triangle_index]
+                        })
+                    elif triangle_index not in existing["triangle_indices"]:
+                        existing["triangle_indices"].append(triangle_index)
+            else:
+                stack.extend((node[1], node[2]))
+    hits.sort(key=lambda item: abs(item["signed_gap_reference_mm"]))
+    return hits, visited, tested
+
+
+def _nearest_normal_ray_hit(point, normal, tree):
+    """Cast both normal directions and return the closest signed normal hit."""
+    hits, visited, tested = _normal_ray_hits(point, normal, tree)
+    if not hits:
         return None, None, visited, tested
-    _, signed, hit = min(candidates, key=lambda item: item[0])
-    return hit, signed, visited, tested
+    first = hits[0]
+    return first["point_world_mm"], first["signed_gap_reference_mm"], visited, tested
 
 
 def _nearest_triangle_bvh(point, tree):
