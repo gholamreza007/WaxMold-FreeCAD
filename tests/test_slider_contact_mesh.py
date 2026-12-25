@@ -11,7 +11,7 @@ if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
 from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,
-                                           analyze_triangle_mesh_self_intersections,
+                                           analyze_triangle_mesh_self_intersections,\n                                           analyze_triangle_mesh_boundaries,
                                            build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
@@ -91,6 +91,47 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
 
 
+
+    def test_mesh_boundary_analyzer_extracts_closed_square_loop(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        result = analyze_triangle_mesh_boundaries(
+            vertices, [(0, 1, 2), (0, 2, 3)])
+        self.assertEqual(result["status"], "closed_boundary_loops")
+        self.assertEqual(result["closed_loop_count"], 1)
+        self.assertEqual(result["open_chain_count"], 0)
+        self.assertAlmostEqual(result["closed_loops"][0]["perimeter_mm"], 4.0)
+        self.assertAlmostEqual(
+            result["closed_loops"][0]["enclosed_polygon_area_mm2"], 1.0)
+        self.assertTrue(result["closed_loops"][0]["planarity_within_tolerance"])
+
+    def test_mesh_boundary_analyzer_reports_multiple_components(self):
+        vertices = [
+            (0, 0, 0), (1, 0, 0), (0, 1, 0),
+            (3, 0, 0), (4, 0, 0), (3, 1, 0)]
+        result = analyze_triangle_mesh_boundaries(
+            vertices, [(0, 1, 2), (3, 4, 5)])
+        self.assertEqual(result["closed_loop_count"], 2)
+        self.assertAlmostEqual(result["total_closed_loop_perimeter_mm"],
+                               2*(2.0+math.sqrt(2.0)))
+
+    def test_mesh_boundary_analyzer_flags_branching_vertex(self):
+        vertices = [
+            (0, 0, 0), (1, 0, 0), (0, 1, 0),
+            (-1, 0, 0), (0, -1, 0)]
+        result = analyze_triangle_mesh_boundaries(
+            vertices, [(0, 1, 2), (0, 3, 4)])
+        self.assertEqual(result["status"], "nonmanifold_edges_or_boundary_branches")
+        self.assertIn(0, result["branch_vertex_indices"])
+
+    def test_mesh_boundary_analyzer_validates_tolerance_and_geometry(self):
+        with self.assertRaises(ValueError):
+            analyze_triangle_mesh_boundaries(
+                [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
+                [(0, 1, 2)], planarity_tolerance_mm=-1.0)
+        with self.assertRaises(ValueError):
+            analyze_triangle_mesh_boundaries(
+                [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
+                [(0, 1, 8)])
 
     def test_mesh_self_intersection_detects_non_adjacent_crossing_triangles(self):
         vertices = [
