@@ -13,6 +13,7 @@ if MODULE_DIR not in sys.path:
 from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,
                                            analyze_triangle_mesh_self_intersections,
                                            analyze_triangle_mesh_boundaries,
+                                           match_shutoff_boundary_loops,
                                            build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
@@ -92,6 +93,50 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
 
 
+
+    def test_shutoff_loop_matching_accepts_same_contour_with_normal_gap(self):
+        first = analyze_triangle_mesh_boundaries(
+            [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+            [(0, 1, 2), (0, 2, 3)])
+        second = analyze_triangle_mesh_boundaries(
+            [(0, 0, 0.2), (1, 0, 0.2), (1, 1, 0.2), (0, 1, 0.2)],
+            [(0, 1, 2), (0, 2, 3)])
+        result = match_shutoff_boundary_loops(
+            first, second, (0, 0, 1),
+            maximum_lateral_deviation_mm=0.01,
+            maximum_normal_gap_mm=0.25)
+        self.assertEqual(result["status"],
+                         "all_boundary_loops_matched_within_tolerance")
+        self.assertEqual(result["matched_loop_count"], 1)
+        self.assertAlmostEqual(
+            result["matches"][0]["maximum_lateral_deviation_mm"], 0.0)
+        self.assertAlmostEqual(
+            result["matches"][0]["maximum_absolute_normal_gap_mm"], 0.2)
+
+    def test_shutoff_loop_matching_flags_contour_offset_and_unmatched_loops(self):
+        first = analyze_triangle_mesh_boundaries(
+            [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0),
+             (3, 0, 0), (4, 0, 0), (3, 1, 0)],
+            [(0, 1, 2), (0, 2, 3), (4, 5, 6)])
+        second = analyze_triangle_mesh_boundaries(
+            [(0.1, 0, 0.2), (1.1, 0, 0.2), (1.1, 1, 0.2), (0.1, 1, 0.2)],
+            [(0, 1, 2), (0, 2, 3)])
+        result = match_shutoff_boundary_loops(
+            first, second, (0, 0, 1),
+            maximum_lateral_deviation_mm=0.05,
+            maximum_normal_gap_mm=0.25)
+        self.assertEqual(result["status"], "unmatched_boundary_loops")
+        self.assertEqual(result["matched_loop_count"], 1)
+        self.assertEqual(result["boundary_mismatch_count"], 1)
+        self.assertEqual(result["unmatched_first_loop_indices"], [1])
+
+    def test_shutoff_loop_matching_rejects_invalid_tolerances_and_normal(self):
+        empty = {"closed_loops": []}
+        with self.assertRaises(ValueError):
+            match_shutoff_boundary_loops(empty, empty, (0, 0, 2))
+        with self.assertRaises(ValueError):
+            match_shutoff_boundary_loops(
+                empty, empty, (0, 0, 1), maximum_lateral_deviation_mm=-1.0)
 
     def test_mesh_boundary_analyzer_extracts_closed_square_loop(self):
         vertices = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
