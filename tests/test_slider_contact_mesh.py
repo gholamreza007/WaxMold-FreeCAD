@@ -194,6 +194,8 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(refined["status"], "locally_resampled")
         self.assertEqual(refined["generated_triangle_count"], 4)
         self.assertEqual(refined["refined_sample_count"], 28)
+        self.assertEqual(refined["normal_ray_hit_count"], 28)
+        self.assertEqual(refined["normal_ray_fallback_count"], 0)
         self.assertTrue(all(abs(row["signed_gap_mm"]-0.2) < 1e-12
                             for row in refined["refined_samples"]))
         self.assertTrue(all(row["source_face"] == "first"
