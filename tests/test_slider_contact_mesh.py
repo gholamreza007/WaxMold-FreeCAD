@@ -10,7 +10,7 @@ MODULE_DIR = os.path.abspath(os.path.join(
 if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
-from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,
+from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,\n                                           analyze_triangle_mesh_self_intersections,
                                            build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
                                            validate_contact_mesh_boundary_correspondence,
@@ -90,6 +90,50 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
 
 
+
+    def test_mesh_self_intersection_detects_non_adjacent_crossing_triangles(self):
+        vertices = [
+            (0, 0, 0), (1, 0, 0), (0, 1, 0),
+            (0.25, -0.2, -1), (0.25, 0.8, 1), (0.25, 0.8, -1)]
+        result = analyze_triangle_mesh_self_intersections(
+            vertices, [(0, 1, 2), (3, 4, 5)])
+        self.assertEqual(result["intersection_count"], 1)
+        self.assertEqual(result["status"], "self_intersections_detected")
+        self.assertEqual(
+            result["intersections"][0]["classification"],
+            "non_adjacent_triangle_intersection")
+
+    def test_mesh_self_intersection_detects_coplanar_overlap(self):
+        vertices = [
+            (0, 0, 0), (2, 0, 0), (0, 2, 0),
+            (0.2, 0.2, 0), (1.2, 0.2, 0), (0.2, 1.2, 0)]
+        result = analyze_triangle_mesh_self_intersections(
+            vertices, [(0, 1, 2), (3, 4, 5)])
+        self.assertEqual(result["intersection_count"], 1)
+
+    def test_mesh_self_intersection_excludes_expected_topological_neighbours(self):
+        vertices = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        triangles = [(0, 1, 2), (0, 2, 3)]
+        result = analyze_triangle_mesh_self_intersections(vertices, triangles)
+        self.assertEqual(result["intersection_count"], 0)
+        self.assertEqual(result["topological_neighbour_contact_count"], 0)
+        included = analyze_triangle_mesh_self_intersections(
+            vertices, triangles, include_topological_neighbors=True)
+        self.assertEqual(included["intersection_count"], 0)
+        self.assertEqual(included["topological_neighbour_contact_count"], 1)
+
+    def test_mesh_self_intersection_rejects_pair_budget_and_invalid_input(self):
+        vertices = [
+            (0, 0, 0), (1, 0, 0), (0, 1, 0),
+            (0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        with self.assertRaises(ValueError):
+            analyze_triangle_mesh_self_intersections(
+                vertices, [(0, 1, 2), (3, 4, 5)],
+                maximum_candidate_pairs=0)
+        with self.assertRaises(ValueError):
+            analyze_triangle_mesh_self_intersections(
+                vertices, [(0, 1, 2), (3, 4, 5)],
+                maximum_candidate_pairs=1)
 
     def test_opposing_parallel_meshes_report_uniform_gap(self):
         first_vertices = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)]
