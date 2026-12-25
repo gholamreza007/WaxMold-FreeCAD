@@ -52,7 +52,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   transform_contact_mesh_vertices,
                                   refine_contact_gap_samples_locally,
                                   local_contact_gap_refinement_csv,
-                                  analyze_triangle_mesh_self_intersections)
+                                  analyze_triangle_mesh_self_intersections,
+                                  analyze_triangle_mesh_boundaries)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6810,6 +6811,10 @@ class AnalyzeOpposingContactFacesCommand:
             second_self_intersection = analyze_triangle_mesh_self_intersections(
                 second_final_vertices, second_final_triangles,
                 maximum_candidate_pairs=candidate_budget)
+            first_boundary_analysis = analyze_triangle_mesh_boundaries(
+                first_final_vertices, first_final_triangles)
+            second_boundary_analysis = analyze_triangle_mesh_boundaries(
+                second_final_vertices, second_final_triangles)
             local_refinement = None
             if refinement_plan["flagged_triangle_count"]:
                 answer = QtGui.QMessageBox.question(
@@ -6907,6 +6912,12 @@ class AnalyzeOpposingContactFacesCommand:
                     "total_non_adjacent_intersections": self_intersection_count,
                     "is_exact_brep_proof": False
                 },
+                "boundary_loop_analysis": {
+                    "first_face": first_boundary_analysis,
+                    "second_face": second_boundary_analysis,
+                    "method": "indexed_boundary_edge_graph_and_newell_polygon_area",
+                    "is_exact_brep_boundary_proof": False
+                },
                 "nearest_search_method": result["nearest_search_method"],
                 "normal_ray_search_method": result["normal_ray_search_method"],
                 "normal_ray_hit_count": result["normal_ray_hit_count"],
@@ -6997,6 +7008,15 @@ class AnalyzeOpposingContactFacesCommand:
                     if self_intersection_count else "no non-adjacent intersections detected"),
                 "Mesh self-intersection method: 3D triangle SAT after AABB sweep; indexed neighbours excluded.",
                 "Mesh topology screen is tessellation-based, not an exact B-rep proof.",
+                "Boundary loops — first / second face: {} / {}".format(
+                    first_boundary_analysis["closed_loop_count"],
+                    second_boundary_analysis["closed_loop_count"]),
+                "Boundary status — first / second face: {} / {}".format(
+                    first_boundary_analysis["status"], second_boundary_analysis["status"]),
+                "Closed boundary perimeter — first / second: {:.6f} / {:.6f} mm".format(
+                    first_boundary_analysis["total_closed_loop_perimeter_mm"],
+                    second_boundary_analysis["total_closed_loop_perimeter_mm"]),
+                "Boundary loops support shut-off review; nesting and exact CAD wire topology are not proven.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
