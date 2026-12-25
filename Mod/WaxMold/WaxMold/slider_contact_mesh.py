@@ -433,6 +433,92 @@ def _build_triangle_bvh(triangles, leaf_size=8):
         return (bounds, build(ordered[:middle]), build(ordered[middle:]), None)
     return build(records)
 
+def _ray_box_intersects(origin, direction, bounds, maximum_parameter):
+    """Conservative slab test for a forward ray and an AABB."""
+    lower, upper = 0.0, maximum_parameter
+    for axis in range(3):
+        if abs(direction[axis]) <= 1e-15:
+            if origin[axis] < bounds[axis]-1e-12 or origin[axis] > bounds[axis+3]+1e-12:
+                return False
+            continue
+        first = (bounds[axis]-origin[axis])/direction[axis]
+        second = (bounds[axis+3]-origin[axis])/direction[axis]
+        if first > second:
+            first, second = second, first
+        lower = max(lower, first)
+        upper = min(upper, second)
+        if lower > upper:
+            return False
+    return upper >= 0.0
+
+
+def _ray_triangle_parameter(origin, direction, triangle, tolerance=1e-10):
+    """Moller-Trumbore forward-ray intersection; return ray parameter or None."""
+    a, b, c = triangle
+    edge1, edge2 = _sub(b, a), _sub(c, a)
+    pvec = _cross(direction, edge2)
+    determinant = _dot(edge1, pvec)
+    if abs(determinant) <= tolerance:
+        return None
+    inverse = 1.0/determinant
+    tvec = _sub(origin, a)
+    u = _dot(tvec, pvec)*inverse
+    if u < -tolerance or u > 1.0+tolerance:
+        return None
+    qvec = _cross(tvec, edge1)
+    v = _dot(direction, qvec)*inverse
+    if v < -tolerance or u+v > 1.0+tolerance:
+        return None
+    parameter = _dot(edge2, qvec)*inverse
+    if parameter < -tolerance:
+        return None
+    return max(0.0, parameter)
+
+
+def _ray_triangle_bvh(origin, direction, tree, maximum_parameter=float("inf")):
+    """Return nearest forward ray hit and BVH work counters."""
+    best_parameter = maximum_parameter
+    best_point = None
+    stack = [tree]
+    visited_nodes = 0
+    tested_triangles = 0
+    while stack:
+        node = stack.pop()
+        if not _ray_box_intersects(origin, direction, node[0], best_parameter):
+            continue
+        visited_nodes += 1
+        if node[3] is not None:
+            for _, triangle, _, _ in node[3]:
+                tested_triangles += 1
+                parameter = _ray_triangle_parameter(origin, direction, triangle)
+                if parameter is not None and parameter < best_parameter:
+                    best_parameter = parameter
+                    best_point = tuple(origin[i]+parameter*direction[i] for i in range(3))
+        else:
+            stack.extend((node[1], node[2]))
+    if best_point is None:
+        return None, None, visited_nodes, tested_triangles
+    return best_point, best_parameter, visited_nodes, tested_triangles
+
+
+def _nearest_normal_ray_hit(point, normal, tree):
+    """Cast both normal directions and return the closest signed normal hit."""
+    candidates = []
+    visited = tested = 0
+    for sign in (1.0, -1.0):
+        direction = tuple(sign*component for component in normal)
+        hit, parameter, nodes, triangles = _ray_triangle_bvh(point, direction, tree)
+        visited += nodes
+        tested += triangles
+        if hit is not None:
+            signed = sign*parameter
+            candidates.append((abs(signed), signed, hit))
+    if not candidates:
+        return None, None, visited, tested
+    _, signed, hit = min(candidates, key=lambda item: item[0])
+    return hit, signed, visited, tested
+
+
 def _nearest_triangle_bvh(point, tree):
     best_point = None
     best_distance_sq = float("inf")
@@ -1124,13 +1210,45 @@ def analyze_opposing_contact_meshes(
                 visited_total += visited
                 tested_total += tested
                 delta = _sub(closest, point)
-                raw_projection = _dot(delta, normal)
-                signed = raw_projection if source_is_first else -raw_projection
-                lateral = _norm(_sub(delta, tuple(raw_projection*normal[i] for i in range(3))))
+                nearest_projection = _dot(delta, normal)
+                nearest_signed = nearest_projection if source_is_first else -nearest_projection
+                nearest_lateral = _norm(_sub(
+                    delta, tuple(nearest_projection*normal[i] for i in range(3))))
+                ray_hit, ray_signed_reference, ray_nodes, ray_tests = (
+                    _nearest_normal_ray_hit(point, normal, tree))
+                visited_total += ray_nodes
+                tested_total += ray_tests
+                if ray_hit is not None:
+                    signed = ray_signed_reference if source_is_first else -ray_signed_reference
+                    lateral = 0.0
+                    gap_method = "bidirectional_normal_ray_intersection"
+                else:
+                    signed = nearest_signed
+                    lateral = nearest_lateral
+                    gap_method = "nearest_point_projection_fallback_no_normal_ray_hit"
                 signed_gaps.append(signed)
                 distances.append(distance)
                 lateral_offsets.append(lateral)
-                samples.append({"source_face": "first" if source_is_first else "second", "source_triangle_index": triangle_index, "source_triangle_area_mm2": triangle_area, "sample_index": sample_index, "source_point_world_mm": list(point), "nearest_point_world_mm": list(closest), "signed_gap_mm": signed, "nearest_distance_mm": distance, "lateral_offset_mm": lateral, "reference_normal_world_mm": list(normal)})
+                samples.append({
+                    "source_face": "first" if source_is_first else "second",
+                    "source_triangle_index": triangle_index,
+                    "source_triangle_area_mm2": triangle_area,
+                    "sample_index": sample_index,
+                    "source_point_world_mm": list(point),
+                    "nearest_point_world_mm": list(closest),
+                    "signed_gap_mm": signed,
+                    "nearest_distance_mm": distance,
+                    "lateral_offset_mm": lateral,
+                    "reference_normal_world_mm": list(normal),
+                    "normal_ray_hit": ray_hit is not None,
+                    "normal_ray_hit_point_world_mm": (None if ray_hit is None else list(ray_hit)),
+                    "normal_ray_signed_gap_mm": (
+                        None if ray_hit is None else
+                        (ray_signed_reference if source_is_first else -ray_signed_reference)),
+                    "nearest_point_projection_signed_gap_mm": nearest_signed,
+                    "nearest_point_lateral_offset_mm": nearest_lateral,
+                    "gap_measurement_method": gap_method
+                })
         return signed_gaps, distances, lateral_offsets, samples, visited_total, tested_total
 
     first_to_second = directed(first, second, True)
@@ -1168,6 +1286,9 @@ def analyze_opposing_contact_meshes(
         "bvh_node_visits": first_to_second[4]+second_to_first[4],
         "bvh_triangle_tests": first_to_second[5]+second_to_first[5],
         "nearest_search_method": "median_split_aabb_bvh",
+        "normal_ray_search_method": "bidirectional_moller_trumbore_bvh",
+        "normal_ray_hit_count": sum(1 for sample in sample_records if sample["normal_ray_hit"]),
+        "normal_ray_fallback_count": sum(1 for sample in sample_records if not sample["normal_ray_hit"]),
         "maximum_triangles_per_face": triangle_limit,
         "minimum_signed_gap_mm": minimum_gap,
         "maximum_signed_gap_mm": maximum_gap,
@@ -1181,9 +1302,9 @@ def analyze_opposing_contact_meshes(
         "maximum_allowed_absolute_gap_mm": max_gap,
         "maximum_allowed_lateral_offset_mm": max_lateral,
         "signed_gap_consistent_with_reference_normal": signed_consistent,
-        "surface_pair_method": "symmetric_vertex_edge_midpoint_centroid_nearest_triangle_sampling",
+        "surface_pair_method": "symmetric_vertex_edge_midpoint_centroid_normal_ray_with_nearest_projection_fallback",
         "surface_pair_is_exact_proof": False,
-        "limitations": "Nearest-triangle samples only; no exact surface intersection, continuous gap field, pressure, friction, or contact mechanics. Results depend on mesh density and can miss unsampled local defects."
+        "limitations": "Bidirectional normal rays are intersected against triangulated opposing faces; when neither ray hits, nearest-point projection is used and explicitly tagged. This is still a sampled tessellated-mesh screen, not exact B-rep intersection, continuous gap proof, pressure, friction, or contact mechanics. Results depend on mesh density and can miss unsampled local defects."
     }
 
 
