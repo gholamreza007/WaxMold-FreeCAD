@@ -1387,11 +1387,13 @@ def analyze_opposing_contact_meshes(
                 nearest_signed = nearest_projection if source_is_first else -nearest_projection
                 nearest_lateral = _norm(_sub(
                     delta, tuple(nearest_projection*normal[i] for i in range(3))))
-                ray_hit, ray_signed_reference, ray_nodes, ray_tests = (
-                    _nearest_normal_ray_hit(point, normal, tree))
+                ray_hits, ray_nodes, ray_tests = _normal_ray_hits(point, normal, tree)
                 visited_total += ray_nodes
                 tested_total += ray_tests
-                if ray_hit is not None:
+                ray_hit = (None if not ray_hits else ray_hits[0]["point_world_mm"])
+                ray_signed_reference = (None if not ray_hits else
+                                        ray_hits[0]["signed_gap_reference_mm"])
+                if ray_hits:
                     signed = ray_signed_reference if source_is_first else -ray_signed_reference
                     lateral = 0.0
                     gap_method = "bidirectional_normal_ray_intersection"
@@ -1399,6 +1401,13 @@ def analyze_opposing_contact_meshes(
                     signed = nearest_signed
                     lateral = nearest_lateral
                     gap_method = "nearest_point_projection_fallback_no_normal_ray_hit"
+                signed_ray_intersections = [{
+                    "signed_gap_mm": (
+                        item["signed_gap_reference_mm"] if source_is_first
+                        else -item["signed_gap_reference_mm"]),
+                    "point_world_mm": item["point_world_mm"],
+                    "opposing_triangle_indices": item["triangle_indices"]
+                } for item in ray_hits]
                 signed_gaps.append(signed)
                 distances.append(distance)
                 lateral_offsets.append(lateral)
@@ -1418,6 +1427,9 @@ def analyze_opposing_contact_meshes(
                     "normal_ray_signed_gap_mm": (
                         None if ray_hit is None else
                         (ray_signed_reference if source_is_first else -ray_signed_reference)),
+                    "normal_ray_intersection_count": len(ray_hits),
+                    "normal_ray_multiple_hits": len(ray_hits) > 1,
+                    "normal_ray_intersections": signed_ray_intersections,
                     "nearest_point_projection_signed_gap_mm": nearest_signed,
                     "nearest_point_lateral_offset_mm": nearest_lateral,
                     "gap_measurement_method": gap_method
@@ -1462,6 +1474,10 @@ def analyze_opposing_contact_meshes(
         "normal_ray_search_method": "bidirectional_moller_trumbore_bvh",
         "normal_ray_hit_count": sum(1 for sample in sample_records if sample["normal_ray_hit"]),
         "normal_ray_fallback_count": sum(1 for sample in sample_records if not sample["normal_ray_hit"]),
+        "normal_ray_multiple_hit_sample_count": sum(
+            1 for sample in sample_records if sample["normal_ray_multiple_hits"]),
+        "normal_ray_intersection_total_count": sum(
+            sample["normal_ray_intersection_count"] for sample in sample_records),
         "maximum_triangles_per_face": triangle_limit,
         "minimum_signed_gap_mm": minimum_gap,
         "maximum_signed_gap_mm": maximum_gap,
