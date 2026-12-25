@@ -1510,7 +1510,10 @@ def local_contact_gap_refinement_csv(local_refinement):
         "source_x_mm", "source_y_mm", "source_z_mm",
         "nearest_x_mm", "nearest_y_mm", "nearest_z_mm",
         "signed_gap_mm", "nearest_distance_mm", "lateral_offset_mm",
-        "classification"
+        "classification", "nearest_point_projection_signed_gap_mm",
+        "nearest_point_lateral_offset_mm", "normal_ray_hit",
+        "normal_ray_hit_x_mm", "normal_ray_hit_y_mm", "normal_ray_hit_z_mm",
+        "gap_measurement_method"
     ])
     for index, sample in enumerate(samples):
         try:
@@ -1527,11 +1530,26 @@ def local_contact_gap_refinement_csv(local_refinement):
                 raise ValueError("non-finite numeric value")
             if sample["source_face"] not in ("first", "second"):
                 raise ValueError("invalid source face")
+            nearest_projection_gap = float(
+                sample["nearest_point_projection_signed_gap_mm"])
+            nearest_projection_lateral = float(
+                sample["nearest_point_lateral_offset_mm"])
+            ray_hit = sample["normal_ray_hit"]
+            if not isinstance(ray_hit, bool):
+                raise ValueError("normal-ray hit flag must be boolean")
+            ray_point = sample.get("normal_ray_hit_point_world_mm")
+            ray_coordinates = ([None, None, None] if ray_point is None else
+                               list(_vec3(ray_point, "CSV normal-ray hit point")))
+            if not math.isfinite(nearest_projection_gap) or not math.isfinite(nearest_projection_lateral) or nearest_projection_lateral < 0.0:
+                raise ValueError("invalid nearest-point projection metrics")
             row = [
                 sample["source_face"], int(sample["source_triangle_index"]),
                 int(sample["refined_triangle_index"]), str(sample["refinement_path"]),
                 int(sample["refinement_level"]), int(sample["sample_index"])
-            ] + numeric[:2] + list(source) + list(nearest) + numeric[2:] + [sample["classification"]]
+            ] + numeric[:2] + list(source) + list(nearest) + numeric[2:] + [
+                sample["classification"], nearest_projection_gap,
+                nearest_projection_lateral, ray_hit
+            ] + ray_coordinates + [sample["gap_measurement_method"]]
             writer.writerow(["{:.12g}".format(value) if isinstance(value, float)
                              else value for value in row])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
