@@ -132,6 +132,9 @@ class ContactSurfaceMeshTests(unittest.TestCase):
 
     def test_shutoff_loop_matching_rejects_invalid_tolerances_and_normal(self):
         empty = {"closed_loops": []}
+        self.assertEqual(
+            match_shutoff_boundary_loops(empty, empty, (0, 0, 1))["status"],
+            "no_closed_boundary_loops")
         with self.assertRaises(ValueError):
             match_shutoff_boundary_loops(empty, empty, (0, 0, 2))
         with self.assertRaises(ValueError):
