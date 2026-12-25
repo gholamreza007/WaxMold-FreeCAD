@@ -1232,6 +1232,138 @@ def _triangle_triangles_overlap_sat(first, second, tolerance=1e-9):
     return True
 
 
+def analyze_triangle_mesh_boundaries(vertices_world_mm, triangles,
+                                      planarity_tolerance_mm=0.05):
+    """Extract indexed boundary loops/chains and quantify their geometry."""
+    mesh = _validated_mesh_triangles(
+        vertices_world_mm, triangles, "Boundary")
+    vertices = [_vec3(point, "Boundary vertex") for point in vertices_world_mm]
+    tolerance = float(planarity_tolerance_mm)
+    if not math.isfinite(tolerance) or tolerance < 0.0:
+        raise ValueError("Boundary planarity tolerance must be finite and non-negative.")
+    edge_uses = {}
+    for ids in triangles:
+        checked = []
+        for raw in ids:
+            if isinstance(raw, bool):
+                raise ValueError("Boundary mesh contains a non-integer index.")
+            try:
+                value = int(raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Boundary mesh contains a non-integer index.")
+            if value != raw or value < 0 or value >= len(vertices):
+                raise ValueError("Boundary mesh contains an invalid vertex index.")
+            checked.append(value)
+        if len(set(checked)) != 3:
+            raise ValueError("Boundary mesh triangle repeats a vertex.")
+        for a, b in ((checked[0], checked[1]), (checked[1], checked[2]),
+                     (checked[2], checked[0])):
+            edge = tuple(sorted((a, b)))
+            edge_uses[edge] = edge_uses.get(edge, 0)+1
+    nonmanifold_edges = [list(edge) for edge, count in edge_uses.items()
+                         if count > 2]
+    boundary_edges = {edge for edge, count in edge_uses.items() if count == 1}
+    adjacency = {}
+    for a, b in boundary_edges:
+        adjacency.setdefault(a, set()).add(b)
+        adjacency.setdefault(b, set()).add(a)
+    branch_vertices = sorted(vertex for vertex, neighbours in adjacency.items()
+                              if len(neighbours) > 2)
+    open_end_vertices = sorted(vertex for vertex, neighbours in adjacency.items()
+                               if len(neighbours) == 1)
+    unused = set(boundary_edges)
+    loops, chains = [], []
+    while unused:
+        first_edge = min(unused)
+        start, current = first_edge
+        path = [start, current]
+        unused.remove(first_edge)
+        previous = start
+        closed = False
+        while True:
+            if current == start:
+                closed = True
+                break
+            options = [neighbour for neighbour in adjacency.get(current, ())
+                       if tuple(sorted((current, neighbour))) in unused
+                       and neighbour != previous]
+            if not options:
+                break
+            following = min(options)
+            unused.remove(tuple(sorted((current, following))))
+            path.append(following)
+            previous, current = current, following
+            if len(path) > len(boundary_edges)+2:
+                break
+        if closed:
+            path = path[:-1]
+        points = [vertices[index] for index in path]
+        perimeter = sum(_norm(_sub(points[(i+1) % len(points)], points[i]))
+                        for i in range(len(points))) if closed and len(points) > 1 else sum(
+                            _norm(_sub(points[i+1], points[i]))
+                            for i in range(len(points)-1))
+        record = {
+            "vertex_indices": path,
+            "points_world_mm": [list(point) for point in points],
+            "edge_count": len(path) if closed else max(0, len(path)-1),
+            "perimeter_mm": perimeter,
+            "closed": closed
+        }
+        if closed and len(points) >= 3:
+            centroid = tuple(sum(point[axis] for point in points)/len(points)
+                             for axis in range(3))
+            area_vector = (0.0, 0.0, 0.0)
+            for index, point in enumerate(points):
+                area_vector = tuple(
+                    area_vector[axis] +
+                    _cross(_sub(point, centroid),
+                           _sub(points[(index+1) % len(points)], centroid))[axis]
+                    for axis in range(3))
+            area_vector = tuple(component*0.5 for component in area_vector)
+            area = _norm(area_vector)
+            normal = (None if area <= 1e-15 else
+                      tuple(component/(_norm(area_vector)) for component in area_vector))
+            max_deviation = (None if normal is None else max(
+                abs(_dot(_sub(point, centroid), normal)) for point in points))
+            record.update({
+                "enclosed_polygon_area_mm2": area,
+                "best_fit_plane_centroid_world_mm": list(centroid),
+                "polygon_normal_world": (None if normal is None else list(normal)),
+                "maximum_planarity_deviation_mm": max_deviation,
+                "planarity_within_tolerance": (
+                    None if max_deviation is None else max_deviation <= tolerance)
+            })
+            loops.append(record)
+        else:
+            chains.append(record)
+    status = ("nonmanifold_edges_or_boundary_branches" if nonmanifold_edges or branch_vertices
+              else "open_or_incomplete_boundary" if open_end_vertices or chains
+              else "closed_boundary_loops" if loops or not boundary_edges
+              else "no_boundary_edges")
+    return {
+        "triangle_count": len(mesh),
+        "boundary_edge_count": len(boundary_edges),
+        "closed_loop_count": len(loops),
+        "open_chain_count": len(chains),
+        "closed_loops": loops,
+        "open_chains": chains,
+        "branch_vertex_indices": branch_vertices,
+        "open_end_vertex_indices": open_end_vertices,
+        "nonmanifold_edges": nonmanifold_edges,
+        "total_closed_loop_perimeter_mm": sum(loop["perimeter_mm"] for loop in loops),
+        "planarity_tolerance_mm": tolerance,
+        "status": status,
+        "method": "indexed_boundary_edge_graph_and_newell_polygon_area",
+        "is_exact_brep_boundary_proof": False,
+        "limitations": (
+            "Boundary loops are extracted from indexed triangle edges. Coincident "
+            "geometric vertices with different indices are not welded; loop nesting, "
+            "hole orientation, exact CAD wire topology, local edge deviation and "
+            "sub-tessellation defects are not proven. Polygon area is a 3D vector-area "
+            "measure and planarity is checked against its resulting normal.")
+    }
+
+
 def analyze_triangle_mesh_self_intersections(
         vertices_world_mm, triangles, tolerance_mm=1e-8,
         maximum_candidate_pairs=200000, include_topological_neighbors=False):
