@@ -431,3 +431,11 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - The opposing-contact-face GUI review now runs boundary analysis on both final adaptively tessellated faces and stores full loop records in the persistent ContactGapMap metadata. The report shows loop counts, topology status and total closed-loop perimeter for each face.
 - Tests cover a square loop, multiple disconnected boundary loops, a branched boundary vertex, and invalid input/tolerance.
 - These loops provide measurable boundary evidence for future shut-off design, but do not yet identify mating loop pairs, classify outer loops versus holes, verify nesting/orientation, measure CAD B-rep wire correspondence, or establish sealing contact pressure. The computed polygon area is a 3D vector-area measure and planarity is checked against its resulting normal; exact B-rep wire topology is not proven.
+
+### One-to-one shut-off boundary loop matching
+
+- Added `match_shutoff_boundary_loops(...)` to pair closed loops from two opposing face meshes. It samples each loop's vertices and quarter points along every edge, projects contours into the plane normal to the chosen pull/reference direction, and measures symmetric lateral deviation plus absolute normal separation.
+- Candidate loop pairs are sorted by lateral deviation, normal separation and perimeter difference, then assigned greedily one-to-one. The result reports matched/mismatched pairs and unmatched loops on either face.
+- The opposing-face GUI workflow now runs this matching using the configured lateral and normal-gap tolerances, persists the full pair diagnostics and displays the match status and maximum deviations.
+- Regression tests cover matching equal contours separated along the normal, a lateral contour shift, unmatched loops and invalid tolerances.
+- This is a sampled polyline correspondence heuristic, not a globally optimal assignment or exact CAD-wire matching. It does not establish loop nesting, outer/inner loop orientation, continuous curve Hausdorff bounds, shut-off land width, surface contact pressure or leak-tightness.
