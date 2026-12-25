@@ -130,9 +130,11 @@ class ContactSurfaceMeshTests(unittest.TestCase):
             analyze_triangle_mesh_self_intersections(
                 vertices, [(0, 1, 2), (3, 4, 5)],
                 maximum_candidate_pairs=0)
+        expanded_vertices = vertices + [
+            (0, 0, 0), (1, 0, 0), (0, 1, 0)]
         with self.assertRaises(ValueError):
             analyze_triangle_mesh_self_intersections(
-                vertices, [(0, 1, 2), (3, 4, 5)],
+                expanded_vertices, [(0, 1, 2), (3, 4, 5), (6, 7, 8)],
                 maximum_candidate_pairs=1)
 
     def test_opposing_parallel_meshes_report_uniform_gap(self):
