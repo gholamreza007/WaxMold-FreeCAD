@@ -416,3 +416,10 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Regression tests cover non-coplanar crossing, coplanar overlap, ordinary shared-edge neighbours, and budget/input validation.
 - The opposing-contact-face GUI command now re-tessellates both selected CAD faces at the final adaptive deflection, runs this screen on each face, and stores the complete diagnostics in the persistent ContactGapMap metadata. The report shows each face's intersection and candidate-pair counts and warns when non-adjacent intersections are found. A per-face candidate-pair budget is user-configurable.
 - This is a tessellated-mesh screen, not an exact OpenCascade B-rep self-intersection proof. Excluding indexed neighbours can miss folded overlap between adjacent facets; duplicated geometric vertices with different indices are treated as non-neighbours. Tessellation density and tolerance affect results. It is now integrated into opposing-face review, but not yet a complete mold shut-off/sealing-zone solver.
+
+### Multiple normal-ray intersections and layered-surface warning
+
+- The normal-ray BVH traversal now gathers all distinct forward intersections in both reference-normal directions, not only the nearest hit. Coincident hits at shared triangulation edges are merged by ray-parameter tolerance while preserving all contributing triangle IDs.
+- Every surface-pair sample stores the complete signed intersection list, hit count and a multiple-hit flag. The primary gap remains the closest absolute normal-ray hit; nearest-point projection remains an explicitly tagged fallback only when no ray intersects.
+- Summary metrics report samples with multiple distinct intersections and total distinct ray intersections. Local refinement uses the same all-hit traversal, and its CSV includes the complete intersection list as compact JSON.
+- Multiple hits can indicate layered, folded or self-overlapping geometry along the chosen normal, but do not by themselves prove a defect: the ray may legitimately cross multiple disconnected surface regions. They are diagnostic flags for review, not automatic rejection criteria.
