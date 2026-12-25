@@ -198,6 +198,10 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                             for row in refined["refined_samples"]))
         self.assertTrue(all(row["source_face"] == "first"
                             for row in refined["refined_samples"]))
+        self.assertTrue(all(row["normal_ray_hit"] for row in refined["refined_samples"]))
+        self.assertTrue(all(row["gap_measurement_method"] ==
+                            "bidirectional_normal_ray_intersection"
+                            for row in refined["refined_samples"]))
         self.assertFalse(refined["cad_curvature_recovered"])
 
     def test_local_contact_refinement_csv_exports_sample_coordinates_and_metrics(self):
@@ -217,6 +221,9 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(rows[1][0], "first")
         self.assertAlmostEqual(float(rows[1][14]), 0.2)
         self.assertEqual(rows[1][17], "excessive_gap")
+        self.assertEqual(rows[0][18], "nearest_point_projection_signed_gap_mm")
+        self.assertEqual(rows[1][21], "True")
+        self.assertEqual(rows[1][25], "bidirectional_normal_ray_intersection")
         with self.assertRaises(ValueError):
             local_contact_gap_refinement_csv({"refined_samples": [{"source_face": "first"}]})
 
