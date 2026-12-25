@@ -222,8 +222,8 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(float(rows[1][14]), 0.2)
         self.assertEqual(rows[1][17], "excessive_gap")
         self.assertEqual(rows[0][18], "nearest_point_projection_signed_gap_mm")
-        self.assertEqual(rows[1][21], "True")
-        self.assertEqual(rows[1][25], "bidirectional_normal_ray_intersection")
+        self.assertEqual(rows[1][20], "True")
+        self.assertEqual(rows[1][24], "bidirectional_normal_ray_intersection")
         with self.assertRaises(ValueError):
             local_contact_gap_refinement_csv({"refined_samples": [{"source_face": "first"}]})
 
