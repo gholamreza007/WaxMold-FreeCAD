@@ -6875,6 +6875,9 @@ class AnalyzeOpposingContactFacesCommand:
                     }),
                 "adaptive_retessellation": {key: value for key, value in adaptive_analysis.items() if key not in ("result", "refinement_plan")},
                 "nearest_search_method": result["nearest_search_method"],
+                "normal_ray_search_method": result["normal_ray_search_method"],
+                "normal_ray_hit_count": result["normal_ray_hit_count"],
+                "normal_ray_fallback_count": result["normal_ray_fallback_count"],
                 "surface_pair_is_exact_proof": False
             }, sort_keys=True)
             created_map_objects = []
@@ -6942,6 +6945,9 @@ class AnalyzeOpposingContactFacesCommand:
                     result["maximum_nearest_surface_distance_mm"]),
                 "BVH triangle tests: {} (node visits: {})".format(
                     result["bvh_triangle_tests"], result["bvh_node_visits"]),
+                "Normal-ray intersections: {} | nearest-projection fallbacks: {}".format(
+                    result["normal_ray_hit_count"], result["normal_ray_fallback_count"]),
+                "Normal-ray gap is used when hit; fallback samples are tagged individually.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
