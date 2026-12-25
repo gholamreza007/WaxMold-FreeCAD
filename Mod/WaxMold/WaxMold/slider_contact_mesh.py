@@ -1156,6 +1156,146 @@ def contact_gap_refinement_plan_csv(refinement_plan):
         ])
     return output.getvalue()
 
+def _triangle_aabb(triangle):
+    return (tuple(min(point[axis] for point in triangle) for axis in range(3)) +
+            tuple(max(point[axis] for point in triangle) for axis in range(3)))
+
+
+def _aabb_overlap(first, second, tolerance):
+    return all(first[axis] <= second[axis+3]+tolerance and
+               second[axis] <= first[axis+3]+tolerance
+               for axis in range(3))
+
+
+def _triangle_triangles_overlap_sat(first, second, tolerance=1e-9):
+    """Conservative triangle-triangle intersection test using 3D SAT axes."""
+    first_edges = [_sub(first[(i+1) % 3], first[i]) for i in range(3)]
+    second_edges = [_sub(second[(i+1) % 3], second[i]) for i in range(3)]
+    first_normal = _cross(first_edges[0], _sub(first[2], first[0]))
+    second_normal = _cross(second_edges[0], _sub(second[2], second[0]))
+    axes = [first_normal, second_normal]
+    for edge_a in first_edges:
+        axes.append(_cross(edge_a, first_normal))
+        for edge_b in second_edges:
+            axes.append(_cross(edge_a, edge_b))
+    for edge_b in second_edges:
+        axes.append(_cross(edge_b, second_normal))
+    scale = max(
+        1.0,
+        *(_norm(_sub(point, first[0])) for point in first),
+        *(_norm(_sub(point, second[0])) for point in second))
+    axis_epsilon = 1e-14*scale*scale
+    for axis in axes:
+        axis_length = _norm(axis)
+        if axis_length <= axis_epsilon:
+            continue
+        unit = tuple(component/axis_length for component in axis)
+        first_projection = [_dot(point, unit) for point in first]
+        second_projection = [_dot(point, unit) for point in second]
+        if (max(first_projection) < min(second_projection)-tolerance or
+                max(second_projection) < min(first_projection)-tolerance):
+            return False
+    return True
+
+
+def analyze_triangle_mesh_self_intersections(
+        vertices_world_mm, triangles, tolerance_mm=1e-8,
+        maximum_candidate_pairs=200000, include_topological_neighbors=False):
+    """Screen a triangle mesh for non-neighbour triangle intersections.
+
+    A sweep over triangle AABBs prunes distant pairs before a 3D separating-axis
+    test. Pairs sharing indexed vertices are classified as topological neighbours
+    and excluded by default because their common edge/vertex is expected.
+    """
+    mesh = _validated_mesh_triangles(
+        vertices_world_mm, triangles, "Self-intersection")
+    tolerance = float(tolerance_mm)
+    if not math.isfinite(tolerance) or tolerance < 0.0:
+        raise ValueError("Intersection tolerance must be finite and non-negative.")
+    if (isinstance(maximum_candidate_pairs, bool) or
+            int(maximum_candidate_pairs) != maximum_candidate_pairs or
+            int(maximum_candidate_pairs) < 1):
+        raise ValueError("Maximum candidate-pair budget must be a positive integer.")
+    budget = int(maximum_candidate_pairs)
+    if not isinstance(include_topological_neighbors, bool):
+        raise ValueError("include_topological_neighbors must be boolean.")
+    ids_by_triangle = []
+    for index, triangle in enumerate(triangles):
+        ids = []
+        for raw in triangle:
+            if isinstance(raw, bool):
+                raise ValueError("Triangle {} has a non-integer vertex index.".format(index))
+            try:
+                value = int(raw)
+            except (TypeError, ValueError, OverflowError):
+                raise ValueError("Triangle {} has a non-integer vertex index.".format(index))
+            if value != raw or value < 0 or value >= len(vertices_world_mm):
+                raise ValueError("Triangle {} has an invalid vertex index.".format(index))
+            ids.append(value)
+        if len(set(ids)) != 3:
+            raise ValueError("Triangle {} repeats a vertex index.".format(index))
+        ids_by_triangle.append(tuple(ids))
+    bounds = [_triangle_aabb(triangle) for triangle in mesh]
+    order = sorted(range(len(mesh)), key=lambda index: bounds[index][0])
+    active = []
+    candidate_count = 0
+    tested_count = 0
+    intersections = []
+    neighbour_contacts = []
+    for current in order:
+        current_bounds = bounds[current]
+        active = [other for other in active
+                  if bounds[other][3] >= current_bounds[0]-tolerance]
+        for other in active:
+            if not _aabb_overlap(current_bounds, bounds[other], tolerance):
+                continue
+            candidate_count += 1
+            if candidate_count > budget:
+                raise ValueError(
+                    "Self-intersection candidate-pair budget exceeded ({}). "
+                    "Use a coarser mesh or explicitly raise the reviewed budget.".format(
+                        budget))
+            shared = sorted(set(ids_by_triangle[current]).intersection(
+                ids_by_triangle[other]))
+            if shared and not include_topological_neighbors:
+                continue
+            tested_count += 1
+            if _triangle_triangles_overlap_sat(
+                    mesh[current], mesh[other], tolerance):
+                record = {
+                    "triangle_indices": [min(other, current), max(other, current)],
+                    "shared_vertex_indices": shared,
+                    "topologically_adjacent": bool(shared),
+                    "classification": ("topological_neighbour_contact" if shared
+                                       else "non_adjacent_triangle_intersection")
+                }
+                if shared:
+                    neighbour_contacts.append(record)
+                else:
+                    intersections.append(record)
+        active.append(current)
+    return {
+        "triangle_count": len(mesh),
+        "candidate_pair_count": candidate_count,
+        "tested_pair_count": tested_count,
+        "intersection_count": len(intersections),
+        "intersections": intersections,
+        "topological_neighbour_contact_count": len(neighbour_contacts),
+        "topological_neighbour_contacts": neighbour_contacts,
+        "status": "self_intersections_detected" if intersections else "no_non_adjacent_intersections_detected",
+        "method": "sweep_aabb_broad_phase_3d_triangle_sat",
+        "tolerance_mm": tolerance,
+        "topological_neighbours_included_in_intersection_test": include_topological_neighbors,
+        "is_exact_brep_proof": False,
+        "limitations": (
+            "This is a triangulated-mesh intersection screen. Indexed topological "
+            "neighbours are excluded by default, so folded overlap between adjacent "
+            "facets may be missed; duplicated geometric vertices with different indices "
+            "are not treated as neighbours. Tolerance and tessellation affect results. "
+            "No exact OpenCascade B-rep self-intersection proof is provided.")
+    }
+
+
 def analyze_opposing_contact_meshes(
         first_vertices_world_mm, first_triangles, second_vertices_world_mm,
         second_triangles, reference_normal, maximum_gap_mm=0.1,
