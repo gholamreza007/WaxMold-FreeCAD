@@ -406,3 +406,12 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - The result reports normal-ray hit and fallback counts. BVH work counters include both nearest-point and ray-intersection traversal.
 - Regression tests cover a tilted opposing plane (normal-ray distance differs from nearest-point projection), a lateral miss with explicit fallback, and forward-ray hit selection.
 - This improves the meaning of the sampled normal gap but remains a triangulated-mesh method. A ray can miss because of finite face boundaries, tessellation gaps, or mesh defects; nearest-projection fallback is not a normal intersection. It is not exact B-rep distance/intersection, continuous surface validation, or contact mechanics. Curved-surface accuracy remains dependent on CAD tessellation and convergence.
+
+## Triangle-mesh self-intersection screening
+
+- Added `analyze_triangle_mesh_self_intersections(...)` as a pure-Python geometry service for detecting non-adjacent triangle intersections in triangulated CAD surfaces.
+- Broad phase: sweep over triangle AABBs with a configurable candidate-pair budget. Narrow phase: 3D separating-axis testing using both face normals, edge-cross-edge axes and in-plane edge/normal axes; coplanar overlap is included.
+- Indexed topological neighbours sharing one or more vertex indices are excluded from the non-adjacent intersection count by default, because their shared edge/vertex is expected. They can be included in the test and are reported separately as topological-neighbour contacts.
+- Reports candidate and tested pair counts, intersecting triangle IDs, shared topology, tolerance and method provenance. A hard candidate budget prevents uncontrolled pair explosion.
+- Regression tests cover non-coplanar crossing, coplanar overlap, ordinary shared-edge neighbours, and budget/input validation.
+- This is a tessellated-mesh screen, not an exact OpenCascade B-rep self-intersection proof. Excluding indexed neighbours can miss folded overlap between adjacent facets; duplicated geometric vertices with different indices are treated as non-neighbours. Tessellation density and tolerance affect results. It is not yet wired into the mold shut-off GUI workflow.
