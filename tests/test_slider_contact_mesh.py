@@ -158,6 +158,13 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(
             match_shutoff_boundary_loops(empty, empty, (0, 0, 1))["status"],
             "no_closed_boundary_loops")
+        one_side = {"closed_loops": [{
+            "points_world_mm": [(0, 0, 0), (1, 0, 0), (0, 1, 0)],
+            "perimeter_mm": 3.41421356237}]}
+        unmatched = match_shutoff_boundary_loops(
+            one_side, empty, (0, 0, 1))
+        self.assertEqual(unmatched["status"], "unmatched_boundary_loops")
+        self.assertEqual(unmatched["unmatched_first_loop_indices"], [0])
         with self.assertRaises(ValueError):
             match_shutoff_boundary_loops(empty, empty, (0, 0, 2))
         with self.assertRaises(ValueError):
