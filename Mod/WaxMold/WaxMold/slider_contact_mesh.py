@@ -2465,3 +2465,195 @@ def validate_contact_mesh_face_membership(vertices_world_mm, triangles,
         "face_membership_sampled": True,
         "face_membership_is_exact_proof": False
     }
+
+
+def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
+                                  reference_normal,
+                                  planarity_tolerance_mm=0.05,
+                                  minimum_land_width_mm=0.0,
+                                  samples_per_edge=8):
+    """Estimate a planar annular shut-off land from nested closed boundary loops.
+
+    The inner and outer loops must describe the two boundaries of one planar
+    land region. Width is the symmetric sampled nearest-contour distance; it is
+    not a continuous minimum-distance proof or a sealing/leakage prediction.
+    """
+    normal = _vec3(reference_normal, "Shut-off land normal")
+    normal_length = _norm(normal)
+    if abs(normal_length-1.0) > 1e-6:
+        raise ValueError("Shut-off land reference normal must be a unit vector.")
+    tolerance = float(planarity_tolerance_mm)
+    minimum_width = float(minimum_land_width_mm)
+    if not math.isfinite(tolerance) or tolerance < 0.0:
+        raise ValueError("Planarity tolerance must be finite and non-negative.")
+    if not math.isfinite(minimum_width) or minimum_width < 0.0:
+        raise ValueError("Minimum land width must be finite and non-negative.")
+    if (isinstance(samples_per_edge, bool) or
+            int(samples_per_edge) != samples_per_edge or
+            int(samples_per_edge) < 1 or int(samples_per_edge) > 1000):
+        raise ValueError("Samples per edge must be an integer from 1 to 1000.")
+
+    def read_loop(record, label):
+        if not isinstance(record, dict) or not record.get("closed"):
+            raise ValueError("{} boundary must be a closed loop record.".format(label))
+        points = [_vec3(point, label + " boundary point")
+                  for point in record.get("points_world_mm", [])]
+        if len(points) < 3:
+            raise ValueError("{} boundary needs at least three points.".format(label))
+        if any(_norm(_sub(points[(i+1) % len(points)], points[i])) <= 1e-12
+               for i in range(len(points))):
+            raise ValueError("{} boundary contains a zero-length edge.".format(label))
+        return points
+
+    inner = read_loop(inner_boundary_loop, "Inner")
+    outer = read_loop(outer_boundary_loop, "Outer")
+    origin = inner[0]
+    axis_u_seed = (1.0, 0.0, 0.0) if abs(normal[0]) < 0.8 else (0.0, 1.0, 0.0)
+    projection = _dot(axis_u_seed, normal)
+    axis_u = tuple(axis_u_seed[i]-projection*normal[i] for i in range(3))
+    axis_u = tuple(value/_norm(axis_u) for value in axis_u)
+    axis_v = _cross(normal, axis_u)
+
+    def project(points, label):
+        result = []
+        deviations = []
+        for point in points:
+            delta = _sub(point, origin)
+            signed = _dot(delta, normal)
+            deviations.append(abs(signed))
+            result.append((_dot(delta, axis_u), _dot(delta, axis_v)))
+        maximum = max(deviations)
+        if maximum > tolerance:
+            raise ValueError("{} boundary exceeds the common-plane tolerance.".format(label))
+        return result, maximum
+
+    inner2, inner_plane_error = project(inner, "Inner")
+    outer2, outer_plane_error = project(outer, "Outer")
+
+    def cross2(a, b, c):
+        return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+
+    def on_segment(a, b, p, eps=1e-10):
+        return (abs(cross2(a, b, p)) <= eps and
+                min(a[0], b[0])-eps <= p[0] <= max(a[0], b[0])+eps and
+                min(a[1], b[1])-eps <= p[1] <= max(a[1], b[1])+eps)
+
+    def segments_intersect(a, b, c, d):
+        o1, o2, o3, o4 = (cross2(a,b,c), cross2(a,b,d),
+                         cross2(c,d,a), cross2(c,d,b))
+        eps = 1e-10
+        if ((o1 > eps and o2 < -eps or o1 < -eps and o2 > eps) and
+                (o3 > eps and o4 < -eps or o3 < -eps and o4 > eps)):
+            return True
+        return ((abs(o1) <= eps and on_segment(a,b,c)) or
+                (abs(o2) <= eps and on_segment(a,b,d)) or
+                (abs(o3) <= eps and on_segment(c,d,a)) or
+                (abs(o4) <= eps and on_segment(c,d,b)))
+
+    def validate_simple(poly, label):
+        count = len(poly)
+        for i in range(count):
+            a, b = poly[i], poly[(i+1) % count]
+            for j in range(i+1, count):
+                if j == i or j == (i+1) % count or i == (j+1) % count:
+                    continue
+                c, d = poly[j], poly[(j+1) % count]
+                if segments_intersect(a,b,c,d):
+                    raise ValueError("{} boundary self-intersects.".format(label))
+
+    validate_simple(inner2, "Inner")
+    validate_simple(outer2, "Outer")
+
+    def point_in_polygon(point, polygon):
+        inside = False
+        x, y = point
+        for i, first in enumerate(polygon):
+            second = polygon[(i+1) % len(polygon)]
+            if on_segment(first, second, point):
+                return 0
+            if (first[1] > y) != (second[1] > y):
+                crossing_x = first[0] + (y-first[1])*(second[0]-first[0])/(second[1]-first[1])
+                if crossing_x > x:
+                    inside = not inside
+        return 1 if inside else -1
+
+    if any(point_in_polygon(point, outer2) != 1 for point in inner2):
+        raise ValueError("Inner boundary must lie strictly inside the outer boundary.")
+    for i, a in enumerate(inner2):
+        b = inner2[(i+1) % len(inner2)]
+        for j, c in enumerate(outer2):
+            d = outer2[(j+1) % len(outer2)]
+            if segments_intersect(a,b,c,d):
+                raise ValueError("Inner and outer boundaries cross or touch.")
+
+    def signed_area(poly):
+        return 0.5*sum(poly[i][0]*poly[(i+1)%len(poly)][1] -
+                       poly[(i+1)%len(poly)][0]*poly[i][1]
+                       for i in range(len(poly)))
+
+    def distance_point_segment_2d(point, first, second):
+        dx, dy = second[0]-first[0], second[1]-first[1]
+        length_sq = dx*dx+dy*dy
+        fraction = 0.0 if length_sq <= 1e-30 else max(
+            0.0, min(1.0, ((point[0]-first[0])*dx+
+                           (point[1]-first[1])*dy)/length_sq))
+        return math.hypot(point[0]-first[0]-fraction*dx,
+                          point[1]-first[1]-fraction*dy)
+
+    def directed_widths(source, target):
+        widths = []
+        count = int(samples_per_edge)
+        for index, first in enumerate(source):
+            second = source[(index+1) % len(source)]
+            for sample_index in range(count):
+                fraction = float(sample_index)/count
+                point = (first[0]+fraction*(second[0]-first[0]),
+                         first[1]+fraction*(second[1]-first[1]))
+                widths.append(min(distance_point_segment_2d(point, target[j],
+                    target[(j+1) % len(target)]) for j in range(len(target))))
+        return widths
+
+    widths = directed_widths(inner2, outer2) + directed_widths(outer2, inner2)
+    ordered = sorted(widths)
+    def percentile(fraction):
+        position = fraction*(len(ordered)-1)
+        lower = int(math.floor(position))
+        upper = int(math.ceil(position))
+        return ordered[lower] + (position-lower)*(ordered[upper]-ordered[lower])
+
+    inner_area = abs(signed_area(inner2))
+    outer_area = abs(signed_area(outer2))
+    land_area = outer_area-inner_area
+    if land_area <= 1e-12:
+        raise ValueError("Outer boundary must enclose a larger projected area.")
+    minimum_sampled = ordered[0]
+    return {
+        "status": ("minimum_width_below_configured_limit"
+                   if minimum_sampled < minimum_width else "geometry_within_configured_width"),
+        "inner_perimeter_mm": float(inner_boundary_loop.get("perimeter_mm", 0.0)),
+        "outer_perimeter_mm": float(outer_boundary_loop.get("perimeter_mm", 0.0)),
+        "inner_projected_area_mm2": inner_area,
+        "outer_projected_area_mm2": outer_area,
+        "projected_land_area_mm2": land_area,
+        "minimum_sampled_width_mm": minimum_sampled,
+        "mean_sampled_width_mm": sum(widths)/len(widths),
+        "p05_sampled_width_mm": percentile(0.05),
+        "p50_sampled_width_mm": percentile(0.50),
+        "p95_sampled_width_mm": percentile(0.95),
+        "maximum_sampled_width_mm": ordered[-1],
+        "width_sample_count": len(widths),
+        "samples_per_edge": int(samples_per_edge),
+        "minimum_land_width_mm": minimum_width,
+        "planarity_tolerance_mm": tolerance,
+        "maximum_inner_plane_deviation_mm": inner_plane_error,
+        "maximum_outer_plane_deviation_mm": outer_plane_error,
+        "method": "nested_planar_polygons_symmetric_sampled_nearest_segment_width",
+        "is_continuous_minimum_width_proof": False,
+        "is_exact_brep_analysis": False,
+        "is_leak_tightness_prediction": False,
+        "limitations": (
+            "Width is a symmetric finite-sample nearest-contour estimate for two "
+            "nested planar polygonal loops. It does not establish continuous minimum "
+            "width between samples, CAD B-rep curve accuracy, surface contact pressure, "
+            "material deformation, process capability or leak-tightness.")
+    }
