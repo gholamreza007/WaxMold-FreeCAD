@@ -1422,6 +1422,75 @@ def _directed_loop_pair_deviation(source_samples, target_points, normal):
     }
 
 
+def _minimum_cost_rectangular_assignment(cost_matrix):
+    """Return a deterministic minimum-cost one-to-one assignment.
+
+    Assigns every item on the smaller side. The rectangular Hungarian
+    algorithm runs in O(min(rows, cols)^2 * max(rows, cols)) time.
+    """
+    if not cost_matrix:
+        return []
+    rows = len(cost_matrix)
+    columns = len(cost_matrix[0])
+    if columns == 0 or any(len(row) != columns for row in cost_matrix):
+        raise ValueError("Assignment cost matrix must be non-empty and rectangular.")
+    matrix = []
+    for row in cost_matrix:
+        values = [float(value) for value in row]
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("Assignment costs must be finite.")
+        matrix.append(values)
+    transposed = rows > columns
+    if transposed:
+        matrix = [list(row) for row in zip(*matrix)]
+    n, m = len(matrix), len(matrix[0])
+    u = [0.0]*(n+1)
+    v = [0.0]*(m+1)
+    matched_row = [0]*(m+1)
+    predecessor = [0]*(m+1)
+    for i in range(1, n+1):
+        matched_row[0] = i
+        minimum = [float("inf")]*(m+1)
+        used = [False]*(m+1)
+        column0 = 0
+        while True:
+            used[column0] = True
+            row0 = matched_row[column0]
+            delta = float("inf")
+            column1 = 0
+            for j in range(1, m+1):
+                if not used[j]:
+                    reduced = matrix[row0-1][j-1]-u[row0]-v[j]
+                    if reduced < minimum[j]:
+                        minimum[j] = reduced
+                        predecessor[j] = column0
+                    if minimum[j] < delta:
+                        delta, column1 = minimum[j], j
+            if not math.isfinite(delta):
+                raise ValueError("No finite assignment solution exists.")
+            for j in range(m+1):
+                if used[j]:
+                    u[matched_row[j]] += delta
+                    v[j] -= delta
+                else:
+                    minimum[j] -= delta
+            column0 = column1
+            if matched_row[column0] == 0:
+                break
+        while True:
+            column1 = predecessor[column0]
+            matched_row[column0] = matched_row[column1]
+            column0 = column1
+            if column0 == 0:
+                break
+    pairs = []
+    for j in range(1, m+1):
+        if matched_row[j]:
+            row, column = matched_row[j]-1, j-1
+            pairs.append((column, row) if transposed else (row, column))
+    return sorted(pairs)
+
+
 def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analysis,
                                  reference_normal, maximum_lateral_deviation_mm=0.1,
                                  maximum_normal_gap_mm=0.1):
@@ -1469,16 +1538,38 @@ def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analys
                     first_loops[first_index]["perimeter_mm"]-
                     second_loops[second_index]["perimeter_mm"])
             })
-    candidates.sort(key=lambda item: (
-        item["maximum_lateral_deviation_mm"],
-        item["maximum_absolute_normal_gap_mm"],
-        item["perimeter_difference_mm"]))
-    used_first, used_second, matches = set(), set(), []
+    # A greedy edge choice can consume a loop needed by a much better
+    # global pairing. Normalize each metric, then solve the complete rectangular
+    # assignment. Lateral deviation has highest priority, followed by normal
+    # separation and perimeter difference.
+    max_lateral_value = max(
+        [item["maximum_lateral_deviation_mm"] for item in candidates] or [1.0])
+    max_normal_value = max(
+        [item["maximum_absolute_normal_gap_mm"] for item in candidates] or [1.0])
+    max_perimeter_value = max(
+        [item["perimeter_difference_mm"] for item in candidates] or [1.0])
+    lateral_scale = max(max_lateral_value, 1e-12)
+    normal_scale = max(max_normal_value, 1e-12)
+    perimeter_scale = max(max_perimeter_value, 1e-12)
+    candidate_lookup = {}
+    cost_matrix = []
     for candidate in candidates:
-        first_index, second_index = (
-            candidate["first_loop_index"], candidate["second_loop_index"])
-        if first_index in used_first or second_index in used_second:
-            continue
+        key = (candidate["first_loop_index"], candidate["second_loop_index"])
+        candidate_lookup[key] = candidate
+    for first_index in range(len(first_loops)):
+        row = []
+        for second_index in range(len(second_loops)):
+            candidate = candidate_lookup[(first_index, second_index)]
+            cost = (
+                candidate["maximum_lateral_deviation_mm"]/lateral_scale +
+                1e-3*candidate["maximum_absolute_normal_gap_mm"]/normal_scale +
+                1e-6*candidate["perimeter_difference_mm"]/perimeter_scale)
+            row.append(cost)
+        cost_matrix.append(row)
+    assignments = _minimum_cost_rectangular_assignment(cost_matrix)
+    used_first, used_second, matches = set(), set(), []
+    for first_index, second_index in assignments:
+        candidate = candidate_lookup[(first_index, second_index)]
         used_first.add(first_index)
         used_second.add(second_index)
         lateral_ok = candidate["maximum_lateral_deviation_mm"] <= lateral_limit
@@ -1487,6 +1578,7 @@ def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analys
                                else "boundary_mismatch")
         candidate["lateral_tolerance_passed"] = lateral_ok
         candidate["normal_gap_tolerance_passed"] = normal_ok
+        candidate["assignment_cost"] = cost_matrix[first_index][second_index]
         matches.append(candidate)
     unmatched_first = sorted(set(range(len(first_loops)))-used_first)
     unmatched_second = sorted(set(range(len(second_loops)))-used_second)
@@ -1503,7 +1595,8 @@ def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analys
         "boundary_mismatch_count": mismatch_count,
         "maximum_lateral_deviation_tolerance_mm": lateral_limit,
         "maximum_normal_gap_tolerance_mm": normal_limit,
-        "method": "greedy_one_to_one_symmetric_projected_polyline_sampling",
+        "method": "hungarian_global_minimum_cost_one_to_one_symmetric_projected_polyline_sampling",
+        "assignment_objective": "normalized_weighted_sum_lateral_1_normal_1e-3_perimeter_1e-6",
         "is_exact_brep_wire_correspondence_proof": False,
         "limitations": (
             "Matching is a greedy one-to-one assignment based on sampled polyline "
