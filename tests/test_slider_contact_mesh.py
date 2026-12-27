@@ -994,5 +994,64 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                                             lambda p: (_ for _ in ()).throw(RuntimeError("bad")))
 
 
+    def test_shutoff_land_reports_nested_loop_width_and_area(self):
+        from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
+        def loop(points):
+            perimeter = sum(math.dist(points[i], points[(i+1) % len(points)])
+                            for i in range(len(points)))
+            return {"closed": True, "points_world_mm": points,
+                    "perimeter_mm": perimeter}
+        outer = loop([(0,0,0), (10,0,0), (10,10,0), (0,10,0)])
+        inner = loop([(2,2,0), (8,2,0), (8,8,0), (2,8,0)])
+        result = analyze_shutoff_land_geometry(inner, outer, (0,0,1),
+                                                minimum_land_width_mm=1.5)
+        self.assertEqual(result["status"], "geometry_within_configured_width")
+        self.assertAlmostEqual(result["minimum_sampled_width_mm"], 2.0)
+        self.assertAlmostEqual(result["projected_land_area_mm2"], 64.0)
+        self.assertGreater(result["width_sample_count"], 0)
+        self.assertFalse(result["is_continuous_minimum_width_proof"])
+
+    def test_shutoff_land_detects_narrow_width_and_rejects_non_nested_loops(self):
+        from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
+        def loop(points):
+            return {"closed": True, "points_world_mm": points,
+                    "perimeter_mm": 1.0}
+        outer = loop([(0,0,0), (10,0,0), (10,10,0), (0,10,0)])
+        narrow = loop([(1,1,0), (9,1,0), (9,9,0), (1,9,0)])
+        result = analyze_shutoff_land_geometry(narrow, outer, (0,0,1),
+                                                minimum_land_width_mm=1.5)
+        self.assertEqual(result["status"], "minimum_width_below_configured_limit")
+        outside = loop([(11,1,0), (12,1,0), (12,2,0), (11,2,0)])
+        with self.assertRaises(ValueError):
+            analyze_shutoff_land_geometry(outside, outer, (0,0,1))
+
+    def test_shutoff_land_rejects_crossing_and_nonplanar_boundaries(self):
+        from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
+        def loop(points):
+            return {"closed": True, "points_world_mm": points,
+                    "perimeter_mm": 1.0}
+        outer = loop([(0,0,0), (10,0,0), (10,10,0), (0,10,0)])
+        crossing = loop([(2,2,0), (12,2,0), (8,8,0), (2,8,0)])
+        with self.assertRaises(ValueError):
+            analyze_shutoff_land_geometry(crossing, outer, (0,0,1))
+        nonplanar = loop([(2,2,0), (8,2,0), (8,8,0.2), (2,8,0)])
+        with self.assertRaises(ValueError):
+            analyze_shutoff_land_geometry(nonplanar, outer, (0,0,1),
+                                          planarity_tolerance_mm=0.05)
+
+    def test_shutoff_land_rejects_invalid_sampling_and_normal(self):
+        from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
+        def loop(points):
+            return {"closed": True, "points_world_mm": points,
+                    "perimeter_mm": 1.0}
+        outer = loop([(0,0,0), (10,0,0), (10,10,0), (0,10,0)])
+        inner = loop([(2,2,0), (8,2,0), (8,8,0), (2,8,0)])
+        with self.assertRaises(ValueError):
+            analyze_shutoff_land_geometry(inner, outer, (0,0,2))
+        with self.assertRaises(ValueError):
+            analyze_shutoff_land_geometry(inner, outer, (0,0,1),
+                                          samples_per_edge=0)
+
+
 if __name__ == "__main__":
     unittest.main()
