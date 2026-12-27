@@ -11,6 +11,7 @@ if MODULE_DIR not in sys.path:
     sys.path.insert(0, MODULE_DIR)
 
 from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,
+                                           _minimum_cost_rectangular_assignment,
                                            analyze_triangle_mesh_self_intersections,
                                            analyze_triangle_mesh_boundaries,
                                            match_shutoff_boundary_loops,
@@ -93,6 +94,28 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertAlmostEqual(result["contact_positions_mm"][0][1], 10.0/3.0)
 
 
+
+    def test_global_loop_assignment_avoids_greedy_pairing_failure(self):
+        # Greedy takes 1.0 first and is then forced to take 100.0.
+        # The global assignment instead chooses 2.0 + 1.1.
+        self.assertEqual(
+            _minimum_cost_rectangular_assignment([[1.0, 2.0], [1.1, 100.0]]),
+            [(0, 1), (1, 0)])
+
+    def test_global_assignment_handles_rectangular_matrices(self):
+        self.assertEqual(
+            _minimum_cost_rectangular_assignment(
+                [[8.0, 1.0, 4.0], [2.0, 7.0, 3.0]]),
+            [(0, 1), (1, 0)])
+        self.assertEqual(
+            _minimum_cost_rectangular_assignment(
+                [[8.0, 2.0], [1.0, 7.0], [4.0, 3.0]]),
+            [(0, 1), (1, 0)])
+
+    def test_global_assignment_rejects_invalid_cost_matrices(self):
+        for matrix in ([[1.0], [1.0, 2.0]], [[float("nan")]], [[]]):
+            with self.assertRaises(ValueError):
+                _minimum_cost_rectangular_assignment(matrix)
 
     def test_shutoff_loop_matching_accepts_same_contour_with_normal_gap(self):
         first = analyze_triangle_mesh_boundaries(
