@@ -435,7 +435,7 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 ### One-to-one shut-off boundary loop matching
 
 - Added `match_shutoff_boundary_loops(...)` to pair closed loops from two opposing face meshes. It samples each loop's vertices and quarter points along every edge, projects contours into the plane normal to the chosen pull/reference direction, and measures symmetric lateral deviation plus absolute normal separation.
-- Candidate loop pairs are sorted by lateral deviation, normal separation and perimeter difference, then assigned greedily one-to-one. The result reports matched/mismatched pairs and unmatched loops on either face.
+- Candidate loop pairs are assigned with a rectangular Hungarian algorithm using a documented normalized weighted objective: lateral deviation, then normal separation, then perimeter difference. This avoids order-dependent greedy matches; the result reports matched/mismatched pairs and unmatched loops on either face.
 - The opposing-face GUI workflow now runs this matching using the configured lateral and normal-gap tolerances, persists the full pair diagnostics and displays the match status and maximum deviations.
 - Regression tests cover matching equal contours separated along the normal, a lateral contour shift, unmatched loops and invalid tolerances.
-- This is a sampled polyline correspondence heuristic, not a globally optimal assignment or exact CAD-wire matching. It does not establish loop nesting, outer/inner loop orientation, continuous curve Hausdorff bounds, shut-off land width, surface contact pressure or leak-tightness.
+- The assignment is globally minimum-cost for that normalized weighted objective, but the underlying metric remains a sampled polyline correspondence heuristic, not exact CAD-wire matching. It does not establish loop nesting, outer/inner loop orientation, continuous curve Hausdorff bounds, shut-off land width, surface contact pressure or leak-tightness.
