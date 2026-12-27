@@ -7034,7 +7034,7 @@ class AnalyzeOpposingContactFacesCommand:
                          for item in shutoff_boundary_matching["matches"]), default=0.0),
                     max((item["maximum_absolute_normal_gap_mm"]
                          for item in shutoff_boundary_matching["matches"]), default=0.0)),
-                "Loop matching is sampled and greedy; it is not exact CAD wire correspondence.",
+                "Loop matching uses a global minimum-cost assignment over sampled contours; it is not exact CAD wire correspondence.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
