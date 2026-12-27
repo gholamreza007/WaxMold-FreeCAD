@@ -432,6 +432,14 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Tests cover a square loop, multiple disconnected boundary loops, a branched boundary vertex, and invalid input/tolerance.
 - These loops provide measurable boundary evidence for future shut-off design, but do not yet identify mating loop pairs, classify outer loops versus holes, verify nesting/orientation, measure CAD B-rep wire correspondence, or establish sealing contact pressure. The computed polygon area is a 3D vector-area measure and planarity is checked against its resulting normal; exact B-rep wire topology is not proven.
 
+
+### Planar shut-off sealing-land width assessment
+
+- Added `analyze_shutoff_land_geometry(...)` for an explicitly supplied inner/outer pair of closed boundary loops. It constructs a local plane frame from the reference normal, checks both loops against a common planarity tolerance, rejects self-intersecting loops, verifies strict nesting and rejects boundary crossings/tangencies.
+- Reports projected inner/outer areas, annular land area, symmetric sampled nearest-segment width statistics (minimum, mean and 5th/50th/95th percentiles), sample count and a configurable minimum-width screening status.
+- Regression tests cover a constant-width square annulus, a narrow-land warning, non-nested/crossing contours, non-planarity, invalid normal and sampling controls.
+- This is a polygonal sampled geometry screen, not a continuous minimum-width proof or exact B-rep analysis. It does not calculate contact pressure, deformation, process capability, leakage rate or leak-tightness. The function currently operates on caller-supplied boundary loops; GUI extraction and FreeCAD runtime validation remain future integration work.
+
 ### One-to-one shut-off boundary loop matching
 
 - Added `match_shutoff_boundary_loops(...)` to pair closed loops from two opposing face meshes. It samples each loop's vertices and quarter points along every edge, projects contours into the plane normal to the chosen pull/reference direction, and measures symmetric lateral deviation plus absolute normal separation.
