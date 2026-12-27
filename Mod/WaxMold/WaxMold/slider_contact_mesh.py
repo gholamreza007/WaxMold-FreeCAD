@@ -1494,7 +1494,7 @@ def _minimum_cost_rectangular_assignment(cost_matrix):
 def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analysis,
                                  reference_normal, maximum_lateral_deviation_mm=0.1,
                                  maximum_normal_gap_mm=0.1):
-    """Greedily pair boundary loops using symmetric projected contour deviation."""
+    """Pair boundary loops by global minimum-cost projected contour deviation."""
     normal = _vec3(reference_normal, "Boundary matching normal")
     length = _norm(normal)
     if abs(length-1.0) > 1e-6:
@@ -1600,7 +1600,7 @@ def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analys
         "assignment_objective": "normalized_weighted_sum_lateral_1_normal_1e-3_perimeter_1e-6",
         "is_exact_brep_wire_correspondence_proof": False,
         "limitations": (
-            "Matching is a greedy one-to-one assignment based on sampled polyline "
+            "Matching is a global minimum-cost one-to-one assignment based on sampled polyline "
             "deviation in the plane normal to the reference direction. It does not "
             "prove exact B-rep wire correspondence, loop nesting/orientation, or "
             "continuous Hausdorff distance between unsampled CAD curves.")
