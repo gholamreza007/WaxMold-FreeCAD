@@ -1566,7 +1566,8 @@ def match_shutoff_boundary_loops(first_boundary_analysis, second_boundary_analys
                 1e-6*candidate["perimeter_difference_mm"]/perimeter_scale)
             row.append(cost)
         cost_matrix.append(row)
-    assignments = _minimum_cost_rectangular_assignment(cost_matrix)
+    assignments = (_minimum_cost_rectangular_assignment(cost_matrix)
+                   if first_loops and second_loops else [])
     used_first, used_second, matches = set(), set(), []
     for first_index, second_index in assignments:
         candidate = candidate_lookup[(first_index, second_index)]
