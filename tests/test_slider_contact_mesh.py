@@ -1093,6 +1093,28 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertEqual(result["connected_component_count"], 1)
         self.assertTrue(result["selected_inner_outer_loops_match_mesh_boundary"])
         self.assertAlmostEqual(result["projected_triangle_area_mm2"], 64.0)
+        self.assertEqual(result["projected_overlap_pair_count"], 0)
+        self.assertEqual(result["projected_triangle_overlap_status"],
+                         "no_positive_area_overlap_detected")
+
+    def test_shutoff_land_mesh_continuity_detects_projected_overlap(self):
+        vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
+                    (2,2,0), (8,2,0), (8,8,0), (2,8,0),
+                    (0,0,0), (10,0,0), (10,10,0)]
+        triangles = [(0,1,5), (0,5,4), (1,2,6), (1,6,5),
+                     (2,3,7), (2,7,6), (3,0,4), (3,4,7),
+                     (8,9,10)]
+        boundary = analyze_triangle_mesh_boundaries(vertices, triangles)
+        outer = max(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        inner = min(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        result = analyze_shutoff_land_mesh_continuity(
+            vertices, triangles, boundary, inner, outer, (0,0,1), 64.0)
+        self.assertGreater(result["projected_overlap_pair_count"], 0)
+        self.assertEqual(result["projected_triangle_overlap_status"],
+                         "positive_area_overlap_detected")
+        self.assertGreater(result["total_pairwise_projected_overlap_area_mm2"], 0.0)
 
     def test_shutoff_land_mesh_continuity_detects_area_mismatch(self):
         vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
