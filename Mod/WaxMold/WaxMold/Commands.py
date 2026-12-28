@@ -7017,10 +7017,11 @@ class AnalyzeOpposingContactFacesCommand:
                 for face_assessment in (first_land_assessment, second_land_assessment):
                     for candidate in face_assessment["assessments"]:
                         assessment = candidate["assessment"]
-                        category = ("below_minimum"
-                                    if assessment["status"] == "minimum_width_below_configured_limit"
-                                    else "at_or_above_minimum")
+                        threshold = assessment["minimum_land_width_mm"]
                         for sample in assessment["width_samples"]:
+                            category = ("below_minimum"
+                                        if sample["width_mm"] < threshold
+                                        else "at_or_above_minimum")
                             land_point_groups[category][2].append(
                                 sample["source_point_world_mm"])
                 for category, (label, color, points) in land_point_groups.items():
@@ -7125,7 +7126,16 @@ class AnalyzeOpposingContactFacesCommand:
                 "Minimum sampled land width — first / second face: {} / {} mm".format(
                     min((item["assessment"]["minimum_sampled_width_mm"] for item in first_land_assessment["assessments"]), default=float("nan")),
                     min((item["assessment"]["minimum_sampled_width_mm"] for item in second_land_assessment["assessments"]), default=float("nan"))),
-                "Land widths are sampled polygon estimates, not continuous minimum-width or leak-tightness proof.",
+                "Width-qualified boundary length (mm), first / second face: {}".format(
+                    [[{
+                        "inner_mm": item["assessment"]["boundary_length_diagnostics"]["inner"]["width_qualified_length_mm"],
+                        "outer_mm": item["assessment"]["boundary_length_diagnostics"]["outer"]["width_qualified_length_mm"],
+                        "conservative_mm": item["assessment"]["conservative_width_qualified_boundary_length_mm"],
+                        "deficient_sections": item["assessment"]["width_deficient_section_count"]
+                    } for item in face_assessment["assessments"]]
+                     for face_assessment in (first_land_assessment, second_land_assessment)]),
+                "Deficient shut-off sections are discrete sampled runs; green/red points are classified individually by the configured width threshold.",
+                "These are width-qualified boundary lengths, not actual sealing/contact lengths or leak-tightness predictions.",
                 "Shut-off land mesh continuity — first / second face: {}".format(
                     [[{
                         "status": item["mesh_continuity"]["status"],
