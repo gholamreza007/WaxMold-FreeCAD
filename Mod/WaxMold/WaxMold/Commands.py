@@ -6994,6 +6994,32 @@ class AnalyzeOpposingContactFacesCommand:
                     feature.ViewObject.PointColor = styles[category][1]
                     feature.ViewObject.PointSize = 7.0
                     review_group.addObject(feature)
+
+                land_point_groups = {
+                    "below_minimum": ("Shut-off land below minimum width — red", (0.95, 0.05, 0.05), []),
+                    "at_or_above_minimum": ("Shut-off land at/above minimum width — green", (0.05, 0.8, 0.15), [])
+                }
+                for face_assessment in (first_land_assessment, second_land_assessment):
+                    for candidate in face_assessment["assessments"]:
+                        assessment = candidate["assessment"]
+                        category = ("below_minimum"
+                                    if assessment["status"] == "minimum_width_below_configured_limit"
+                                    else "at_or_above_minimum")
+                        for sample in assessment["width_samples"]:
+                            land_point_groups[category][2].append(
+                                sample["source_point_world_mm"])
+                for category, (label, color, points) in land_point_groups.items():
+                    if not points:
+                        continue
+                    feature = doc.addObject(
+                        "Points::Feature", "ShutoffLand_" + category)
+                    created_map_objects.append(feature.Name)
+                    feature.Label = "{} ({} samples)".format(label, len(points))
+                    feature.Points = Points.Points(
+                        [App.Vector(*point) for point in points])
+                    feature.ViewObject.PointColor = color
+                    feature.ViewObject.PointSize = 9.0
+                    review_group.addObject(feature)
             except Exception:
                 for object_name in reversed(created_map_objects):
                     if doc.getObject(object_name):
