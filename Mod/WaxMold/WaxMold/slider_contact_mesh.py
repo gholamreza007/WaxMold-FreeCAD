@@ -2591,17 +2591,21 @@ def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
                        poly[(i+1)%len(poly)][0]*poly[i][1]
                        for i in range(len(poly)))
 
-    def distance_point_segment_2d(point, first, second):
+    def closest_point_on_segment_2d(point, first, second):
         dx, dy = second[0]-first[0], second[1]-first[1]
         length_sq = dx*dx+dy*dy
         fraction = 0.0 if length_sq <= 1e-30 else max(
             0.0, min(1.0, ((point[0]-first[0])*dx+
                            (point[1]-first[1])*dy)/length_sq))
-        return math.hypot(point[0]-first[0]-fraction*dx,
-                          point[1]-first[1]-fraction*dy)
+        closest = (first[0]+fraction*dx, first[1]+fraction*dy)
+        return closest, math.hypot(point[0]-closest[0], point[1]-closest[1])
 
-    def directed_widths(source, target):
-        widths = []
+    def to_world(point):
+        return tuple(origin[axis] + axis_u[axis]*point[0] +
+                     axis_v[axis]*point[1] for axis in range(3))
+
+    def directed_width_samples(source, target, source_name):
+        records = []
         count = int(samples_per_edge)
         for index, first in enumerate(source):
             second = source[(index+1) % len(source)]
@@ -2609,11 +2613,24 @@ def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
                 fraction = float(sample_index)/count
                 point = (first[0]+fraction*(second[0]-first[0]),
                          first[1]+fraction*(second[1]-first[1]))
-                widths.append(min(distance_point_segment_2d(point, target[j],
-                    target[(j+1) % len(target)]) for j in range(len(target))))
-        return widths
+                candidates = [
+                    closest_point_on_segment_2d(
+                        point, target[j], target[(j+1) % len(target)])
+                    for j in range(len(target))]
+                closest, distance = min(candidates, key=lambda item: item[1])
+                records.append({
+                    "source_boundary": source_name,
+                    "source_edge_index": index,
+                    "sample_index_on_edge": sample_index,
+                    "width_mm": distance,
+                    "source_point_world_mm": list(to_world(point)),
+                    "nearest_opposing_boundary_point_world_mm": list(to_world(closest))
+                })
+        return records
 
-    widths = directed_widths(inner2, outer2) + directed_widths(outer2, inner2)
+    width_samples = (directed_width_samples(inner2, outer2, "inner") +
+                     directed_width_samples(outer2, inner2, "outer"))
+    widths = [item["width_mm"] for item in width_samples]
     ordered = sorted(widths)
     def percentile(fraction):
         position = fraction*(len(ordered)-1)
@@ -2642,6 +2659,7 @@ def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
         "p95_sampled_width_mm": percentile(0.95),
         "maximum_sampled_width_mm": ordered[-1],
         "width_sample_count": len(widths),
+        "width_samples": width_samples,
         "samples_per_edge": int(samples_per_edge),
         "minimum_land_width_mm": minimum_width,
         "planarity_tolerance_mm": tolerance,
