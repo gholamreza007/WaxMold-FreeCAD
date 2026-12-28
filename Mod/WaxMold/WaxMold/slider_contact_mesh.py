@@ -2590,7 +2590,7 @@ def analyze_shutoff_land_mesh_continuity(
     for current in sweep_order:
         bounds = projected_bounds[current]
         active = [entry for entry in active
-                  if entry[1] >= bounds[0]-overlap_linear_tolerance]
+                  if entry[1][1] >= bounds[0]-overlap_linear_tolerance]
         for other, other_bounds in active:
             if (other_bounds[3] < bounds[2]-overlap_linear_tolerance or
                     bounds[3] < other_bounds[2]-overlap_linear_tolerance):
@@ -2604,7 +2604,7 @@ def analyze_shutoff_land_mesh_continuity(
                 total_pairwise_overlap_area += overlap
                 maximum_pairwise_overlap_area = max(
                     maximum_pairwise_overlap_area, overlap)
-        active.append((current, bounds[1], bounds))
+        active.append((current, bounds))
 
     if nonmanifold_count or boundary_nonmanifold:
         status = "nonmanifold_mesh"
