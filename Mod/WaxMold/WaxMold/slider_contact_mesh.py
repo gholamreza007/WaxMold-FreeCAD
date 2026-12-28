@@ -2534,6 +2534,23 @@ def analyze_shutoff_land_mesh_continuity(
         len(selected[0]) >= 3 and len(selected[1]) >= 3 and
         selected[0] != selected[1] and len(observed) == 2 and
         all(any(candidate == item for candidate in observed) for item in selected))
+    actual_boundary_edges = {
+        edge for edge, count in edge_uses.items() if count == 1}
+    expected_boundary_edges = set()
+    selected_loops_valid = True
+    for loop in (inner_boundary_loop, outer_boundary_loop):
+        indices = loop.get("vertex_indices", [])
+        if (len(indices) < 3 or len(set(indices)) != len(indices) or
+                any(isinstance(index, bool) or not isinstance(index, int) or
+                    index < 0 or index >= len(vertices) for index in indices)):
+            selected_loops_valid = False
+            continue
+        for index, first in enumerate(indices):
+            second = indices[(index+1) % len(indices)]
+            expected_boundary_edges.add(tuple(sorted((first, second))))
+    boundary_edges_match = (
+        selected_loops_valid and
+        expected_boundary_edges == actual_boundary_edges)
 
     origin = vertices[indexed_mesh[0][0]]
     maximum_deviation = max(abs(_dot(_sub(point, origin), normal))
@@ -2610,7 +2627,8 @@ def analyze_shutoff_land_mesh_continuity(
         status = "nonmanifold_mesh"
     elif components != 1:
         status = "disconnected_mesh"
-    elif chains or len(loops) != 2 or not loops_match:
+    elif (chains or len(loops) != 2 or not loops_match or
+          not boundary_edges_match):
         status = "unexpected_boundary_topology"
     elif maximum_deviation > planarity:
         status = "nonplanar_mesh"
@@ -2628,6 +2646,9 @@ def analyze_shutoff_land_mesh_continuity(
         "boundary_loop_count": len(loops), "open_chain_count": chains,
         "nonmanifold_edge_count": max(nonmanifold_count, boundary_nonmanifold),
         "selected_inner_outer_loops_match_mesh_boundary": loops_match,
+        "selected_loop_edge_sets_match_mesh_boundary": boundary_edges_match,
+        "actual_boundary_edge_count": len(actual_boundary_edges),
+        "expected_selected_boundary_edge_count": len(expected_boundary_edges),
         "maximum_planarity_deviation_mm": maximum_deviation,
         "planarity_tolerance_mm": planarity,
         "projected_triangle_area_mm2": projected_area,
@@ -2642,7 +2663,7 @@ def analyze_shutoff_land_mesh_continuity(
             "positive_area_overlap_detected" if overlap_pair_count
             else "no_positive_area_overlap_detected"),
         "triangle_winding_consistent": winding_consistent,
-        "method": "indexed_annular_boundary_topology_projected_area_and_sweep_line_triangle_overlap_screen",
+        "method": "indexed_annular_boundary_edge_correspondence_projected_area_and_sweep_line_triangle_overlap_screen",
         "is_exact_surface_coverage_proof": False,
         "is_exact_brep_analysis": False,
         "limitations": (
