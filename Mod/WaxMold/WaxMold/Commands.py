@@ -55,7 +55,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   analyze_triangle_mesh_self_intersections,
                                   analyze_triangle_mesh_boundaries,
                                   match_shutoff_boundary_loops,
-                                  analyze_shutoff_land_geometry,\n                                  analyze_shutoff_land_mesh_continuity)
+                                  analyze_shutoff_land_geometry,
+                                  analyze_shutoff_land_mesh_continuity)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
