@@ -1053,5 +1053,27 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                                           samples_per_edge=0)
 
 
+    def test_shutoff_land_exposes_world_coordinates_for_width_map(self):
+        from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
+        def loop(points):
+            return {"closed": True, "points_world_mm": points,
+                    "perimeter_mm": 1.0}
+        outer = loop([(0,0,0), (10,0,0), (10,10,0), (0,10,0)])
+        inner = loop([(2,2,0), (8,2,0), (8,8,0), (2,8,0)])
+        result = analyze_shutoff_land_geometry(
+            inner, outer, (0,0,1), minimum_land_width_mm=2.0,
+            samples_per_edge=4)
+        self.assertEqual(result["width_sample_count"], 32)
+        self.assertEqual(len(result["width_samples"]), 32)
+        self.assertTrue(all(sample["width_mm"] >= 0.0
+                            for sample in result["width_samples"]))
+        self.assertTrue(all(len(sample["source_point_world_mm"]) == 3
+                            for sample in result["width_samples"]))
+        self.assertTrue(all(len(sample["nearest_opposing_boundary_point_world_mm"]) == 3
+                            for sample in result["width_samples"]))
+        self.assertTrue(all(abs(sample["source_point_world_mm"][2]) < 1e-12
+                            for sample in result["width_samples"]))
+
+
 if __name__ == "__main__":
     unittest.main()
