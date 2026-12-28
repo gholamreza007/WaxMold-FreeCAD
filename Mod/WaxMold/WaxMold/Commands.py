@@ -6865,7 +6865,7 @@ class AnalyzeOpposingContactFacesCommand:
                         "minimum_land_width_mm": minimum_land_width,
                         "method": "planar_nested_polygon_loop_pair_screen",
                         "is_exact_brep_analysis": False,
-                        "mesh_continuity_method": "indexed_triangle_connectivity_boundary_loop_and_projected_area_screen"}
+                        "mesh_continuity_method": "indexed_annular_boundary_topology_projected_area_and_sweep_line_triangle_overlap_screen"}
             first_land_assessment = assess_face_lands(
                 first_boundary_analysis, "first_face",
                 first_final_vertices, first_final_triangles)
@@ -7126,6 +7126,15 @@ class AnalyzeOpposingContactFacesCommand:
                     min((item["assessment"]["minimum_sampled_width_mm"] for item in first_land_assessment["assessments"]), default=float("nan")),
                     min((item["assessment"]["minimum_sampled_width_mm"] for item in second_land_assessment["assessments"]), default=float("nan"))),
                 "Land widths are sampled polygon estimates, not continuous minimum-width or leak-tightness proof.",
+                "Shut-off land mesh continuity — first / second face: {}".format(
+                    [[{
+                        "status": item["mesh_continuity"]["status"],
+                        "overlap_pairs": item["mesh_continuity"]["projected_overlap_pair_count"],
+                        "overlap_area_mm2": item["mesh_continuity"]["total_pairwise_projected_overlap_area_mm2"],
+                        "relative_area_error": item["mesh_continuity"]["relative_projected_area_error"]
+                    } for item in face_assessment["assessments"]]
+                     for face_assessment in (first_land_assessment, second_land_assessment)]),
+                "Projected facet overlap is checked with an X-sweep broad phase; zero detected overlap plus boundary topology and area agreement is still a tessellation screen, not exact CAD coverage.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
