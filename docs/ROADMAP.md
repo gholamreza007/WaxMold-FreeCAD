@@ -443,9 +443,9 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 ### Shut-off land triangulated-face continuity screening
 
 - Added `analyze_shutoff_land_mesh_continuity(...)` to screen whether a selected planar face mesh is consistent with one annular land candidate. It checks edge-connected triangle components, non-manifold edges, open chains, exactly two boundary loops, identity of the selected inner/outer indexed loops, planarity, consistent triangle winding and projected triangle-area agreement against the polygonal annular area.
-- Integrated the screen into each GUI shut-off land candidate. The assessment and its status/tolerances are persisted in the ContactGapMap metadata alongside local width samples.
-- Regression tests cover a connected square annulus, projected-area mismatch and a disconnected extra mesh component.
-- A pass is only a topology/area/planarity screen. It does not prove exact face coverage: equal-area overlap can compensate for a missing region, and sub-tessellation defects, CAD B-rep coverage, curvature and contact pressure remain outside the test. FreeCAD GUI execution remains unverified.
+- Strengthened the screen with a projected-triangle overlap test using an X-axis sweep broad phase. It records candidate-pair count, positive-area overlap-pair count, accumulated pairwise overlap area and maximum pair overlap. Positive-area overlap now yields `overlapping_projected_triangles` when higher-priority topology failures are absent.
+- Integrated overlap diagnostics into the GUI candidate metadata and report. Regression tests cover a connected square annulus, projected-area mismatch, a disconnected extra mesh component and duplicated projected coverage.
+- A pass combines indexed annular boundary topology, no detected positive-area triangle overlap, planarity and projected-area agreement. It is stronger than area-only screening, but still not an exact CAD B-rep coverage proof: sub-tolerance defects, tessellation deviation, curved-surface coverage and contact pressure remain unproven. FreeCAD GUI execution remains unverified.
 
 ### One-to-one shut-off boundary loop matching
 
