@@ -1012,6 +1012,33 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         self.assertGreater(result["width_sample_count"], 0)
         self.assertFalse(result["is_continuous_minimum_width_proof"])
 
+    def test_shutoff_land_reports_width_qualified_length_and_deficient_sections(self):
+        from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
+        def loop(points):
+            perimeter = sum(math.dist(points[i], points[(i+1) % len(points)])
+                            for i in range(len(points)))
+            return {"closed": True, "points_world_mm": points,
+                    "perimeter_mm": perimeter}
+        outer = loop([(0,0,0), (10,0,0), (10,10,0), (0,10,0)])
+        inner = loop([(1,1,0), (9,1,0), (9,8,0), (1,8,0)])
+        result = analyze_shutoff_land_geometry(
+            inner, outer, (0,0,1), minimum_land_width_mm=1.5,
+            samples_per_edge=4)
+        inner_stats = result["boundary_length_diagnostics"]["inner"]
+        outer_stats = result["boundary_length_diagnostics"]["outer"]
+        self.assertAlmostEqual(inner_stats["total_boundary_length_mm"], 30.0)
+        self.assertAlmostEqual(inner_stats["width_qualified_length_mm"], 8.0)
+        self.assertAlmostEqual(inner_stats["width_deficient_length_mm"], 22.0)
+        self.assertEqual(inner_stats["deficient_section_count"], 1)
+        self.assertAlmostEqual(outer_stats["width_qualified_length_mm"], 10.0)
+        self.assertAlmostEqual(
+            result["conservative_width_qualified_boundary_length_mm"], 8.0)
+        self.assertEqual(result["width_deficient_section_count"], 2)
+        section = result["width_deficient_sections"][0]
+        self.assertGreater(section["length_mm"], 0.0)
+        self.assertLess(section["minimum_sampled_width_mm"], 1.5)
+        self.assertFalse(inner_stats["is_continuous_length_proof"])
+
     def test_shutoff_land_detects_narrow_width_and_rejects_non_nested_loops(self):
         from WaxMold.slider_contact_mesh import analyze_shutoff_land_geometry
         def loop(points):
