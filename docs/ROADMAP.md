@@ -440,6 +440,13 @@ The remaining product work is dominated by completing mold CAD and assembly, wax
 - Regression tests cover a constant-width square annulus, a narrow-land warning, non-nested/crossing contours, non-planarity, invalid normal and sampling controls.
 - This is a polygonal sampled geometry screen, not a continuous minimum-width proof or exact B-rep analysis. It does not calculate contact pressure, deformation, process capability, leakage rate or leak-tightness. The opposing-contact-face GUI workflow now evaluates all ordered pairs of closed boundary loops on each selected face, filters them through the planar nesting checks, asks for a minimum-width screening threshold, reports the narrowest candidate per face, and persists candidate diagnostics in the contact-map metadata. This is tessellation-derived loop extraction. The width solver now retains each sampled source location, nearest opposing-boundary point and local width. The GUI adds red point markers below the configured width and green markers at/above it inside ContactGapMap; these are discrete diagnostic samples, not a continuous width heat map. FreeCAD runtime behavior, face-normal alignment and display-object compatibility still require validation.
 
+### Shut-off land triangulated-face continuity screening
+
+- Added `analyze_shutoff_land_mesh_continuity(...)` to screen whether a selected planar face mesh is consistent with one annular land candidate. It checks edge-connected triangle components, non-manifold edges, open chains, exactly two boundary loops, identity of the selected inner/outer indexed loops, planarity, consistent triangle winding and projected triangle-area agreement against the polygonal annular area.
+- Integrated the screen into each GUI shut-off land candidate. The assessment and its status/tolerances are persisted in the ContactGapMap metadata alongside local width samples.
+- Regression tests cover a connected square annulus, projected-area mismatch and a disconnected extra mesh component.
+- A pass is only a topology/area/planarity screen. It does not prove exact face coverage: equal-area overlap can compensate for a missing region, and sub-tessellation defects, CAD B-rep coverage, curvature and contact pressure remain outside the test. FreeCAD GUI execution remains unverified.
+
 ### One-to-one shut-off boundary loop matching
 
 - Added `match_shutoff_boundary_loops(...)` to pair closed loops from two opposing face meshes. It samples each loop's vertices and quarter points along every edge, projects contours into the plane normal to the chosen pull/reference direction, and measures symmetric lateral deviation plus absolute normal separation.
