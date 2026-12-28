@@ -55,7 +55,7 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   analyze_triangle_mesh_self_intersections,
                                   analyze_triangle_mesh_boundaries,
                                   match_shutoff_boundary_loops,
-                                  analyze_shutoff_land_geometry)
+                                  analyze_shutoff_land_geometry,\n                                  analyze_shutoff_land_mesh_continuity)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6823,7 +6823,8 @@ class AnalyzeOpposingContactFacesCommand:
                 maximum_normal_gap_mm=maximum_gap)
             minimum_land_width = ask(
                 "Minimum shut-off land width for screening (mm):", 1.0, 0.0, 1e6, 3)
-            def assess_face_lands(boundary_analysis, face_label):
+            def assess_face_lands(boundary_analysis, face_label,
+                                  face_vertices, face_triangles):
                 loops = boundary_analysis["closed_loops"]
                 assessments, rejected_pairs = [], []
                 for inner_index, inner_loop in enumerate(loops):
@@ -6841,9 +6842,17 @@ class AnalyzeOpposingContactFacesCommand:
                                 "inner_loop_index": inner_index,
                                 "outer_loop_index": outer_index, "reason": str(exc)})
                             continue
+                        continuity = analyze_shutoff_land_mesh_continuity(
+                            face_vertices, face_triangles, boundary_analysis,
+                            inner_loop, outer_loop, normal,
+                            assessment["projected_land_area_mm2"],
+                            planarity_tolerance_mm=max(0.01, final_deflection),
+                            area_relative_tolerance=0.02)
                         assessments.append({
                             "face": face_label, "inner_loop_index": inner_index,
-                            "outer_loop_index": outer_index, "assessment": assessment})
+                            "outer_loop_index": outer_index,
+                            "assessment": assessment,
+                            "mesh_continuity": continuity})
                 unique = {}
                 for item in assessments:
                     key = tuple(sorted((item["inner_loop_index"], item["outer_loop_index"])))
@@ -6854,9 +6863,14 @@ class AnalyzeOpposingContactFacesCommand:
                         "closed_loop_count": len(loops),
                         "minimum_land_width_mm": minimum_land_width,
                         "method": "planar_nested_polygon_loop_pair_screen",
-                        "is_exact_brep_analysis": False}
-            first_land_assessment = assess_face_lands(first_boundary_analysis, "first_face")
-            second_land_assessment = assess_face_lands(second_boundary_analysis, "second_face")
+                        "is_exact_brep_analysis": False,
+                        "mesh_continuity_method": "indexed_triangle_connectivity_boundary_loop_and_projected_area_screen"}
+            first_land_assessment = assess_face_lands(
+                first_boundary_analysis, "first_face",
+                first_final_vertices, first_final_triangles)
+            second_land_assessment = assess_face_lands(
+                second_boundary_analysis, "second_face",
+                second_final_vertices, second_final_triangles)
             local_refinement = None
             if refinement_plan["flagged_triangle_count"]:
                 answer = QtGui.QMessageBox.question(
