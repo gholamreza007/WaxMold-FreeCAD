@@ -1116,6 +1116,25 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                          "positive_area_overlap_detected")
         self.assertGreater(result["total_pairwise_projected_overlap_area_mm2"], 0.0)
 
+    def test_shutoff_land_mesh_continuity_requires_exact_boundary_edges(self):
+        vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
+                    (2,2,0), (8,2,0), (8,8,0), (2,8,0)]
+        triangles = [(0,1,5), (0,5,4), (1,2,6), (1,6,5),
+                     (2,3,7), (2,7,6), (3,0,4), (3,4,7)]
+        boundary = analyze_triangle_mesh_boundaries(vertices, triangles)
+        outer = max(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        inner = min(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        forged_inner = dict(inner)
+        ids = list(inner["vertex_indices"])
+        forged_inner["vertex_indices"] = [ids[0], ids[2], ids[1], *ids[3:]]
+        result = analyze_shutoff_land_mesh_continuity(
+            vertices, triangles, boundary, forged_inner, outer, (0,0,1), 64.0)
+        self.assertTrue(result["selected_inner_outer_loops_match_mesh_boundary"])
+        self.assertFalse(result["selected_loop_edge_sets_match_mesh_boundary"])
+        self.assertEqual(result["status"], "unexpected_boundary_topology")
+
     def test_shutoff_land_mesh_continuity_detects_area_mismatch(self):
         vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
                     (2,2,0), (8,2,0), (8,8,0), (2,8,0)]
