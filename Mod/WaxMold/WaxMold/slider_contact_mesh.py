@@ -2467,6 +2467,123 @@ def validate_contact_mesh_face_membership(vertices_world_mm, triangles,
     }
 
 
+def analyze_shutoff_land_mesh_continuity(
+        vertices_world_mm, triangles, boundary_analysis,
+        inner_boundary_loop, outer_boundary_loop, reference_normal,
+        projected_land_area_mm2, planarity_tolerance_mm=0.05,
+        area_relative_tolerance=0.02):
+    """Screen a triangulated planar face as one annular shut-off land."""
+    mesh = _validated_mesh_triangles(
+        vertices_world_mm, triangles, "Shut-off continuity")
+    vertices = [_vec3(point, "Shut-off continuity vertex")
+                for point in vertices_world_mm]
+    normal = _vec3(reference_normal, "Shut-off continuity normal")
+    if abs(_norm(normal)-1.0) > 1e-6:
+        raise ValueError("Shut-off continuity normal must be a unit vector.")
+    planarity = float(planarity_tolerance_mm)
+    area_tolerance = float(area_relative_tolerance)
+    expected_area = float(projected_land_area_mm2)
+    if not math.isfinite(planarity) or planarity < 0.0:
+        raise ValueError("Planarity tolerance must be finite and non-negative.")
+    if not math.isfinite(area_tolerance) or area_tolerance < 0.0:
+        raise ValueError("Area relative tolerance must be finite and non-negative.")
+    if not math.isfinite(expected_area) or expected_area <= 0.0:
+        raise ValueError("Projected land area must be finite and positive.")
+    if not isinstance(boundary_analysis, dict):
+        raise ValueError("Boundary analysis must be a mapping.")
+
+    edge_uses, edge_owner = {}, {}
+    adjacency = [set() for _ in mesh]
+    for triangle_index, ids in enumerate(mesh):
+        for a, b in ((ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[0])):
+            edge = tuple(sorted((a, b)))
+            edge_uses[edge] = edge_uses.get(edge, 0)+1
+            if edge in edge_owner:
+                other = edge_owner[edge]
+                adjacency[triangle_index].add(other)
+                adjacency[other].add(triangle_index)
+            else:
+                edge_owner[edge] = triangle_index
+    nonmanifold_count = sum(count > 2 for count in edge_uses.values())
+    components, unseen = 0, set(range(len(mesh)))
+    while unseen:
+        components += 1
+        pending = [unseen.pop()]
+        while pending:
+            current = pending.pop()
+            for neighbour in adjacency[current]:
+                if neighbour in unseen:
+                    unseen.remove(neighbour)
+                    pending.append(neighbour)
+
+    loops = boundary_analysis.get("closed_loops", [])
+    chains = int(boundary_analysis.get("open_chain_count", 0))
+    boundary_nonmanifold = len(boundary_analysis.get("nonmanifold_edges", []))
+    selected = []
+    for loop in (inner_boundary_loop, outer_boundary_loop):
+        if not isinstance(loop, dict) or not loop.get("closed"):
+            raise ValueError("Selected shut-off contours must be closed.")
+        indices = loop.get("vertex_indices")
+        if indices is None:
+            raise ValueError("Selected shut-off loops need indexed boundary vertices.")
+        selected.append(set(indices))
+    observed = [set(loop.get("vertex_indices", [])) for loop in loops]
+    loops_match = (
+        len(selected[0]) >= 3 and len(selected[1]) >= 3 and
+        selected[0] != selected[1] and len(observed) == 2 and
+        all(any(candidate == item for candidate in observed) for item in selected))
+
+    origin = vertices[mesh[0][0]]
+    maximum_deviation = max(abs(_dot(_sub(point, origin), normal))
+                            for point in vertices)
+    projected_area, signed_areas = 0.0, []
+    for ids in mesh:
+        a, b, c = (vertices[index] for index in ids)
+        signed = 0.5*_dot(_cross(_sub(b, a), _sub(c, a)), normal)
+        signed_areas.append(signed)
+        projected_area += abs(signed)
+    winding_consistent = (
+        all(value > 1e-14 for value in signed_areas) or
+        all(value < -1e-14 for value in signed_areas))
+    area_error = abs(projected_area-expected_area)/expected_area
+
+    if nonmanifold_count or boundary_nonmanifold:
+        status = "nonmanifold_mesh"
+    elif components != 1:
+        status = "disconnected_mesh"
+    elif chains or len(loops) != 2 or not loops_match:
+        status = "unexpected_boundary_topology"
+    elif maximum_deviation > planarity:
+        status = "nonplanar_mesh"
+    elif not winding_consistent:
+        status = "inconsistent_triangle_winding"
+    elif area_error > area_tolerance:
+        status = "mesh_area_mismatch"
+    else:
+        status = "annular_mesh_screen_pass"
+    return {
+        "status": status, "triangle_count": len(mesh),
+        "connected_component_count": components,
+        "boundary_loop_count": len(loops), "open_chain_count": chains,
+        "nonmanifold_edge_count": max(nonmanifold_count, boundary_nonmanifold),
+        "selected_inner_outer_loops_match_mesh_boundary": loops_match,
+        "maximum_planarity_deviation_mm": maximum_deviation,
+        "planarity_tolerance_mm": planarity,
+        "projected_triangle_area_mm2": projected_area,
+        "expected_polygonal_land_area_mm2": expected_area,
+        "relative_projected_area_error": area_error,
+        "area_relative_tolerance": area_tolerance,
+        "triangle_winding_consistent": winding_consistent,
+        "method": "indexed_triangle_connectivity_boundary_loop_and_projected_area_screen",
+        "is_exact_surface_coverage_proof": False,
+        "is_exact_brep_analysis": False,
+        "limitations": (
+            "Topology and total projected area are screening checks. Equal-area "
+            "overlap compensating for missing regions, sub-tessellation defects, "
+            "exact CAD face coverage, curvature and sealing pressure are not proven.")
+    }
+
+
 def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
                                   reference_normal,
                                   planarity_tolerance_mm=0.05,
