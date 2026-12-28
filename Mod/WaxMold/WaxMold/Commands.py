@@ -54,7 +54,8 @@ from .slider_contact_mesh import (classify_contact_gap_samples, summarize_contac
                                   local_contact_gap_refinement_csv,
                                   analyze_triangle_mesh_self_intersections,
                                   analyze_triangle_mesh_boundaries,
-                                  match_shutoff_boundary_loops)
+                                  match_shutoff_boundary_loops,
+                                  analyze_shutoff_land_geometry)
 from .slider_joint_combined import (analyze_combined_slider_joint,
                                     create_combined_joint_assessment_object)
 from .slider_plate_limit_states import (assess_bolted_plate_limit_states,
@@ -6820,6 +6821,42 @@ class AnalyzeOpposingContactFacesCommand:
                 first_boundary_analysis, second_boundary_analysis, normal,
                 maximum_lateral_deviation_mm=maximum_lateral,
                 maximum_normal_gap_mm=maximum_gap)
+            minimum_land_width = ask(
+                "Minimum shut-off land width for screening (mm):", 1.0, 0.0, 1e6, 3)
+            def assess_face_lands(boundary_analysis, face_label):
+                loops = boundary_analysis["closed_loops"]
+                assessments, rejected_pairs = [], []
+                for inner_index, inner_loop in enumerate(loops):
+                    for outer_index, outer_loop in enumerate(loops):
+                        if inner_index == outer_index:
+                            continue
+                        try:
+                            assessment = analyze_shutoff_land_geometry(
+                                inner_loop, outer_loop, normal,
+                                planarity_tolerance_mm=max(0.01, final_deflection),
+                                minimum_land_width_mm=minimum_land_width,
+                                samples_per_edge=8)
+                        except ValueError as exc:
+                            rejected_pairs.append({
+                                "inner_loop_index": inner_index,
+                                "outer_loop_index": outer_index, "reason": str(exc)})
+                            continue
+                        assessments.append({
+                            "face": face_label, "inner_loop_index": inner_index,
+                            "outer_loop_index": outer_index, "assessment": assessment})
+                unique = {}
+                for item in assessments:
+                    key = tuple(sorted((item["inner_loop_index"], item["outer_loop_index"])))
+                    if key not in unique:
+                        unique[key] = item
+                return {"assessments": list(unique.values()),
+                        "rejected_candidate_pairs": rejected_pairs,
+                        "closed_loop_count": len(loops),
+                        "minimum_land_width_mm": minimum_land_width,
+                        "method": "planar_nested_polygon_loop_pair_screen",
+                        "is_exact_brep_analysis": False}
+            first_land_assessment = assess_face_lands(first_boundary_analysis, "first_face")
+            second_land_assessment = assess_face_lands(second_boundary_analysis, "second_face")
             local_refinement = None
             if refinement_plan["flagged_triangle_count"]:
                 answer = QtGui.QMessageBox.question(
@@ -6924,6 +6961,12 @@ class AnalyzeOpposingContactFacesCommand:
                     "is_exact_brep_boundary_proof": False
                 },
                 "shutoff_boundary_matching": shutoff_boundary_matching,
+                "shutoff_land_assessment": {
+                    "first_face": first_land_assessment,
+                    "second_face": second_land_assessment,
+                    "minimum_land_width_mm": minimum_land_width,
+                    "is_exact_brep_analysis": False
+                },
                 "nearest_search_method": result["nearest_search_method"],
                 "normal_ray_search_method": result["normal_ray_search_method"],
                 "normal_ray_hit_count": result["normal_ray_hit_count"],
@@ -7035,6 +7078,13 @@ class AnalyzeOpposingContactFacesCommand:
                     max((item["maximum_absolute_normal_gap_mm"]
                          for item in shutoff_boundary_matching["matches"]), default=0.0)),
                 "Loop matching uses a global minimum-cost assignment over sampled contours; it is not exact CAD wire correspondence.",
+                "Shut-off land candidates — first / second face: {} / {}".format(
+                    len(first_land_assessment["assessments"]),
+                    len(second_land_assessment["assessments"])),
+                "Minimum sampled land width — first / second face: {} / {} mm".format(
+                    min((item["assessment"]["minimum_sampled_width_mm"] for item in first_land_assessment["assessments"]), default=float("nan")),
+                    min((item["assessment"]["minimum_sampled_width_mm"] for item in second_land_assessment["assessments"]), default=float("nan"))),
+                "Land widths are sampled polygon estimates, not continuous minimum-width or leak-tightness proof.",
                 "Maximum lateral offset: {:.6f} mm".format(
                     result["maximum_lateral_offset_mm"]),
                 "Initial / final tessellation deflection: {:.4f} / {:.4f} mm".format(deflection, adaptive_analysis["final_deflection_mm"]),
