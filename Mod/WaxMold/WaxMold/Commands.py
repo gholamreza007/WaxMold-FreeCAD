@@ -6865,7 +6865,7 @@ class AnalyzeOpposingContactFacesCommand:
                         "minimum_land_width_mm": minimum_land_width,
                         "method": "planar_nested_polygon_loop_pair_screen",
                         "is_exact_brep_analysis": False,
-                        "mesh_continuity_method": "indexed_annular_boundary_topology_projected_area_and_sweep_line_triangle_overlap_screen"}
+                        "mesh_continuity_method": "indexed_annular_boundary_edge_correspondence_projected_area_and_sweep_line_triangle_overlap_screen"}
             first_land_assessment = assess_face_lands(
                 first_boundary_analysis, "first_face",
                 first_final_vertices, first_final_triangles)
