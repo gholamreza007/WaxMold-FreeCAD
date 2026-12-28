@@ -14,6 +14,7 @@ from WaxMold.slider_contact_mesh import (_build_triangle_bvh, _ray_triangle_bvh,
                                            _minimum_cost_rectangular_assignment,
                                            analyze_triangle_mesh_self_intersections,
                                            analyze_triangle_mesh_boundaries,
+                                           analyze_shutoff_land_mesh_continuity,
                                            match_shutoff_boundary_loops,
                                            build_contact_springs_from_triangles,
                                            validate_contact_mesh_face_membership,
@@ -1073,6 +1074,58 @@ class ContactSurfaceMeshTests(unittest.TestCase):
                             for sample in result["width_samples"]))
         self.assertTrue(all(abs(sample["source_point_world_mm"][2]) < 1e-12
                             for sample in result["width_samples"]))
+
+
+    def test_shutoff_land_mesh_continuity_accepts_connected_annulus(self):
+        vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
+                    (2,2,0), (8,2,0), (8,8,0), (2,8,0)]
+        triangles = [(0,1,5), (0,5,4), (1,2,6), (1,6,5),
+                     (2,3,7), (2,7,6), (3,0,4), (3,4,7)]
+        boundary = analyze_triangle_mesh_boundaries(vertices, triangles)
+        self.assertEqual(boundary["closed_loop_count"], 2)
+        outer = max(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        inner = min(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        result = analyze_shutoff_land_mesh_continuity(
+            vertices, triangles, boundary, inner, outer, (0,0,1), 64.0)
+        self.assertEqual(result["status"], "annular_mesh_screen_pass")
+        self.assertEqual(result["connected_component_count"], 1)
+        self.assertTrue(result["selected_inner_outer_loops_match_mesh_boundary"])
+        self.assertAlmostEqual(result["projected_triangle_area_mm2"], 64.0)
+
+    def test_shutoff_land_mesh_continuity_detects_area_mismatch(self):
+        vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
+                    (2,2,0), (8,2,0), (8,8,0), (2,8,0)]
+        triangles = [(0,1,5), (0,5,4), (1,2,6), (1,6,5),
+                     (2,3,7), (2,7,6), (3,0,4), (3,4,7)]
+        boundary = analyze_triangle_mesh_boundaries(vertices, triangles)
+        outer = max(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        inner = min(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        result = analyze_shutoff_land_mesh_continuity(
+            vertices, triangles, boundary, inner, outer, (0,0,1), 60.0,
+            area_relative_tolerance=0.02)
+        self.assertEqual(result["status"], "mesh_area_mismatch")
+        self.assertAlmostEqual(result["relative_projected_area_error"], 4.0/60.0)
+
+    def test_shutoff_land_mesh_continuity_detects_disconnected_component(self):
+        vertices = [(0,0,0), (10,0,0), (10,10,0), (0,10,0),
+                    (2,2,0), (8,2,0), (8,8,0), (2,8,0),
+                    (20,20,0), (21,20,0), (20,21,0)]
+        triangles = [(0,1,5), (0,5,4), (1,2,6), (1,6,5),
+                     (2,3,7), (2,7,6), (3,0,4), (3,4,7),
+                     (8,9,10)]
+        boundary = analyze_triangle_mesh_boundaries(vertices, triangles)
+        outer = max(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        inner = min(boundary["closed_loops"],
+                    key=lambda item: item["enclosed_polygon_area_mm2"])
+        result = analyze_shutoff_land_mesh_continuity(
+            vertices, triangles, boundary, inner, outer, (0,0,1), 64.0)
+        self.assertEqual(result["status"], "disconnected_mesh")
+        self.assertEqual(result["connected_component_count"], 2)
 
 
 if __name__ == "__main__":
