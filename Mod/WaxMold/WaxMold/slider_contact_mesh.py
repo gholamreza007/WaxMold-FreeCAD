@@ -2839,6 +2839,70 @@ def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
     width_samples = (directed_width_samples(inner2, outer2, "inner") +
                      directed_width_samples(outer2, inner2, "outer"))
     widths = [item["width_mm"] for item in width_samples]
+
+    # Each sample represents an equal-length interval on its source edge.
+    # This is a length-weighted polygonal estimate, not continuous certification.
+    boundary_records = {}
+    for source_name, source_points in (("inner", inner2), ("outer", outer2)):
+        records = sorted(
+            (item for item in width_samples
+             if item["source_boundary"] == source_name),
+            key=lambda item: (item["source_edge_index"],
+                              item["sample_index_on_edge"]))
+        count = int(samples_per_edge)
+        edge_lengths = [
+            math.hypot(source_points[(i+1) % len(source_points)][0]-point[0],
+                       source_points[(i+1) % len(source_points)][1]-point[1])
+            for i, point in enumerate(source_points)]
+        for item in records:
+            item["represented_boundary_length_mm"] = (
+                edge_lengths[item["source_edge_index"]]/count)
+        adequate = [item["width_mm"] >= minimum_width for item in records]
+        total_length = sum(item["represented_boundary_length_mm"]
+                           for item in records)
+        adequate_length = sum(
+            item["represented_boundary_length_mm"]
+            for item, is_adequate in zip(records, adequate) if is_adequate)
+        deficient_sections = []
+        if records and not all(adequate):
+            starts = ([0] if not any(adequate) else [
+                index for index, value in enumerate(adequate)
+                if not value and adequate[(index-1) % len(adequate)]])
+            for start_index in starts:
+                run_indices, cursor = [], start_index
+                while not adequate[cursor] and cursor not in run_indices:
+                    run_indices.append(cursor)
+                    cursor = (cursor+1) % len(records)
+                run = [records[index] for index in run_indices]
+                deficient_sections.append({
+                    "source_boundary": source_name,
+                    "start_point_world_mm": run[0]["source_point_world_mm"],
+                    "end_point_world_mm": records[cursor]["source_point_world_mm"],
+                    "length_mm": sum(item["represented_boundary_length_mm"]
+                                     for item in run),
+                    "minimum_sampled_width_mm": min(item["width_mm"] for item in run),
+                    "mean_sampled_width_mm": sum(item["width_mm"] for item in run)/len(run),
+                    "sample_count": len(run),
+                    "first_source_edge_index": run[0]["source_edge_index"],
+                    "last_source_edge_index": run[-1]["source_edge_index"],
+                })
+        boundary_records[source_name] = {
+            "total_boundary_length_mm": total_length,
+            "width_qualified_length_mm": adequate_length,
+            "width_deficient_length_mm": total_length-adequate_length,
+            "width_qualified_percentage": (
+                100.0*adequate_length/total_length if total_length else 0.0),
+            "deficient_section_count": len(deficient_sections),
+            "deficient_sections": deficient_sections,
+            "method": "equal_source_edge_length_intervals_classified_by_sampled_nearest_width",
+            "is_continuous_length_proof": False,
+        }
+    conservative_width_qualified_length = min(
+        boundary_records["inner"]["width_qualified_length_mm"],
+        boundary_records["outer"]["width_qualified_length_mm"])
+    all_deficient_sections = (
+        boundary_records["inner"]["deficient_sections"] +
+        boundary_records["outer"]["deficient_sections"])
     ordered = sorted(widths)
     def percentile(fraction):
         position = fraction*(len(ordered)-1)
@@ -2868,6 +2932,10 @@ def analyze_shutoff_land_geometry(inner_boundary_loop, outer_boundary_loop,
         "maximum_sampled_width_mm": ordered[-1],
         "width_sample_count": len(widths),
         "width_samples": width_samples,
+        "boundary_length_diagnostics": boundary_records,
+        "width_deficient_sections": all_deficient_sections,
+        "width_deficient_section_count": len(all_deficient_sections),
+        "conservative_width_qualified_boundary_length_mm": conservative_width_qualified_length,
         "samples_per_edge": int(samples_per_edge),
         "minimum_land_width_mm": minimum_width,
         "planarity_tolerance_mm": tolerance,
