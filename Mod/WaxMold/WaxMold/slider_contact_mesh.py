@@ -2549,6 +2549,63 @@ def analyze_shutoff_land_mesh_continuity(
         all(value < -1e-14 for value in signed_areas))
     area_error = abs(projected_area-expected_area)/expected_area
 
+    # Project the complete triangulation into one common plane and reject
+    # positive-area overlap between any two facets. This closes a key gap in
+    # the former topology+area-only screen: overlap cannot silently compensate
+    # for a missing patch. A sweep-line broad phase keeps sparse meshes cheap.
+    axis_seed = ((1.0, 0.0, 0.0) if abs(normal[0]) < 0.8
+                 else (0.0, 1.0, 0.0))
+    seed_projection = _dot(axis_seed, normal)
+    axis_u = tuple(axis_seed[i]-seed_projection*normal[i] for i in range(3))
+    axis_u_length = _norm(axis_u)
+    axis_u = tuple(value/axis_u_length for value in axis_u)
+    axis_v = _cross(normal, axis_u)
+    projected_triangles = []
+    projected_bounds = []
+    for triangle_points in mesh_points:
+        points_2d = []
+        for point in triangle_points:
+            delta = _sub(point, origin)
+            points_2d.append((_dot(delta, axis_u), _dot(delta, axis_v)))
+        projected_triangles.append(tuple(points_2d))
+        projected_bounds.append((
+            min(point[0] for point in points_2d),
+            max(point[0] for point in points_2d),
+            min(point[1] for point in points_2d),
+            max(point[1] for point in points_2d)))
+    coordinate_span = max(
+        max(item[1] for item in projected_bounds) -
+        min(item[0] for item in projected_bounds),
+        max(item[3] for item in projected_bounds) -
+        min(item[2] for item in projected_bounds), 1.0)
+    overlap_area_tolerance = max(1e-12, coordinate_span**2*1e-12)
+    overlap_linear_tolerance = max(1e-12, coordinate_span*1e-12)
+    sweep_order = sorted(range(len(projected_bounds)),
+                         key=lambda index: projected_bounds[index][0])
+    active = []
+    overlap_candidate_count = 0
+    overlap_pair_count = 0
+    total_pairwise_overlap_area = 0.0
+    maximum_pairwise_overlap_area = 0.0
+    for current in sweep_order:
+        bounds = projected_bounds[current]
+        active = [entry for entry in active
+                  if entry[1] >= bounds[0]-overlap_linear_tolerance]
+        for other, other_bounds in active:
+            if (other_bounds[3] < bounds[2]-overlap_linear_tolerance or
+                    bounds[3] < other_bounds[2]-overlap_linear_tolerance):
+                continue
+            overlap_candidate_count += 1
+            overlap = _triangle_intersection_area(
+                projected_triangles[current], projected_triangles[other],
+                overlap_linear_tolerance)
+            if overlap > overlap_area_tolerance:
+                overlap_pair_count += 1
+                total_pairwise_overlap_area += overlap
+                maximum_pairwise_overlap_area = max(
+                    maximum_pairwise_overlap_area, overlap)
+        active.append((current, bounds[1], bounds))
+
     if nonmanifold_count or boundary_nonmanifold:
         status = "nonmanifold_mesh"
     elif components != 1:
@@ -2559,6 +2616,8 @@ def analyze_shutoff_land_mesh_continuity(
         status = "nonplanar_mesh"
     elif not winding_consistent:
         status = "inconsistent_triangle_winding"
+    elif overlap_pair_count:
+        status = "overlapping_projected_triangles"
     elif area_error > area_tolerance:
         status = "mesh_area_mismatch"
     else:
@@ -2575,14 +2634,23 @@ def analyze_shutoff_land_mesh_continuity(
         "expected_polygonal_land_area_mm2": expected_area,
         "relative_projected_area_error": area_error,
         "area_relative_tolerance": area_tolerance,
+        "projected_overlap_candidate_pair_count": overlap_candidate_count,
+        "projected_overlap_pair_count": overlap_pair_count,
+        "total_pairwise_projected_overlap_area_mm2": total_pairwise_overlap_area,
+        "maximum_pairwise_projected_overlap_area_mm2": maximum_pairwise_overlap_area,
+        "projected_triangle_overlap_status": (
+            "positive_area_overlap_detected" if overlap_pair_count
+            else "no_positive_area_overlap_detected"),
         "triangle_winding_consistent": winding_consistent,
-        "method": "indexed_triangle_connectivity_boundary_loop_and_projected_area_screen",
+        "method": "indexed_annular_boundary_topology_projected_area_and_sweep_line_triangle_overlap_screen",
         "is_exact_surface_coverage_proof": False,
         "is_exact_brep_analysis": False,
         "limitations": (
-            "Topology and total projected area are screening checks. Equal-area "
-            "overlap compensating for missing regions, sub-tessellation defects, "
-            "exact CAD face coverage, curvature and sealing pressure are not proven.")
+            "The projected overlap test detects positive-area intersections between "
+            "facets, while boundary topology and total area constrain the polygonal "
+            "annulus. This is a computational screen of the supplied planar mesh, not "
+            "an exact CAD B-rep coverage proof; sub-tolerance defects, tessellation "
+            "deviation, curved-surface coverage and sealing pressure remain unproven.")
     }
 
 
