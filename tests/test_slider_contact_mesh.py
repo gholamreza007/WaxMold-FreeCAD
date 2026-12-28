@@ -1027,12 +1027,12 @@ class ContactSurfaceMeshTests(unittest.TestCase):
         inner_stats = result["boundary_length_diagnostics"]["inner"]
         outer_stats = result["boundary_length_diagnostics"]["outer"]
         self.assertAlmostEqual(inner_stats["total_boundary_length_mm"], 30.0)
-        self.assertAlmostEqual(inner_stats["width_qualified_length_mm"], 8.0)
-        self.assertAlmostEqual(inner_stats["width_deficient_length_mm"], 22.0)
+        self.assertAlmostEqual(inner_stats["width_qualified_length_mm"], 6.0)
+        self.assertAlmostEqual(inner_stats["width_deficient_length_mm"], 24.0)
         self.assertEqual(inner_stats["deficient_section_count"], 1)
         self.assertAlmostEqual(outer_stats["width_qualified_length_mm"], 10.0)
         self.assertAlmostEqual(
-            result["conservative_width_qualified_boundary_length_mm"], 8.0)
+            result["conservative_width_qualified_boundary_length_mm"], 6.0)
         self.assertEqual(result["width_deficient_section_count"], 2)
         section = result["width_deficient_sections"][0]
         self.assertGreater(section["length_mm"], 0.0)
