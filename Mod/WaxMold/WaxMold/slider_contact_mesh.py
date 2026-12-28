@@ -2473,10 +2473,12 @@ def analyze_shutoff_land_mesh_continuity(
         projected_land_area_mm2, planarity_tolerance_mm=0.05,
         area_relative_tolerance=0.02):
     """Screen a triangulated planar face as one annular shut-off land."""
-    mesh = _validated_mesh_triangles(
+    mesh_points = _validated_mesh_triangles(
         vertices_world_mm, triangles, "Shut-off continuity")
     vertices = [_vec3(point, "Shut-off continuity vertex")
                 for point in vertices_world_mm]
+    indexed_mesh = [tuple(int(index) for index in triangle)
+                    for triangle in triangles]
     normal = _vec3(reference_normal, "Shut-off continuity normal")
     if abs(_norm(normal)-1.0) > 1e-6:
         raise ValueError("Shut-off continuity normal must be a unit vector.")
@@ -2493,8 +2495,8 @@ def analyze_shutoff_land_mesh_continuity(
         raise ValueError("Boundary analysis must be a mapping.")
 
     edge_uses, edge_owner = {}, {}
-    adjacency = [set() for _ in mesh]
-    for triangle_index, ids in enumerate(mesh):
+    adjacency = [set() for _ in indexed_mesh]
+    for triangle_index, ids in enumerate(indexed_mesh):
         for a, b in ((ids[0], ids[1]), (ids[1], ids[2]), (ids[2], ids[0])):
             edge = tuple(sorted((a, b)))
             edge_uses[edge] = edge_uses.get(edge, 0)+1
@@ -2505,7 +2507,7 @@ def analyze_shutoff_land_mesh_continuity(
             else:
                 edge_owner[edge] = triangle_index
     nonmanifold_count = sum(count > 2 for count in edge_uses.values())
-    components, unseen = 0, set(range(len(mesh)))
+    components, unseen = 0, set(range(len(indexed_mesh)))
     while unseen:
         components += 1
         pending = [unseen.pop()]
@@ -2533,12 +2535,12 @@ def analyze_shutoff_land_mesh_continuity(
         selected[0] != selected[1] and len(observed) == 2 and
         all(any(candidate == item for candidate in observed) for item in selected))
 
-    origin = vertices[mesh[0][0]]
+    origin = vertices[indexed_mesh[0][0]]
     maximum_deviation = max(abs(_dot(_sub(point, origin), normal))
                             for point in vertices)
     projected_area, signed_areas = 0.0, []
-    for ids in mesh:
-        a, b, c = (vertices[index] for index in ids)
+    for triangle_points in mesh_points:
+        a, b, c = triangle_points
         signed = 0.5*_dot(_cross(_sub(b, a), _sub(c, a)), normal)
         signed_areas.append(signed)
         projected_area += abs(signed)
@@ -2562,7 +2564,7 @@ def analyze_shutoff_land_mesh_continuity(
     else:
         status = "annular_mesh_screen_pass"
     return {
-        "status": status, "triangle_count": len(mesh),
+        "status": status, "triangle_count": len(indexed_mesh),
         "connected_component_count": components,
         "boundary_loop_count": len(loops), "open_chain_count": chains,
         "nonmanifold_edge_count": max(nonmanifold_count, boundary_nonmanifold),
